@@ -63,6 +63,47 @@ Workflow: `.github/workflows/build.yml`
 * Выпуск релиза: `git tag v0.2.0 && git push origin v0.2.0` — Actions
   соберёт и приложит `.exe` к Release.
 
+## 4.1. Как читать ошибки CI (важно для агента!)
+
+Логи GitHub Actions скачиваются с хоста `results-receiver.actions.githubusercontent.com`,
+который может быть недоступен из песочницы агента. Рабочие каналы —
+**GitHub API на `api.github.com`**:
+
+```bash
+# состояние последних прогонов
+gh run list --limit 5
+
+# какие упавшие шаги
+gh api repos/<owner>/<repo>/actions/runs/<RUN_ID>/jobs \
+  --jq '.jobs[] | {name, conclusion, steps: [.steps[] | select(.conclusion=="failure") | .name]}'
+
+# ПОЛНЫЙ текст ошибок go vet / go test — шаг «Диагностика CI»
+# публикует его в отдельный check-run:
+SHA=$(git rev-parse HEAD)
+CRID=$(gh api "repos/<owner>/<repo>/commits/$SHA/check-runs" \
+  --jq '.check_runs[] | select(.name=="Диагностика CI") | .id')
+gh api "repos/<owner>/<repo>/check-runs/$CRID" --jq '.output.text'
+
+# первые строки ошибок — аннотации workflow (шаги go vet / go test)
+gh api "repos/<owner>/<repo>/check-runs/<TEST_JOB_ID>/annotations" --jq '.[] | .message'
+```
+
+Схема работает так: при падении `go vet`/`go test` workflow печатает первые
+10 строк как `::error::`-аннотации, а полный лог кладёт в `output.text`
+check-run'а «Диагностика CI» (для этого workflowу выдан `checks: write`).
+
+## 4.2. Смоук-тест интерфейса
+
+```bash
+npm install --prefix tools/ui-smoke --no-audit --no-fund
+node tools/ui-smoke/test.js        # или: npm test --prefix tools/ui-smoke
+```
+
+Прогоняет `internal/server/web/app.js` в jsdom с мок-API: инициализация,
+рендер26 столбцов, загрузка файла, добавление правила, предпросмотр,
+конвертация. Запускается в CI (job `ui-smoke`) — **падает при любой
+ошибке JS в интерфейсе** (например, опечатке в id элемента).
+
 ## 5. Как устроена логика (краткая карта кода)
 
 ```

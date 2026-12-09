@@ -84,9 +84,27 @@ jobs:
           fi
           exit 0
 
+  ui-smoke:
+    name: UI smoke (jsdom)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Установка jsdom
+        run: npm install --prefix tools/ui-smoke --no-audit --no-fund
+
+      - name: Смоук-тест интерфейса
+        run: node tools/ui-smoke/test.js
+
   build-windows:
     name: Сборка Windows .exe
-    needs: test
+    needs: [test, ui-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

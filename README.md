@@ -100,6 +100,7 @@ internal/
   server/web/                    встроенный интерфейс (index.html, style.css, app.js)
   buildinfo/buildinfo.go         версия сборки (подставляется через ldflags)
 .github/workflows/build.yml      CI: тесты → Windows .exe → релиз по тегу v*
+tools/ui-smoke/                  смоук-тест интерфейса (jsdom, гоняется в CI)
 ТД Комплект выгрузка сайт.xlsx   эталонный шаблон формата (+ пояснения внизу)
 docs/                            архитектура, изменения, инструкция для разработчиков
 ```

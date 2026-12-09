@@ -11,3 +11,6 @@ profiles/
 # Служебное
 .DS_Store
 *.swp
+
+# Зависимости смоук-теста интерфейса
+tools/ui-smoke/node_modules/
