@@ -495,20 +495,20 @@ func OpenBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		// Prefer app mode (no browser tabs/address bar) for a desktop-app feel.
+		// Prefer kiosk fullscreen for a clean desktop-app feel (no tabs, no taskbar).
 		if browser := findWindowsBrowser(); browser != "" {
-			cmd = exec.Command(browser, "--start-fullscreen", "--app="+url)
+			cmd = browserKioskCommand(browser, url)
 		} else {
 			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 		}
 	case "darwin":
-		// Try Chrome app mode first; fall back to default browser.
+		// Try Chrome/Edge fullscreen app mode first; fall back to default browser.
 		for _, c := range []string{
 			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 		} {
 			if _, err := os.Stat(c); err == nil {
-				cmd = exec.Command(c, "--app="+url, "--start-fullscreen")
+				cmd = exec.Command(c, "--start-fullscreen", "--app="+url)
 				break
 			}
 		}
@@ -517,9 +517,9 @@ func OpenBrowser(url string) {
 		}
 	default:
 		// linux
-		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium-browser", "chromium", "microsoft-edge"} {
+		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium-browser", "chromium", "microsoft-edge", "microsoft-edge-stable"} {
 			if p, err := exec.LookPath(name); err == nil {
-				cmd = exec.Command(p, "--app="+url, "--start-fullscreen")
+				cmd = exec.Command(p, "--start-fullscreen", "--app="+url)
 				break
 			}
 		}
@@ -535,6 +535,24 @@ func OpenBrowser(url string) {
 		return
 	}
 	_ = cmd.Start()
+}
+
+func browserKioskCommand(browserPath, url string) *exec.Cmd {
+	lower := strings.ToLower(browserPath)
+	base := strings.ToLower(filepath.Base(browserPath))
+	isEdge := strings.Contains(base, "msedge") || strings.Contains(lower, `microsoft\edge`) || strings.Contains(lower, "microsoft/edge")
+	isChrome := strings.Contains(base, "chrome")
+
+	switch {
+	case isEdge:
+		// Edge fullscreen kiosk (Alt+F4 to close window).
+		return exec.Command(browserPath, "--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run")
+	case isChrome:
+		return exec.Command(browserPath, "--kiosk", url, "--no-first-run")
+	default:
+		// Generic Chromium-based browser.
+		return exec.Command(browserPath, "--kiosk", url)
+	}
 }
 
 func findWindowsBrowser() string {

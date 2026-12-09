@@ -512,6 +512,7 @@
     });
 
     applyAllColumnWidths();
+    syncHeaderStickyTops();
     updateStatusBar();
   }
 
@@ -752,6 +753,17 @@
     });
   }
 
+  function syncHeaderStickyTops() {
+    const table = document.getElementById('dataTable');
+    if (!table) return;
+    const firstRow = table.querySelector('thead tr.head-numbers');
+    if (!firstRow) return;
+    const h = firstRow.getBoundingClientRect().height;
+    table.querySelectorAll('thead tr.head-names th').forEach(th => {
+      th.style.top = h + 'px';
+    });
+  }
+
   // ---------- File upload / inspect / convert ----------
   function initUpload() {
     $('btnLoad').addEventListener('click', () => $('fileInput').click());
@@ -983,7 +995,9 @@
     } catch (e) {
       // server may already be down
     }
-    document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть эту вкладку.</p></div>';
+    document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть окно (Alt+F4).</p></div>';
+    try { window.close(); } catch (_) {}
+    setTimeout(() => { try { window.close(); } catch (_) {} }, 300);
   }
 
   // ---------- Init ----------
@@ -1031,6 +1045,7 @@
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
     $('btnShutdown').addEventListener('click', shutdown);
+    window.addEventListener('resize', () => { syncHeaderStickyTops(); });
 
     const settingHeaderRow = document.getElementById('settingHeaderRow');
     if (settingHeaderRow) settingHeaderRow.addEventListener('change', markConfigDirty);
