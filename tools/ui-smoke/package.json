@@ -1,0 +1,12 @@
+{
+  "name": "ui-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Смоук-тест веб-интерфейса конвертера в jsdom (мок-API)",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "jsdom": "^26.0.0"
+  }
+}
