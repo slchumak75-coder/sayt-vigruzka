@@ -249,7 +249,7 @@ func TestParseInfo(t *testing.T) {
 	if _, err := os.Stat(templatePath); err != nil {
 		t.Skipf("шаблон не найден: %v", err)
 	}
-	f, err := os.Open(templatePath)
+	f, err := excelize.OpenFile(templatePath)
 	if err != nil {
 		t.Fatal(err)
 	}
