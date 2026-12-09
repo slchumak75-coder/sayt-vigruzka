@@ -290,9 +290,9 @@ code {
 }
 .data-table td {
   overflow: hidden;
-  white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: middle;
   line-height: 1.35;
 }
 .data-table th {
