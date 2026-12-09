@@ -995,9 +995,9 @@
     } catch (e) {
       // server may already be down
     }
-    document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть окно (Alt+F4).</p></div>';
     try { window.close(); } catch (_) {}
-    setTimeout(() => { try { window.close(); } catch (_) {} }, 300);
+    try { window.open('', '_self'); window.close(); } catch (_) {}
+    // No extra "stopped" screen: if close is blocked, the server is already stopping.
   }
 
   // ---------- Init ----------
@@ -1020,19 +1020,6 @@
     initUpload();
     initAliasPopover();
     initSettingsMenu();
-
-    // Request fullscreen on first user interaction (browser blocks fullscreen without a gesture).
-    const requestFullscreenOnce = () => {
-      const el = document.documentElement;
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-        if (req) Promise.resolve(req.call(el)).catch(() => {});
-      }
-      document.removeEventListener('click', requestFullscreenOnce, true);
-      document.removeEventListener('keydown', requestFullscreenOnce, true);
-    };
-    document.addEventListener('click', requestFullscreenOnce, true);
-    document.addEventListener('keydown', requestFullscreenOnce, true);
 
     const btnSaveConfig = document.getElementById('btnSaveConfig');
     if (btnSaveConfig) btnSaveConfig.addEventListener('click', () => saveConfig({ silent: false }));
