@@ -523,13 +523,13 @@
     const v = String(value ?? '');
     if (!v.trim()) return '';
 
-    // Image column: show thumbnail + clickable link
+    // Image column: show image preview immediately after file load
     if (colKey === 'media_img' && isImageUrl(v)) {
       const safe = escapeHtml(v);
       return `
         <div class="cell-img-wrap">
-          <img class="cell-img-thumb" src="${safe}" alt="img" loading="lazy" data-img-src="${safe}" onerror="this.style.display='none'">
-          <a class="cell-img-link" href="${safe}" data-img-src="${safe}" title="${safe}">открыть</a>
+          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="eager" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
+          <a class="cell-img-link cell-img-link-fallback" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}" style="display:none">открыть ссылку</a>
         </div>
       `;
     }
