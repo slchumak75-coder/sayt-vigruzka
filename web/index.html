@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Конвертер таблиц для сайта</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="topbar"><div class="brandmark">ТД</div><div><div class="eyebrow">ИНСТРУМЕНТ ПОДГОТОВКИ КАТАЛОГА</div><h1>Конвертер таблиц</h1></div><div class="top-badge">Локальная обработка · XLSX</div></header>
+  <main>
+    <section class="intro"><div><p class="kicker">Импорт → сопоставление → выгрузка</p><h2>Любой каталог —<br><span>в формат для сайта.</span></h2><p class="intro-copy">Загрузите Excel, проверьте найденные столбцы, настройте правила один раз и скачайте готовую таблицу.</p></div><div class="intro-stats"><div class="stat-number">26</div><div class="stat-label">целевых полей<br>с постоянными номерами</div><div class="decor-grid"></div></div></section>
+    <section class="panel upload-panel"><div class="section-heading"><div class="step">01</div><div><h3>Исходная таблица</h3><p>Поддерживается Excel <b>.xlsx</b>. Обработка происходит на этом компьютере.</p></div></div>
+      <div id="dropzone" class="dropzone"><input id="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><div class="upload-icon">↑</div><div class="drop-main">Перетащите файл сюда или <label for="file">выберите файл</label></div><div class="drop-sub">Файл .xlsx · до 64 МБ</div></div>
+      <div id="file-info" class="file-info hidden"></div>
+      <div id="header-control" class="header-control hidden"><label for="header-row">Строка с заголовками</label><select id="header-row"></select><span>Если заголовки начинаются не с первой строки — выберите нужную.</span></div>
+      <div id="error" class="error hidden"></div>
+    </section>
+    <section id="mapping-section" class="panel hidden"><div class="section-heading"><div class="step">02</div><div><h3>Сопоставление столбцов</h3><p>Номера полей назначения постоянны. Источники и порядок выгрузки можно менять.</p></div><button id="save-rules" class="quiet-button" type="button">Сохранить правила</button></div>
+      <div class="table-tools"><div><b id="mapping-count">0 из 26</b><span> полей сопоставлено</span></div><button id="auto-map" class="text-button" type="button">↻ Автосопоставить</button></div>
+      <div class="mapping-head"><span>№</span><span>Поле в формате сайта</span><span>Заголовки-синонимы</span><span>Столбец в исходном файле</span><span>№ в выгрузке</span></div>
+      <div id="mapping-list" class="mapping-list"></div>
+      <div class="footnote"><span class="info-dot">i</span><span>Пустые столбцы и лишние поля источника не мешают: выберите нужный столбец вручную. Сопоставленные значения записываются как текст, чтобы сохранить артикулы и штрихкоды с нулями.</span></div>
+    </section>
+    <section id="preview-section" class="panel hidden"><div class="section-heading"><div class="step">03</div><div><h3>Предпросмотр источника</h3><p>Проверьте строку заголовков и первые строки перед конвертацией.</p></div></div><div class="preview-wrap"><table id="preview-table"></table></div><div class="action-row"><div class="privacy"><span class="lock">▣</span> Файл не отправляется в интернет</div><button id="convert" class="primary-button" type="button">Сформировать .xlsx <span>→</span></button></div></section>
+  </main>
+  <footer><span>Конвертер для выгрузки ТД Комплект</span><span>Правила хранятся в профиле пользователя Windows</span><button id="exit-app" class="exit-button" type="button">Закрыть программу</button></footer>
+</div>
+<script src="/app.js"></script>
+</body></html>
