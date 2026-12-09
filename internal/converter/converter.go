@@ -176,8 +176,8 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 	}
 	info.TotalRows = dataCount
 
-	// Preview: first 5 non-empty data rows
-	previewLimit := 5
+	// Preview: first N non-empty data rows (for UI table)
+	previewLimit := 300
 	for i := headerRow; i < len(rows) && len(info.PreviewRows) < previewLimit; i++ {
 		if !rowHasContent(rows[i]) {
 			continue

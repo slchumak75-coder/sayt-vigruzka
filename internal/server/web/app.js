@@ -8,6 +8,7 @@
     mapping: {},          // target_key -> source index (int, -1 = none)
     lastFile: null,
     busy: false,
+    aliasEditorTargetKey: null,
   };
 
   // ---------- Utilities ----------
@@ -19,7 +20,7 @@
     el.className = 'toast ' + (type || '');
     el.classList.remove('hidden');
     clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+    showToast._timer = setTimeout(() => el.classList.add('hidden'), 3400);
   }
 
   function escapeHtml(s) {
@@ -50,39 +51,12 @@
     document.body.style.cursor = v ? 'progress' : '';
   }
 
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  // ---------- Tabs ----------
-  function initTabs() {
-    const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
-    tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
-        const name = tab.getAttribute('data-tab');
-        tabs.forEach(t => t.classList.toggle('active', t === tab));
-        document.querySelectorAll('.tab-panel').forEach(p => {
-          p.classList.toggle('active', p.id === 'tab-' + name);
-        });
-      });
-    });
-  }
-
-  // ---------- Config ----------
-  async function loadConfig() {
-    const cfg = await api('/api/config');
-    state.config = cfg;
-    renderConfig();
-    renderHelpColumns();
-    $('configStatus').textContent = 'Конфиг загружен';
-    $('configStatus').className = 'pill pill-ok';
+  function normalizeForCompare(s) {
+    return String(s || '')
+      .trim()
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/\s+/g, ' ');
   }
 
   function getColumnsSorted() {
@@ -91,37 +65,101 @@
     return cols;
   }
 
+  function getTargetColumnsForTable() {
+    // Only enabled columns, sorted by order, as requested.
+    return getColumnsSorted().filter(c => c.enabled);
+  }
+
+  function isImageUrl(value) {
+    const s = String(value || '').trim();
+    if (!/^https?:\/\/\S+/i.test(s)) return false;
+    if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)(\?|#|$)/i.test(s)) return true;
+    // common image CDNs/paths without extension
+    if (/\/images?\//i.test(s)) return true;
+    return false;
+  }
+
+  function isHttpUrl(value) {
+    return /^https?:\/\/\S+/i.test(String(value || '').trim());
+  }
+
+  // ---------- Tabs ----------
+  function initTabs() {
+    const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const name = tab.getAttribute('data-tab');
+        switchTab(name);
+      });
+    });
+  }
+
+  function switchTab(name) {
+    const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    tabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === name));
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.classList.toggle('active', p.id === 'tab-' + name);
+    });
+  }
+
+  // ---------- Config ----------
+  async function loadConfig() {
+    const cfg = await api('/api/config');
+    state.config = cfg;
+    renderConfig();
+    renderDataTable();
+    $('configStatus').textContent = 'Конфиг загружен';
+    $('configStatus').className = 'pill pill-ok';
+  }
+
   function renderConfig() {
     const cfg = state.config;
     if (!cfg) return;
-    const tbody = $('columnsBody');
+    const tbody = $('settingsBody');
     const cols = getColumnsSorted();
-    tbody.innerHTML = cols.map((col, idx) => {
-      const aliases = (col.aliases || []).join(', ');
+    tbody.innerHTML = cols.map((col) => {
+      const aliases = Array.isArray(col.aliases) ? col.aliases : [];
+      const preview = aliases.slice(0, 4).join(', ');
+      const more = aliases.length > 4 ? ` (+${aliases.length - 4})` : '';
+      const previewText = aliases.length ? (preview + more) : 'Нет синонимов';
       return `
-        <tr class="${col.enabled ? '' : 'row-disabled'}" data-key="${escapeHtml(col.key)}">
-          <td><input class="cell-input cell-input-order" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order"></td>
-          <td><input class="cell-input cell-input-key" type="text" value="${escapeHtml(col.key)}" data-field="key" placeholder="ключ"></td>
-          <td><input class="cell-input cell-input-name" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название"></td>
-          <td class="aliases-cell"><input class="cell-input cell-input-aliases" type="text" value="${escapeHtml(aliases)}" data-field="aliases" placeholder="синоним1, синоним2, ..."></td>
-          <td style="text-align:center"><input type="checkbox" ${col.enabled ? 'checked' : ''} data-field="enabled"></td>
+        <tr data-key="${escapeHtml(col.key)}">
+          <td style="text-align:center;">
+            <input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order">
+          </td>
           <td>
-            <button class="btn btn-ghost btn-small btn-danger" data-action="delete" title="Удалить столбец">Удалить</button>
+            <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
+          </td>
+          <td>
+            <input class="cell-input cell-input-key" type="text" value="${escapeHtml(col.key)}" data-field="key" placeholder="ключ">
+          </td>
+          <td>
+            <div class="alias-cell">
+              <span class="alias-count" title="Количество синонимов">${aliases.length}</span>
+              <span class="alias-preview ${aliases.length ? '' : 'empty'}" title="${escapeHtml(aliases.join(', '))}">${escapeHtml(previewText)}</span>
+              <button class="btn btn-secondary btn-small alias-edit-btn" data-action="edit-aliases">Синонимы…</button>
+            </div>
+          </td>
+          <td style="text-align:center;">
+            <input type="checkbox" ${col.enabled ? 'checked' : ''} data-field="enabled">
+          </td>
+          <td style="text-align:center;">
+            <button class="btn btn-ghost btn-small btn-danger-text" data-action="delete-col">Удалить</button>
           </td>
         </tr>
       `;
     }).join('');
 
-    // wire events
     tbody.querySelectorAll('tr[data-key]').forEach(tr => {
       tr.querySelectorAll('[data-field]').forEach(input => {
         input.addEventListener('change', onColumnFieldChange);
       });
-      const del = tr.querySelector('[data-action="delete"]');
-      if (del) del.addEventListener('click', onDeleteColumn);
+      const editBtn = tr.querySelector('[data-action="edit-aliases"]');
+      if (editBtn) editBtn.addEventListener('click', () => openAliasEditor(tr.getAttribute('data-key')));
+      const delBtn = tr.querySelector('[data-action="delete-col"]');
+      if (delBtn) delBtn.addEventListener('click', onDeleteColumn);
     });
 
-    // settings
     $('settingHeaderRow').value = cfg.settings?.header_row || 1;
     $('settingIncludeLegend').checked = !!cfg.settings?.include_legend;
     $('settingLegendGap').value = cfg.settings?.legend_gap_rows ?? 3;
@@ -141,15 +179,14 @@
     if (idx < 0) return;
     const field = input.getAttribute('data-field');
     const col = state.config.columns[idx];
+
     if (field === 'order') {
       col.order = parseInt(input.value, 10) || 1;
     } else if (field === 'key') {
       const newKey = input.value.trim();
       if (!newKey) { showToast('Ключ не может быть пустым', 'error'); input.value = col.key; return; }
-      // check duplicate
       const dup = state.config.columns.findIndex((c, i) => i !== idx && c.key.toLowerCase() === newKey.toLowerCase());
       if (dup >= 0) { showToast('Ключ уже используется: ' + newKey, 'error'); input.value = col.key; return; }
-      // update mapping state key if exists
       if (state.mapping[col.key] !== undefined) {
         state.mapping[newKey] = state.mapping[col.key];
         delete state.mapping[col.key];
@@ -158,23 +195,23 @@
       tr.setAttribute('data-key', newKey);
     } else if (field === 'name') {
       col.name = input.value.trim();
-    } else if (field === 'aliases') {
-      col.aliases = input.value.split(',').map(s => s.trim()).filter(Boolean);
     } else if (field === 'enabled') {
       col.enabled = !!input.checked;
-      tr.classList.toggle('row-disabled', !col.enabled);
     }
     markConfigDirty();
+    // keep preview header in sync
+    renderDataTable();
   }
 
   function onDeleteColumn(e) {
     const tr = e.target.closest('tr[data-key]');
     if (!tr) return;
     const key = tr.getAttribute('data-key');
-    if (!confirm('Удалить столбец "' + key + '" из конфигурации?')) return;
+    if (!confirm('Удалить столбец "' + key + '" из настроек?')) return;
     state.config.columns = state.config.columns.filter(c => c.key !== key);
     delete state.mapping[key];
     renderConfig();
+    renderDataTable();
     markConfigDirty();
   }
 
@@ -183,7 +220,6 @@
     const cols = state.config.columns;
     let maxOrder = 0;
     cols.forEach(c => { if (c.order > maxOrder) maxOrder = c.order; });
-    // generate unique key
     let n = cols.length + 1;
     let key = 'new_column_' + n;
     while (cols.some(c => c.key === key)) { n++; key = 'new_column_' + n; }
@@ -195,10 +231,8 @@
       enabled: true,
     });
     renderConfig();
+    renderDataTable();
     markConfigDirty();
-    // scroll to bottom
-    const wrap = document.querySelector('#tab-settings .table-wrap');
-    if (wrap) wrap.scrollTop = wrap.scrollHeight;
   }
 
   function markConfigDirty() {
@@ -208,13 +242,11 @@
 
   function collectConfigFromUI() {
     const cfg = JSON.parse(JSON.stringify(state.config));
-    // read settings
     cfg.settings = cfg.settings || {};
     cfg.settings.header_row = parseInt($('settingHeaderRow').value, 10) || 1;
     cfg.settings.include_legend = !!$('settingIncludeLegend').checked;
     cfg.settings.legend_gap_rows = parseInt($('settingLegendGap').value, 10);
     if (isNaN(cfg.settings.legend_gap_rows) || cfg.settings.legend_gap_rows < 0) cfg.settings.legend_gap_rows = 3;
-    // columns are already in state.config (live edited)
     cfg.columns = state.config.columns;
     return cfg;
   }
@@ -230,7 +262,7 @@
       });
       state.config = res.config;
       renderConfig();
-      renderHelpColumns();
+      renderDataTable();
       if (res.warning) {
         $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
         $('configSaveStatus').style.color = '#b07a00';
@@ -245,7 +277,6 @@
           showToast('Настройки сохранены', 'success');
         }
       }
-      // If a file is loaded, re-run auto-mapping preview? No - keep user's mapping.
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -260,7 +291,7 @@
       const res = await api('/api/config/reset', { method: 'POST' });
       state.config = res.config;
       renderConfig();
-      renderHelpColumns();
+      renderDataTable();
       if (res.warning) {
         $('configSaveStatus').textContent = 'Сброшено (не сохранено на диск)';
         $('configSaveStatus').style.color = '#b07a00';
@@ -277,26 +308,504 @@
     }
   }
 
-  // ---------- File upload / inspect ----------
+  // ---------- Aliases popover ----------
+  function openAliasEditor(targetKey) {
+    if (!state.config) return;
+    const col = state.config.columns.find(c => c.key === targetKey);
+    if (!col) return;
+    state.aliasEditorTargetKey = targetKey;
+    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key) + ' (' + col.key + ')';
+    renderAliasList();
+    $('aliasPopover').classList.remove('hidden');
+    $('popoverBackdrop').classList.remove('hidden');
+    setTimeout(() => $('aliasNewInput').focus(), 50);
+  }
+
+  function closeAliasEditor() {
+    state.aliasEditorTargetKey = null;
+    $('aliasPopover').classList.add('hidden');
+    $('popoverBackdrop').classList.add('hidden');
+    $('aliasNewInput').value = '';
+  }
+
+  function getAliasEditorColumn() {
+    if (!state.config || !state.aliasEditorTargetKey) return null;
+    return state.config.columns.find(c => c.key === state.aliasEditorTargetKey) || null;
+  }
+
+  function renderAliasList() {
+    const col = getAliasEditorColumn();
+    const list = $('aliasList');
+    if (!col) { list.innerHTML = '<div class="alias-empty">Столбец не найден</div>'; return; }
+    const aliases = Array.isArray(col.aliases) ? col.aliases : [];
+    if (aliases.length === 0) {
+      list.innerHTML = '<div class="alias-empty">Синонимов пока нет. Добавьте название, которое может встретиться во входном файле.</div>';
+      return;
+    }
+    list.innerHTML = aliases.map((a, i) => `
+      <div class="alias-item" data-alias-index="${i}">
+        <div class="alias-item-index">${i + 1}</div>
+        <input class="alias-item-input" type="text" value="${escapeHtml(a)}" data-alias-input="${i}" placeholder="Синоним">
+        <button class="alias-item-del" data-alias-del="${i}" title="Удалить">×</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('[data-alias-input]').forEach(inp => {
+      inp.addEventListener('change', onAliasInputChange);
+    });
+    list.querySelectorAll('[data-alias-del]').forEach(btn => {
+      btn.addEventListener('click', onAliasDelete);
+    });
+  }
+
+  function onAliasInputChange(e) {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const idx = parseInt(e.target.getAttribute('data-alias-input'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+    col.aliases[idx] = e.target.value; // keep as-is while editing; normalize on save
+    markConfigDirty();
+    renderConfig(); // refresh preview in table
+    // keep popover open; do not rerender alias list to avoid losing focus
+  }
+
+  function onAliasDelete(e) {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const idx = parseInt(e.target.getAttribute('data-alias-del'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+    col.aliases.splice(idx, 1);
+    markConfigDirty();
+    renderAliasList();
+    renderConfig();
+  }
+
+  function addAliasFromInput() {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const inp = $('aliasNewInput');
+    const val = inp.value.trim();
+    if (!val) return;
+    if (!Array.isArray(col.aliases)) col.aliases = [];
+    const norm = normalizeForCompare(val);
+    const exists = col.aliases.some(a => normalizeForCompare(a) === norm);
+    if (exists) {
+      showToast('Такой синоним уже есть', 'error');
+      inp.focus();
+      return;
+    }
+    col.aliases.push(val);
+    inp.value = '';
+    markConfigDirty();
+    renderAliasList();
+    renderConfig();
+    inp.focus();
+  }
+
+  function initAliasPopover() {
+    $('aliasPopoverClose').addEventListener('click', closeAliasEditor);
+    $('popoverBackdrop').addEventListener('click', closeAliasEditor);
+    $('aliasAddBtn').addEventListener('click', addAliasFromInput);
+    $('aliasNewInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addAliasFromInput();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ! $('aliasPopover').classList.contains('hidden')) {
+        closeAliasEditor();
+      }
+    });
+  }
+
+  // ---------- Data table (main preview) ----------
+  function renderDataTable() {
+    const headNumbers = $('headNumbersRow');
+    const headNames = $('headNamesRow');
+    const headSource = $('headSourceRow');
+    const tbody = $('dataBody');
+
+    const targets = getTargetColumnsForTable();
+    if (targets.length === 0) {
+      headNumbers.innerHTML = '';
+      headNames.innerHTML = '';
+      headSource.innerHTML = '';
+      tbody.innerHTML = '<tr class="empty-row"><td class="empty-cell"><div class="empty-state"><div class="empty-title">Нет настроенных столбцов</div><div class="empty-text">Добавьте столбцы во вкладке «Настройка столбцов».</div></div></td></tr>';
+      return;
+    }
+
+    const sourceCols = (state.inspect && state.inspect.source && state.inspect.source.columns) ? state.inspect.source.columns : [];
+    const hasInspect = !!state.inspect;
+
+    // Header row 1: numbers
+    let hn = '<th class="row-num-head">№</th>';
+    targets.forEach((col, i) => {
+      hn += `<th style="width:${getColWidth(col.key)}px" data-col-key="${escapeHtml(col.key)}"><div class="th-inner">${i + 1}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+    });
+    headNumbers.innerHTML = hn;
+
+    // Header row 2: names
+    let hname = '<th class="row-num-head">Строка</th>';
+    targets.forEach((col) => {
+      const title = col.name || col.key;
+      hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner">${escapeHtml(title)}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+    });
+    headNames.innerHTML = hname;
+
+    // Header row 3: source mapping
+    let hs = '<th class="row-num-head">Из источника</th>';
+    targets.forEach((col) => {
+      hs += `<th data-col-key="${escapeHtml(col.key)}">${buildSourceSelect(col, sourceCols, hasInspect)}</th>`;
+    });
+    headSource.innerHTML = hs;
+
+    // Wire source selects
+    headSource.querySelectorAll('select[data-map-for]').forEach(sel => {
+      sel.addEventListener('change', onMappingChangeFromHeader);
+    });
+
+    // Wire resizers
+    wireColumnResizers($('dataTable'));
+
+    // Body
+    if (!state.inspect) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Нет данных</div><div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div></div></td></tr>`;
+      updateStatusBar();
+      return;
+    }
+
+    const rows = state.inspect.source.preview_rows || [];
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Файл загружен, но строк данных нет</div><div class="empty-text">Проверьте номер строки заголовков и выбранный лист.</div></div></td></tr>`;
+      updateStatusBar();
+      return;
+    }
+
+    tbody.innerHTML = rows.map((row, rowIdx) => {
+      let tds = `<td class="row-num-cell">${rowIdx + 1}</td>`;
+      targets.forEach((col) => {
+        const srcIdx = state.mapping[col.key];
+        let val = '';
+        if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
+          val = row[srcIdx] ?? '';
+        }
+        tds += `<td>${renderCellValue(val, col.key)}</td>`;
+      });
+      return `<tr>${tds}</tr>`;
+    }).join('');
+
+    // image click handlers
+    tbody.querySelectorAll('[data-img-src]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        openImageModal(el.getAttribute('data-img-src'));
+      });
+    });
+
+    applyAllColumnWidths();
+    updateStatusBar();
+  }
+
+  function buildSourceSelect(col, sourceCols, hasInspect) {
+    if (!hasInspect) {
+      return '<span class="muted" style="font-size:11px;">—</span>';
+    }
+    const selected = (state.mapping[col.key] !== undefined) ? state.mapping[col.key] : -1;
+    const opts = ['<option value="-1">— не брать —</option>'].concat(sourceCols.map(sc => {
+      const label = (sc.letter ? sc.letter + ': ' : '') + (sc.header || '(пусто)');
+      return `<option value="${sc.index}" ${selected === sc.index ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    })).join('');
+    return `<select class="map-select-mini" data-map-for="${escapeHtml(col.key)}" title="Выберите колонку из исходного файла">${opts}</select>`;
+  }
+
+  function renderCellValue(value, colKey) {
+    const v = String(value ?? '');
+    if (!v.trim()) return '';
+
+    // Image column: show thumbnail + clickable link
+    if (colKey === 'media_img' && isImageUrl(v)) {
+      const safe = escapeHtml(v);
+      return `
+        <div class="cell-img-wrap">
+          <img class="cell-img-thumb" src="${safe}" alt="img" loading="lazy" data-img-src="${safe}" onerror="this.style.display='none'">
+          <a class="cell-img-link" href="${safe}" data-img-src="${safe}" title="${safe}">открыть</a>
+        </div>
+      `;
+    }
+
+    // Other URL columns: clickable link (video included, but don't embed)
+    if (isHttpUrl(v)) {
+      const safe = escapeHtml(v);
+      return `<a class="cell-link" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}">${escapeHtml(shortenUrl(v))}</a>`;
+    }
+
+    return escapeHtml(v);
+  }
+
+  function shortenUrl(url) {
+    const s = String(url);
+    if (s.length <= 50) return s;
+    return s.slice(0, 47) + '…';
+  }
+
+  function onMappingChangeFromHeader(e) {
+    const sel = e.target;
+    const key = sel.getAttribute('data-map-for');
+    const val = parseInt(sel.value, 10);
+    state.mapping[key] = isNaN(val) ? -1 : val;
+    // re-render body + status (header re-render would lose focus, so update minimally)
+    renderDataTableBodyOnly();
+    updateStatusBar();
+  }
+
+  function renderDataTableBodyOnly() {
+    const tbody = $('dataBody');
+    const targets = getTargetColumnsForTable();
+    if (!state.inspect) { renderDataTable(); return; }
+    const rows = state.inspect.source.preview_rows || [];
+    if (rows.length === 0) { renderDataTable(); return; }
+
+    tbody.innerHTML = rows.map((row, rowIdx) => {
+      let tds = `<td class="row-num-cell">${rowIdx + 1}</td>`;
+      targets.forEach((col) => {
+        const srcIdx = state.mapping[col.key];
+        let val = '';
+        if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
+          val = row[srcIdx] ?? '';
+        }
+        tds += `<td>${renderCellValue(val, col.key)}</td>`;
+      });
+      return `<tr>${tds}</tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('[data-img-src]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        openImageModal(el.getAttribute('data-img-src'));
+      });
+    });
+  }
+
+  function updateStatusBar() {
+    const fileBadge = $('fileBadge');
+    const rowsBadge = $('rowsBadge');
+    const mapBadge = $('mapBadge');
+    const notice = $('tableNotice');
+    const statusBottom = $('statusBottom');
+
+    if (!state.inspect) {
+      fileBadge.textContent = 'Файл не загружен';
+      fileBadge.className = 'status-item muted';
+      rowsBadge.textContent = '';
+      mapBadge.textContent = '';
+      notice.classList.add('hidden');
+      notice.innerHTML = '';
+      statusBottom.textContent = 'Готово к работе';
+      return;
+    }
+
+    const src = state.inspect.source;
+    fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name);
+    fileBadge.className = 'status-item';
+    rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(String(src.total_rows));
+    rowsBadge.className = 'status-item';
+
+    const targets = getTargetColumnsForTable();
+    let mapped = 0;
+    targets.forEach(col => {
+      const v = state.mapping[col.key];
+      if (v !== undefined && v !== null && v >= 0) mapped++;
+    });
+    mapBadge.innerHTML = '<strong>Сопоставлено столбцов:</strong> ' + mapped + ' / ' + targets.length;
+    mapBadge.className = 'status-item';
+
+    // warnings
+    const warnings = buildWarnings();
+    if (warnings.length > 0) {
+      notice.classList.remove('hidden');
+      notice.innerHTML = '<strong>Проверьте сопоставление:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>';
+    } else {
+      notice.classList.add('hidden');
+      notice.innerHTML = '';
+    }
+
+    statusBottom.textContent = 'Показаны первые ' + Math.min((src.preview_rows || []).length, 300) + ' строк из ' + src.total_rows + '. Сопоставление выполнено по правилам (синонимам).';
+  }
+
+  function buildWarnings() {
+    if (!state.inspect) return [];
+    const result = state.inspect;
+    const warnings = [];
+
+    // conflicts from auto-mapping
+    (result.conflicts || []).forEach(c => warnings.push(c));
+
+    // duplicate assignments
+    const usedBy = {};
+    getTargetColumnsForTable().forEach(col => {
+      const v = state.mapping[col.key];
+      if (v === undefined || v === null || v < 0) return;
+      if (!usedBy[v]) usedBy[v] = [];
+      usedBy[v].push(col.name || col.key);
+    });
+    Object.keys(usedBy).forEach(k => {
+      const names = usedBy[k];
+      if (names.length > 1) {
+        const sc = (result.source.columns || []).find(c => c.index === parseInt(k, 10));
+        const colLabel = sc ? (sc.letter + ' "' + sc.header + '"') : ('индекс ' + k);
+        warnings.push('Одна колонка источника ' + colLabel + ' назначена в несколько полей: ' + names.join(', ') + '.');
+      }
+    });
+
+    // unmapped targets
+    const unmappedTargets = getTargetColumnsForTable().filter(col => {
+      const v = state.mapping[col.key];
+      return v === undefined || v === null || v < 0;
+    });
+    if (unmappedTargets.length > 0) {
+      const names = unmappedTargets.slice(0, 10).map(c => c.name || c.key);
+      const more = unmappedTargets.length > 10 ? ' (и ещё ' + (unmappedTargets.length - 10) + ')' : '';
+      warnings.push('Не сопоставлены: ' + names.join(', ') + more + '. Можно настроить правило/синоним или выбрать колонку в шапке таблицы.');
+    }
+
+    return warnings;
+  }
+
+  // ---------- Image modal ----------
+  function openImageModal(src) {
+    if (!src) return;
+    closeImageModal();
+    const modal = document.createElement('div');
+    modal.className = 'img-modal';
+    modal.id = 'imgModal';
+    modal.innerHTML = `
+      <button class="img-modal-close" id="imgModalClose" aria-label="Закрыть">×</button>
+      <img src="${escapeHtml(src)}" alt="preview">
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeImageModal();
+    });
+    document.body.appendChild(modal);
+    document.getElementById('imgModalClose').addEventListener('click', closeImageModal);
+    document.addEventListener('keydown', onImageModalKey);
+  }
+
+  function closeImageModal() {
+    const m = document.getElementById('imgModal');
+    if (m) m.remove();
+    document.removeEventListener('keydown', onImageModalKey);
+  }
+
+  function onImageModalKey(e) {
+    if (e.key === 'Escape') closeImageModal();
+  }
+
+  // ---------- Column resizing ----------
+  const columnWidths = {}; // key -> px
+
+  function getColWidth(key) {
+    if (columnWidths[key]) return columnWidths[key];
+    // defaults
+    const defaults = {
+      parentid_name1: 180,
+      name: 260,
+      vendor_code: 120,
+      brand: 140,
+      price: 110,
+      price_recommended: 130,
+      price_wholesale: 110,
+      warehouse_all: 120,
+      delivery: 130,
+      barcode: 140,
+      country: 140,
+      description_short: 220,
+      description: 320,
+      prop_warranty: 110,
+      prop_quantity_min: 120,
+      prop_length: 110,
+      prop_width: 110,
+      prop_height: 110,
+      prop_weight_gross: 110,
+      prop_unit: 90,
+      prop_manufacturer: 220,
+      prop_importer: 240,
+      prop_promo_price: 110,
+      prop_promo_date_finish: 140,
+      media_img: 180,
+      media_video: 180,
+    };
+    return defaults[key] || 140;
+  }
+
+  function wireColumnResizers(table) {
+    if (!table) return;
+    table.querySelectorAll('.col-resizer').forEach(handle => {
+      handle.addEventListener('mousedown', onResizerMouseDown);
+    });
+  }
+
+  function onResizerMouseDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    const key = handle.getAttribute('data-resize-col');
+    if (!key) return;
+    const th = handle.closest('th');
+    if (!th) return;
+    const startX = e.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    handle.classList.add('resizing');
+
+    function onMove(ev) {
+      const dx = ev.clientX - startX;
+      const newW = Math.max(60, Math.round(startWidth + dx));
+      columnWidths[key] = newW;
+      applyColumnWidth(key, newW);
+    }
+    function onUp() {
+      handle.classList.remove('resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+
+  function applyColumnWidth(key, widthPx) {
+    const table = $('dataTable');
+    if (!table) return;
+    table.querySelectorAll(`th[data-col-key="${CSS.escape(key)}"]`).forEach(th => {
+      th.style.width = widthPx + 'px';
+      th.style.minWidth = widthPx + 'px';
+      th.style.maxWidth = widthPx + 'px';
+    });
+  }
+
+  function applyAllColumnWidths() {
+    const table = $('dataTable');
+    if (!table) return;
+    getTargetColumnsForTable().forEach(col => {
+      const w = getColWidth(col.key);
+      table.querySelectorAll(`th[data-col-key="${CSS.escape(col.key)}"]`).forEach(th => {
+        th.style.width = w + 'px';
+        th.style.minWidth = w + 'px';
+        th.style.maxWidth = w + 'px';
+      });
+    });
+  }
+
+  // ---------- File upload / inspect / convert ----------
   function initUpload() {
-    const area = $('uploadArea');
-    const input = $('fileInput');
-
-    area.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => {
-      if (input.files && input.files[0]) handleFile(input.files[0]);
+    $('btnLoad').addEventListener('click', () => $('fileInput').click());
+    $('fileInput').addEventListener('change', () => {
+      const f = $('fileInput').files && $('fileInput').files[0];
+      if (f) handleFile(f);
     });
 
-    area.addEventListener('dragover', (e) => { e.preventDefault(); area.classList.add('dragover'); });
-    area.addEventListener('dragleave', () => area.classList.remove('dragover'));
-    area.addEventListener('drop', (e) => {
-      e.preventDefault();
-      area.classList.remove('dragover');
-      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (file) handleFile(file);
-    });
+    $('btnSave').addEventListener('click', doConvert);
+    $('btnSettings').addEventListener('click', () => switchTab('settings'));
 
-    $('btnClearFile').addEventListener('click', clearFile);
     $('btnReinspect').addEventListener('click', () => {
       if (state.lastFile) handleFile(state.lastFile, true);
     });
@@ -312,12 +821,11 @@
       return;
     }
     state.lastFile = file;
-    $('fileName').textContent = name;
-    $('fileMeta').textContent = 'Размер: ' + formatBytes(file.size) + (isReinspect ? ' • перечитываем...' : ' • загружается...');
-    $('fileInfo').classList.remove('hidden');
 
     try {
       setBusy(true);
+      $('fileBadge').innerHTML = '<strong>Файл:</strong> ' + escapeHtml(name) + ' <span class="muted">(загрузка...)</span>';
+
       const form = new FormData();
       form.append('file', file);
       const headerRow = parseInt($('headerRowInput').value, 10) || 1;
@@ -329,52 +837,18 @@
       state.sourceToken = res.source_token;
       state.inspect = res.result;
       applyInspectResult(res.result);
-      showToast('Файл загружен и разобран', 'success');
+      switchTab('table');
+      showToast('Файл загружен. Столбцы сопоставлены по правилам.', 'success');
     } catch (err) {
       showToast(err.message, 'error');
-      $('fileMeta').textContent = 'Ошибка: ' + err.message;
+      $('fileBadge').innerHTML = '<strong>Ошибка:</strong> ' + escapeHtml(err.message);
     } finally {
       setBusy(false);
     }
   }
 
-  function clearFile() {
-    state.lastFile = null;
-    state.sourceToken = null;
-    state.inspect = null;
-    state.mapping = {};
-    $('fileInput').value = '';
-    $('fileInfo').classList.add('hidden');
-    $('fileName').textContent = '';
-    $('fileMeta').textContent = '';
-    $('sheetSelect').innerHTML = '<option value="">— сначала загрузите файл —</option>';
-    $('sheetSelect').disabled = true;
-    $('btnReinspect').disabled = true;
-    $('btnAutoMap').disabled = true;
-    $('btnClearMapping').disabled = true;
-    $('btnConvert').disabled = true;
-    $('btnRememberRules').disabled = true;
-    $('statRows').textContent = '—';
-    $('statMapped').textContent = '—';
-    $('statUnmapped').textContent = '—';
-    $('convertWarnings').classList.add('hidden');
-    $('convertWarnings').innerHTML = '';
-    $('convertResult').classList.add('hidden');
-    $('convertResult').innerHTML = '';
-    renderMappingTable();
-    renderPreview();
-  }
-
-  function formatBytes(bytes) {
-    if (bytes < 1024) return bytes + ' Б';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
-    return (bytes / (1024 * 1024)).toFixed(2) + ' МБ';
-  }
-
   function applyInspectResult(result) {
     const src = result.source;
-    // File meta
-    $('fileMeta').textContent = 'Лист: ' + src.sheet_name + ' • Строк данных: ' + src.total_rows + ' • Столбцов в файле: ' + src.columns.length;
 
     // Sheet select
     const sel = $('sheetSelect');
@@ -390,9 +864,7 @@
 
     $('headerRowInput').value = src.header_row || 1;
     $('btnReinspect').disabled = false;
-    $('btnAutoMap').disabled = false;
-    $('btnClearMapping').disabled = false;
-    $('btnConvert').disabled = false;
+    $('btnSave').disabled = false;
     $('btnRememberRules').disabled = false;
 
     // Mapping
@@ -401,203 +873,7 @@
       state.mapping[m.target_key] = (m.source_index !== undefined && m.source_index !== null) ? m.source_index : -1;
     });
 
-    renderMappingTable();
-    renderPreview();
-    updateStats();
-    renderWarnings();
-  }
-
-  function updateStats() {
-    const result = state.inspect;
-    if (!result) {
-      $('statRows').textContent = '—';
-      $('statMapped').textContent = '—';
-      $('statUnmapped').textContent = '—';
-      return;
-    }
-    const total = result.source.total_rows || 0;
-    const targets = (result.mapping || []).filter(m => m.enabled);
-    let mapped = 0;
-    targets.forEach(m => {
-      const v = state.mapping[m.target_key];
-      if (v !== undefined && v !== null && v >= 0) mapped++;
-    });
-    const srcCols = (result.source.columns || []).filter(c => (c.header || '').trim() !== '');
-    const used = new Set();
-    Object.keys(state.mapping).forEach(k => {
-      const v = state.mapping[k];
-      if (v >= 0) used.add(v);
-    });
-    let unmappedSrc = 0;
-    srcCols.forEach(c => { if (!used.has(c.index)) unmappedSrc++; });
-
-    $('statRows').textContent = String(total);
-    $('statMapped').textContent = mapped + ' / ' + targets.length;
-    $('statUnmapped').textContent = String(unmappedSrc);
-  }
-
-  function renderMappingTable() {
-    const tbody = $('mappingBody');
-    const result = state.inspect;
-    if (!result) {
-      tbody.innerHTML = '<tr class="empty-row"><td colspan="6">Загрузите исходный файл, чтобы увидеть сопоставление столбцов.</td></tr>';
-      return;
-    }
-
-    const mappingList = (result.mapping || []).slice().sort((a, b) => a.target_order - b.target_order);
-    const sourceCols = result.source.columns || [];
-
-    // Build option HTML once
-    const optionsHtml = ['<option value="-1">— не сопоставлять —</option>']
-      .concat(sourceCols.map(sc => {
-        const label = sc.letter + (sc.header ? ': ' + sc.header : ' (пустой заголовок)');
-        return '<option value="' + sc.index + '">' + escapeHtml(label) + '</option>';
-      }))
-      .join('');
-
-    tbody.innerHTML = mappingList.map(m => {
-      const selected = (state.mapping[m.target_key] !== undefined) ? state.mapping[m.target_key] : -1;
-      const isMapped = selected >= 0;
-      const srcCol = isMapped ? sourceCols.find(c => c.index === selected) : null;
-      const status = statusBadge(m, selected, srcCol);
-      const rowClass = m.enabled ? '' : 'row-disabled';
-      const selectClass = isMapped ? 'mapped' : (m.enabled ? 'unmapped' : '');
-      return `
-        <tr class="${rowClass}" data-target="${escapeHtml(m.target_key)}">
-          <td class="col-order">${escapeHtml(m.target_order)}</td>
-          <td class="col-target-key"><code>${escapeHtml(m.target_key)}</code></td>
-          <td class="col-target-name">${escapeHtml(m.target_name)}${m.enabled ? '' : ' <span class="muted">(выкл.)</span>'}</td>
-          <td class="col-arrow">←</td>
-          <td class="col-source">
-            <select class="map-select ${selectClass}" data-map-for="${escapeHtml(m.target_key)}">
-              ${optionsHtml}
-            </select>
-          </td>
-          <td class="col-status">${status}</td>
-        </tr>
-      `;
-    }).join('');
-
-    // Set selected values and wire events
-    tbody.querySelectorAll('select[data-map-for]').forEach(sel => {
-      const key = sel.getAttribute('data-map-for');
-      const val = (state.mapping[key] !== undefined) ? String(state.mapping[key]) : '-1';
-      sel.value = val;
-      sel.addEventListener('change', onMappingChange);
-    });
-  }
-
-  function statusBadge(m, selected, srcCol) {
-    if (!m.enabled) return '<span class="badge badge-off">выключен</span>';
-    if (selected < 0 || !srcCol) return '<span class="badge badge-warn">не сопоставлен</span>';
-    // determine if this was auto or manual by comparing to inspect result
-    const original = (state.inspect.mapping || []).find(x => x.target_key === m.target_key);
-    const wasAuto = original && original.auto && original.source_index === selected;
-    if (wasAuto) return '<span class="badge badge-ok">авто</span>';
-    if (original && original.source_index === selected) return '<span class="badge badge-ok">совпадает</span>';
-    return '<span class="badge badge-manual">вручную</span>';
-  }
-
-  function onMappingChange(e) {
-    const sel = e.target;
-    const key = sel.getAttribute('data-map-for');
-    const val = parseInt(sel.value, 10);
-    state.mapping[key] = isNaN(val) ? -1 : val;
-    // re-render to update statuses/classes (simple and reliable)
-    renderMappingTable();
-    updateStats();
-    renderWarnings();
-  }
-
-  function renderWarnings() {
-    const result = state.inspect;
-    const box = $('convertWarnings');
-    if (!result) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-
-    const warnings = [];
-    // Conflicts from server-side auto-mapping
-    (result.conflicts || []).forEach(c => warnings.push(c));
-
-    // Duplicate source assignments in current mapping
-    const usedBy = {};
-    const targets = (result.mapping || []);
-    targets.forEach(m => {
-      if (!m.enabled) return;
-      const v = state.mapping[m.target_key];
-      if (v === undefined || v === null || v < 0) return;
-      if (!usedBy[v]) usedBy[v] = [];
-      usedBy[v].push(m.target_key);
-    });
-    Object.keys(usedBy).forEach(k => {
-      const keys = usedBy[k];
-      if (keys.length > 1) {
-        const sc = (result.source.columns || []).find(c => c.index === parseInt(k, 10));
-        const colLabel = sc ? (sc.letter + ' "' + sc.header + '"') : ('индекс ' + k);
-        warnings.push('Столбец источника ' + colLabel + ' назначен нескольким целевым столбцам: ' + keys.join(', ') + '.');
-      }
-    });
-
-    // Unmapped enabled targets
-    const unmappedTargets = targets.filter(m => m.enabled && (state.mapping[m.target_key] === undefined || state.mapping[m.target_key] < 0));
-    if (unmappedTargets.length > 0) {
-      const names = unmappedTargets.slice(0, 8).map(m => m.target_key);
-      const more = unmappedTargets.length > 8 ? ' (и ещё ' + (unmappedTargets.length - 8) + ')' : '';
-      warnings.push('Не сопоставлены целевые столбцы (' + unmappedTargets.length + '): ' + names.join(', ') + more + '. В результате они будут пустыми.');
-    }
-
-    // Unmapped source columns (with non-empty header)
-    const used = new Set();
-    Object.keys(state.mapping).forEach(k => { const v = state.mapping[k]; if (v >= 0) used.add(v); });
-    const unmappedSrc = (result.source.columns || []).filter(c => (c.header || '').trim() !== '' && !used.has(c.index));
-    if (unmappedSrc.length > 0) {
-      const names = unmappedSrc.slice(0, 8).map(c => c.letter + ' "' + c.header + '"');
-      const more = unmappedSrc.length > 8 ? ' (и ещё ' + (unmappedSrc.length - 8) + ')' : '';
-      warnings.push('Столбцы источника без сопоставления (' + unmappedSrc.length + '): ' + names.join(', ') + more + '. Их данные не попадут в результат.');
-    }
-
-    if (warnings.length === 0) {
-      box.classList.add('hidden');
-      box.innerHTML = '';
-      return;
-    }
-    box.classList.remove('hidden');
-    box.innerHTML = '<div class="warnings-title">Проверьте перед конвертацией</div><ul>' +
-      warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>';
-  }
-
-  function renderPreview() {
-    const result = state.inspect;
-    const thead = $('previewHead');
-    const tbody = $('previewRows');
-    if (!result) {
-      thead.innerHTML = '';
-      tbody.innerHTML = '<tr class="empty-row"><td>Нет данных</td></tr>';
-      return;
-    }
-    const cols = result.source.columns || [];
-    const rows = result.source.preview_rows || [];
-
-    thead.innerHTML = '<tr>' + cols.map(c => {
-      const label = c.letter + (c.header ? ': ' + c.header : '');
-      return '<th>' + escapeHtml(label) + '</th>';
-    }).join('') + '</tr>';
-
-    if (rows.length === 0) {
-      tbody.innerHTML = '<tr class="empty-row"><td colspan="' + Math.max(cols.length, 1) + '">Нет строк данных</td></tr>';
-      return;
-    }
-    tbody.innerHTML = rows.map(row => {
-      return '<tr>' + cols.map((c, i) => {
-        const v = (row && i < row.length) ? row[i] : '';
-        return '<td title="' + escapeHtml(v) + '">' + escapeHtml(truncate(v, 120)) + '</td>';
-      }).join('') + '</tr>';
-    }).join('');
-  }
-
-  function truncate(s, n) {
-    s = String(s ?? '');
-    if (s.length <= n) return s;
-    return s.slice(0, n - 1) + '…';
+    renderDataTable();
   }
 
   async function doConvert() {
@@ -607,9 +883,7 @@
     }
     try {
       setBusy(true);
-      $('btnConvert').disabled = true;
-      $('convertResult').classList.add('hidden');
-      $('convertResult').className = 'result hidden';
+      $('btnSave').disabled = true;
 
       const payload = {
         source_token: state.sourceToken,
@@ -624,7 +898,6 @@
         body: JSON.stringify(payload),
       });
 
-      // Trigger download
       const downloadUrl = '/api/download/' + encodeURIComponent(res.download_id);
       const a = document.createElement('a');
       a.href = downloadUrl;
@@ -634,48 +907,17 @@
       a.remove();
 
       const r = res.result;
-      const msg = 'Готово. Строк: ' + r.rows_converted + ', столбцов сопоставлено: ' + r.columns_mapped + ' из ' + r.columns_total + '.';
-      const el = $('convertResult');
-      el.className = 'result';
-      el.innerHTML = '<div class="result-title">Файл готов</div>' +
-        '<div>' + escapeHtml(msg) + '</div>' +
-        '<div style="margin-top:6px"><a href="' + escapeHtml(downloadUrl) + '" download="' + escapeHtml(res.file_name || 'result.xlsx') + '">Скачать ещё раз</a></div>';
-      showToast('Конвертация завершена', 'success');
+      showToast('Готово. Скачан файл: ' + (res.file_name || 'result.xlsx') + ' (строк: ' + r.rows_converted + ')', 'success');
+      $('statusBottom').textContent = 'Файл сохранён: ' + (res.file_name || 'result.xlsx') + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
     } catch (err) {
-      const el = $('convertResult');
-      el.className = 'result error';
-      el.innerHTML = '<div class="result-title">Ошибка</div><div>' + escapeHtml(err.message) + '</div>';
       showToast(err.message, 'error');
     } finally {
       setBusy(false);
-      $('btnConvert').disabled = !state.sourceToken;
+      $('btnSave').disabled = !state.sourceToken;
     }
   }
 
-  function autoMapAgain() {
-    if (state.lastFile) {
-      handleFile(state.lastFile, true);
-      return;
-    }
-    showToast('Сначала загрузите файл', 'error');
-  }
-
-  function clearMapping() {
-    if (!state.inspect) return;
-    (state.inspect.mapping || []).forEach(m => { state.mapping[m.target_key] = -1; });
-    renderMappingTable();
-    updateStats();
-    renderWarnings();
-  }
-
-  function normalizeForCompare(s) {
-    return String(s || '')
-      .trim()
-      .toLowerCase()
-      .replace(/ё/g, 'е')
-      .replace(/\s+/g, ' ');
-  }
-
+  // ---------- Remember mappings as rules ----------
   async function rememberCurrentMappingsAsRules() {
     if (!state.inspect || !state.config) {
       showToast('Сначала загрузите файл', 'error');
@@ -707,8 +949,10 @@
       targetsTouched++;
     });
 
+
+
     if (added === 0) {
-      showToast('Новых правил нет — все текущие соответствия уже сохранены в синонимах.', 'success');
+      showToast('Новых правил нет — текущие соответствия уже есть в синонимах.', 'success');
       return;
     }
 
@@ -722,7 +966,7 @@
       });
       state.config = res.config;
       renderConfig();
-      renderHelpColumns();
+      renderDataTable();
       if (res.warning) {
         $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
         $('configSaveStatus').style.color = '#b07a00';
@@ -731,7 +975,7 @@
       }
       $('configSaveStatus').textContent = 'Сохранено';
       $('configSaveStatus').style.color = '#2e8b5e';
-      showToast('Сохранено правил: ' + added + ' (для столбцов: ' + targetsTouched + '). Теперь такие названия будут распознаваться автоматически.', 'success');
+      showToast('Сохранено правил: ' + added + '. Теперь такие названия будут распознаваться автоматически.', 'success');
     } catch (err) {
       showToast('Не удалось сохранить правила: ' + err.message, 'error');
     } finally {
@@ -739,59 +983,29 @@
     }
   }
 
-  // ---------- Help ----------
-  function renderHelpColumns() {
-    const tbody = $('helpColumnsBody');
-    if (!tbody || !state.config) return;
-    const cols = getColumnsSorted().filter(c => c.enabled);
-    tbody.innerHTML = cols.map(c => `
-      <tr>
-        <td>${escapeHtml(c.order)}</td>
-        <td><code>${escapeHtml(c.key)}</code></td>
-        <td>${escapeHtml(c.name)}</td>
-      </tr>
-    `).join('');
-  }
-
   // ---------- Shutdown ----------
   async function shutdown() {
     if (!confirm('Остановить программу?')) return;
     try {
       await api('/api/shutdown', { method: 'POST' });
-      showToast('Приложение остановлено. Можно закрыть вкладку.', 'success');
-      document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть эту вкладку.</p></div>';
     } catch (e) {
       // server may already be down
-      document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть эту вкладку.</p></div>';
     }
-  }
-
-  // ---------- Preview toggle ----------
-  function initPreviewToggle() {
-    const btn = $('btnTogglePreview');
-    const body = $('previewBody');
-    btn.addEventListener('click', () => {
-      const hidden = body.classList.toggle('hidden');
-      btn.textContent = hidden ? 'Показать' : 'Свернуть';
-    });
+    document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;color:#334"><h2>Приложение остановлено</h2><p>Можно закрыть эту вкладку.</p></div>';
   }
 
   // ---------- Init ----------
   async function init() {
     initTabs();
     initUpload();
-    initPreviewToggle();
+    initAliasPopover();
 
     $('btnSaveConfig').addEventListener('click', saveConfig);
     $('btnResetConfig').addEventListener('click', resetConfig);
     $('btnAddColumn').addEventListener('click', addColumn);
-    $('btnConvert').addEventListener('click', doConvert);
-    $('btnAutoMap').addEventListener('click', autoMapAgain);
-    $('btnClearMapping').addEventListener('click', clearMapping);
     $('btnRememberRules').addEventListener('click', rememberCurrentMappingsAsRules);
     $('btnShutdown').addEventListener('click', shutdown);
 
-    // Mark config dirty on settings changes
     $('settingHeaderRow').addEventListener('change', markConfigDirty);
     $('settingIncludeLegend').addEventListener('change', markConfigDirty);
     $('settingLegendGap').addEventListener('change', markConfigDirty);
@@ -808,6 +1022,8 @@
     if (state.config && state.config.settings) {
       $('headerRowInput').value = state.config.settings.header_row || 1;
     }
+
+    renderDataTable();
   }
 
   document.addEventListener('DOMContentLoaded', init);

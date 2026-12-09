@@ -14,10 +14,15 @@
           <div class="brand-mark">XLSX</div>
           <div>
             <h1>Конвертер выгрузки для сайта</h1>
-            <p class="subtitle">Приводит любую Excel-таблицу к формату «ТД Комплект выгрузка сайт»</p>
+            <p class="subtitle">ТД Комплект — автоматическая раскладка по правилам</p>
           </div>
         </div>
-        <div class="header-actions">
+        <div class="toolbar">
+          <input type="file" id="fileInput" accept=".xlsx" hidden>
+          <button class="btn btn-primary" id="btnLoad">Загрузить</button>
+          <button class="btn btn-secondary" id="btnSave" disabled>Сохранить</button>
+          <button class="btn btn-secondary" id="btnSettings">Настройка</button>
+          <span class="toolbar-sep"></span>
           <span id="configStatus" class="pill pill-muted">Конфиг загружен</span>
           <button class="btn btn-ghost btn-small" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
         </div>
@@ -26,274 +31,121 @@
 
     <main class="main">
       <nav class="tabs">
-        <button class="tab active" data-tab="convert">Конвертация</button>
+        <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="settings">Настройка столбцов</button>
-        <button class="tab" data-tab="help">Справка</button>
       </nav>
 
-      <!-- CONVERT TAB -->
-      <section class="tab-panel active" id="tab-convert">
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-header">
-              <h2>1. Исходный файл</h2>
-              <p class="muted">Загрузите Excel-файл (.xlsx), который нужно привести к нужному формату.</p>
-            </div>
-            <div class="card-body">
-              <div class="upload-area" id="uploadArea">
-                <input type="file" id="fileInput" accept=".xlsx" hidden>
-                <div class="upload-icon">📄</div>
-                <div class="upload-text">
-                  <div class="upload-title">Перетащите .xlsx сюда или нажмите для выбора</div>
-                  <div class="upload-hint">Поддерживается формат .xlsx (Excel)</div>
-                </div>
-              </div>
-
-              <div id="fileInfo" class="file-info hidden">
-                <div class="file-info-row">
-                  <span class="file-name" id="fileName"></span>
-                  <button class="btn btn-ghost btn-small" id="btnClearFile">Убрать</button>
-                </div>
-                <div class="file-meta" id="fileMeta"></div>
-              </div>
-
-              <div class="form-row">
-                <label class="field">
-                  <span class="field-label">Лист</span>
-                  <select id="sheetSelect" class="input" disabled>
-                    <option value="">— сначала загрузите файл —</option>
-                  </select>
-                </label>
-                <label class="field field-small">
-                  <span class="field-label">Строка заголовков</span>
-                  <input type="number" id="headerRowInput" class="input" min="1" value="1">
-                </label>
-                <div class="field field-auto">
-                  <span class="field-label">&nbsp;</span>
-                  <button class="btn btn-secondary" id="btnReinspect" disabled>Перечитать</button>
-                </div>
-              </div>
-            </div>
+      <!-- TABLE TAB -->
+      <section class="tab-panel active" id="tab-table">
+        <div class="status-bar">
+          <div class="status-left">
+            <span id="fileBadge" class="status-item muted">Файл не загружен</span>
+            <span id="rowsBadge" class="status-item"></span>
+            <span id="mapBadge" class="status-item"></span>
           </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>2. Результат</h2>
-              <p class="muted">Столбцы подбираются автоматически по правилам (синонимам) из настроек. Если всё распознано — просто нажмите «Конвертировать».</p>
-            </div>
-            <div class="card-body">
-              <div class="stats" id="statsBlock">
-                <div class="stat">
-                  <div class="stat-value" id="statRows">—</div>
-                  <div class="stat-label">строк данных</div>
-                </div>
-                <div class="stat">
-                  <div class="stat-value" id="statMapped">—</div>
-                  <div class="stat-label">столбцов сопоставлено</div>
-                </div>
-                <div class="stat">
-                  <div class="stat-value" id="statUnmapped">—</div>
-                  <div class="stat-label">столбцов источника без пары</div>
-                </div>
-              </div>
-
-              <div id="convertWarnings" class="warnings hidden"></div>
-
-              <div class="actions actions-row">
-                <button class="btn btn-primary btn-large" id="btnConvert" disabled>Конвертировать и скачать</button>
-                <button class="btn btn-secondary" id="btnRememberRules" disabled title="Сохранить текущие соответствия как правила (синонимы), чтобы в следующий раз такие столбцы распознавались автоматически">Запомнить соответствия как правила</button>
-              </div>
-              <p class="muted small-note" id="rememberRulesHint">Если какой-то столбец не распознался или распознался неправильно — поправьте его в таблице ниже и нажмите «Запомнить соответствия как правила». Правило сохранится в настройках, и дальше такие файлы будут разноситься автоматически.</p>
-
-              <div id="convertResult" class="result hidden"></div>
-            </div>
+          <div class="status-right">
+            <button class="btn btn-ghost btn-small" id="btnRememberRules" disabled title="Сохранить текущие соответствия названий колонок как правила (синонимы) для автоматической раскладки в следующий раз">Запомнить соответствия как правила</button>
           </div>
         </div>
 
-        <div class="card mt">
-          <div class="card-header card-header-row">
-            <div>
-              <h2>3. Проверка соответствия столбцов (авто)</h2>
-              <p class="muted">Программа сама сопоставила столбцы по правилам. Таблица ниже — для проверки. Менять вручную нужно только если правило ещё не настроено; после этого сохраните правило кнопкой «Запомнить соответствия как правила».</p>
-            </div>
-            <div class="card-header-actions">
-              <button class="btn btn-secondary btn-small" id="btnAutoMap" disabled>Авто-сопоставить заново</button>
-              <button class="btn btn-ghost btn-small" id="btnClearMapping" disabled>Сбросить сопоставление</button>
-            </div>
-          </div>
-          <div class="card-body no-padding">
-            <div class="table-wrap">
-              <table class="table" id="mappingTable">
-                <thead>
-                  <tr>
-                    <th class="col-order">№</th>
-                    <th class="col-target-key">Столбец (ключ)</th>
-                    <th class="col-target-name">Название в шаблоне</th>
-                    <th class="col-arrow"></th>
-                    <th class="col-source">Столбец из исходного файла</th>
-                    <th class="col-status">Статус</th>
-                  </tr>
-                </thead>
-                <tbody id="mappingBody">
-                  <tr class="empty-row">
-                    <td colspan="6">Загрузите исходный файл, чтобы увидеть сопоставление столбцов.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+        <div id="tableNotice" class="notice hidden"></div>
+
+        <div class="sheet-bar">
+          <label class="inline-field">
+            <span>Лист:</span>
+            <select id="sheetSelect" class="input input-compact" disabled>
+              <option value="">—</option>
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>Строка заголовков:</span>
+            <input type="number" id="headerRowInput" class="input input-tiny" min="1" value="1">
+          </label>
+          <button class="btn btn-ghost btn-small" id="btnReinspect" disabled>Перечитать</button>
+        </div>
+
+        <div class="card card-table">
+          <div class="table-wrap table-wrap-main" id="dataTableWrap">
+            <table class="data-table" id="dataTable">
+              <thead id="dataHead">
+                <tr class="head-numbers" id="headNumbersRow"></tr>
+                <tr class="head-names" id="headNamesRow"></tr>
+                <tr class="head-source" id="headSourceRow"></tr>
+              </thead>
+              <tbody id="dataBody">
+                <tr class="empty-row">
+                  <td colspan="26" class="empty-cell">
+                    <div class="empty-state">
+                      <div class="empty-title">Нет данных</div>
+                      <div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div class="card mt" id="previewCard">
-          <div class="card-header card-header-row">
-            <div>
-              <h2>Предпросмотр исходных данных</h2>
-              <p class="muted">Первые строки из исходного файла (для проверки).</p>
-            </div>
-            <button class="btn btn-ghost btn-small" id="btnTogglePreview">Свернуть</button>
+        <div class="status-bar status-bar-bottom">
+          <div class="status-left">
+            <span id="statusBottom" class="muted">Готово к работе</span>
           </div>
-          <div class="card-body no-padding" id="previewBody">
-            <div class="table-wrap">
-              <table class="table table-compact" id="previewTable">
-                <thead id="previewHead"></thead>
-                <tbody id="previewRows">
-                  <tr class="empty-row"><td>Нет данных</td></tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="status-right">
+            <span class="muted small-note">Подсказка: ширину столбцов можно менять, потянув за границу в заголовке. Ссылки на картинки открываются по клику.</span>
           </div>
         </div>
       </section>
+
       <!-- SETTINGS TAB -->
       <section class="tab-panel" id="tab-settings">
-        <div class="card">
-          <div class="card-header card-header-row">
-            <div>
-              <h2>Целевые столбцы (формат выгрузки)</h2>
-              <p class="muted">Здесь настраивается итоговый формат файла. Номер определяет порядок столбца в выходной таблице. Ключ — это имя столбца в первой строке выходного файла (как в шаблоне). Синонимы — варианты названий, по которым столбец распознаётся в исходных файлах.</p>
-            </div>
-            <div class="card-header-actions">
-              <button class="btn btn-secondary btn-small" id="btnAddColumn">+ Добавить столбец</button>
-              <button class="btn btn-ghost btn-small" id="btnResetConfig">Сбросить к шаблону</button>
-            </div>
+        <div class="settings-toolbar">
+          <div class="settings-toolbar-left">
+            <div class="settings-title">Правила распознавания столбцов</div>
+            <div class="muted">Для каждого столбца задайте номер, название и синонимы (варианты названий во входных файлах). По этим правилам данные разносятся автоматически.</div>
           </div>
-          <div class="card-body no-padding">
-            <div class="table-wrap">
-              <table class="table" id="columnsTable">
-                <thead>
-                  <tr>
-                    <th class="col-order">№</th>
-                    <th class="col-key">Ключ (заголовок)</th>
-                    <th class="col-name">Название</th>
-                    <th class="col-aliases">Синонимы для авто-сопоставления (через запятую)</th>
-                    <th class="col-enabled">Вкл.</th>
-                    <th class="col-actions">Действия</th>
-                  </tr>
-                </thead>
-                <tbody id="columnsBody">
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div class="card-footer">
-            <div class="footer-left">
-              <label class="inline-field">
-                <span>Строка заголовков по умолчанию:</span>
-                <input type="number" id="settingHeaderRow" class="input input-tiny" min="1" value="1">
-              </label>
-              <label class="inline-field">
-                <input type="checkbox" id="settingIncludeLegend" checked>
-                <span>Добавлять легенду (расшифровку столбцов) в конец файла</span>
-              </label>
-              <label class="inline-field">
-                <span>Пустых строк перед легендой:</span>
-                <input type="number" id="settingLegendGap" class="input input-tiny" min="0" value="3">
-              </label>
-            </div>
-            <div class="footer-right">
-              <span id="configSaveStatus" class="muted"></span>
-              <button class="btn btn-primary" id="btnSaveConfig">Сохранить настройки</button>
-            </div>
+          <div class="settings-toolbar-right">
+            <button class="btn btn-secondary btn-small" id="btnAddColumn">+ Добавить столбец</button>
+            <button class="btn btn-ghost btn-small" id="btnResetConfig">Сбросить к шаблону</button>
+            <button class="btn btn-primary btn-small" id="btnSaveConfig">Сохранить настройки</button>
           </div>
         </div>
 
-        <div class="card mt">
-          <div class="card-header">
-            <h2>Как работают правила (синонимы)</h2>
-          </div>
-          <div class="card-body">
-            <ul class="help-list">
-              <li><strong>Синонимы — это и есть правила распознавания.</strong> Для каждого целевого столбца вы задаёте список названий, которые могут встречаться в исходных файлах.</li>
-              <li>Пример: для столбца <code>name</code> («Наименование») можно указать синонимы <code>наименование, название товара, номенклатура, товар, product name</code>. Если в загруженном файле колонка называется любым из этих вариантов — она автоматически попадёт в «Наименование».</li>
-              <li>Сравнение нечувствительно к регистру, пробелам по краям и букве «ё/е».</li>
-              <li>Настроили правила один раз — дальше загружаете файлы, и программа сама разносит столбцы по нужным местам.</li>
-              <li>Удобный способ: на вкладке «Конвертация» нажмите <strong>«Запомнить соответствия как правила»</strong> — текущие найденные названия столбцов сохранятся в синонимы автоматически.</li>
-              <li>Если один и тот же исходный столбец подходит нескольким целевым — программа предупредит, и можно уточнить правило.</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-      <!-- HELP TAB -->
-      <section class="tab-panel" id="tab-help">
-        <div class="card">
-          <div class="card-header">
-            <h2>Как пользоваться (основной сценарий)</h2>
-          </div>
-          <div class="card-body">
-            <ol class="help-list help-list-ordered">
-              <li><strong>Один раз настройте правила для столбцов.</strong> Откройте вкладку «Настройка столбцов». Для каждого целевого столбца уже заданы синонимы (варианты названий). Если у ваших поставщиков встречаются другие названия — добавьте их в синонимы нужного столбца и сохраните.</li>
-              <li><strong>Загрузите исходный Excel-файл (.xlsx)</strong> на вкладке «Конвертация». Программа сама сопоставит столбцы по правилам/синонимам.</li>
-              <li><strong>Нажмите «Конвертировать и скачать».</strong> Готовый файл будет в нужном формате.</li>
-              <li><strong>Если появился новый вариант названия столбца.</strong> Поправьте соответствие в таблице проверки (только для этого столбца) и нажмите <strong>«Запомнить соответствия как правила»</strong>. Название сохранится в синонимы — в следующий раз такие файлы разнесутся автоматически без ручных действий.</li>
-            </ol>
+        <div class="card card-table">
+          <div class="table-wrap">
+            <table class="data-table settings-table" id="settingsTable">
+              <thead>
+                <tr>
+                  <th class="col-num">№</th>
+                  <th class="col-name">Название столбца</th>
+                  <th class="col-key">Ключ в файле</th>
+                  <th class="col-aliases">Синонимы (правила распознавания)</th>
+                  <th class="col-enabled">Вкл</th>
+                  <th class="col-actions">Действие</th>
+                </tr>
+              </thead>
+              <tbody id="settingsBody">
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div class="grid-2 mt">
-          <div class="card">
-            <div class="card-header">
-              <h2>Формат результата</h2>
-            </div>
-            <div class="card-body">
-              <ul class="help-list">
-                <li>Первая строка — заголовки (ключи столбцов), как в шаблоне.</li>
-                <li>Далее — строки данных из исходного файла, разложенные по нужным столбцам.</li>
-                <li>В конце (опционально) — легенда с расшифровкой столбцов (как в шаблоне).</li>
-                <li>Порядок столбцов определяется номером (№) в настройках.</li>
-                <li>Значения переносятся как есть, без изменения форматирования чисел/дат.</li>
-              </ul>
-            </div>
+        <div class="settings-footer">
+          <div class="footer-left">
+            <label class="inline-field">
+              <span>Строка заголовков по умолчанию:</span>
+              <input type="number" id="settingHeaderRow" class="input input-tiny" min="1" value="1">
+            </label>
+            <label class="inline-field">
+              <input type="checkbox" id="settingIncludeLegend" checked>
+              <span>Добавлять легенду в конец файла</span>
+            </label>
+            <label class="inline-field">
+              <span>Пустых строк перед легендой:</span>
+              <input type="number" id="settingLegendGap" class="input input-tiny" min="0" value="3">
+            </label>
           </div>
-          <div class="card">
-            <div class="card-header">
-              <h2>Важные замечания</h2>
-            </div>
-            <div class="card-body">
-              <ul class="help-list">
-                <li>Поддерживаются файлы <strong>.xlsx</strong>. Старый формат <code>.xls</code> нужно предварительно сохранить как <code>.xlsx</code>.</li>
-                <li>По умолчанию заголовки читаются из первой строки. Если в вашем файле заголовки в другой строке — укажите номер строки.</li>
-                <li>Настройки сохраняются в файл <code>config.json</code> рядом с программой.</li>
-                <li>Если исходный столбец не распознался автоматически — выберите правильный столбец в таблице проверки и нажмите «Запомнить соответствия как правила» (или добавьте синоним вручную на вкладке «Настройка столбцов»). В следующий раз он подхватится сам.</li>
-                <li>Программа работает локально, файлы никуда не отправляются.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div class="card mt">
-          <div class="card-header">
-            <h2>Целевой формат (шаблон)</h2>
-          </div>
-          <div class="card-body">
-            <p class="muted mb">Шаблон по умолчанию: <code>ТД Комплект выгрузка сайт.xlsx</code> (26 столбцов). Текущие столбцы:</p>
-            <div class="table-wrap">
-              <table class="table table-compact">
-                <thead>
-                  <tr><th>№</th><th>Ключ</th><th>Название</th></tr>
-                </thead>
-                <tbody id="helpColumnsBody"></tbody>
-              </table>
-            </div>
+          <div class="footer-right">
+            <span id="configSaveStatus" class="muted"></span>
           </div>
         </div>
       </section>
@@ -304,6 +156,28 @@
       <span class="muted" id="footerVersion"></span>
     </footer>
   </div>
+
+  <!-- Aliases editor popover -->
+  <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Синонимы">
+    <div class="popover-header">
+      <div>
+        <div class="popover-title">Синонимы (правила)</div>
+        <div class="popover-subtitle" id="aliasPopoverSubtitle"></div>
+      </div>
+      <button class="btn btn-ghost btn-small" id="aliasPopoverClose">✕</button>
+    </div>
+    <div class="popover-body">
+      <div class="alias-list" id="aliasList"></div>
+      <div class="alias-add-row">
+        <input type="text" id="aliasNewInput" class="input" placeholder="Новый синоним (название колонки во входном файле)">
+        <button class="btn btn-secondary btn-small" id="aliasAddBtn">Добавить</button>
+      </div>
+    </div>
+    <div class="popover-footer">
+      <span class="muted">Каждый синоним — с новой строки. Удалите лишние крестиком.</span>
+    </div>
+  </div>
+  <div id="popoverBackdrop" class="popover-backdrop hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
 
