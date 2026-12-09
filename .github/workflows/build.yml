@@ -40,15 +40,21 @@ jobs:
       - name: go vet
         run: |
           set -o pipefail
-          go vet ./... 2>&1 | tee /tmp/vet.log
+          if ! go vet ./... 2>&1 | tee /tmp/vet.log; then
+            head -n 10 /tmp/vet.log | sed 's/^/::error::[vet] /'
+            exit 1
+          fi
 
       - name: go test
         run: |
           set -o pipefail
-          go test ./... 2>&1 | tee /tmp/test.log
+          if ! go test ./... 2>&1 | tee /tmp/test.log; then
+            head -n 10 /tmp/test.log | sed 's/^/::error::[test] /'
+            exit 1
+          fi
 
-      # Публикует текст ошибок компиляции/тестов в отдельный check-run,
-      # чтобы его было видно через GitHub API (см. docs/DEVELOPMENT.md).
+      # Публикует полный текст ошибок в отдельный check-run (виден через
+      # GitHub API, см. docs/DEVELOPMENT.md); при неудаче — аннотация.
       - name: Диагностика при ошибке
         if: failure()
         env:
@@ -73,7 +79,10 @@ jobs:
               },
           }, ensure_ascii=False))
           PY
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" --input /tmp/check.json
+          if ! err=$(gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" --input /tmp/check.json 2>&1); then
+            echo "::error::check-run POST: ${err}"
+          fi
+          exit 0
 
   build-windows:
     name: Сборка Windows .exe
