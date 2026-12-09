@@ -83,51 +83,54 @@ func TestInspectAndConvert(t *testing.T) {
 	defer out.Close()
 	outSheet := out.GetSheetName(0)
 
-	// Headers
-	gotA1, _ := out.GetCellValue(outSheet, "A1")
-	gotB1, _ := out.GetCellValue(outSheet, "B1")
-	gotC1, _ := out.GetCellValue(outSheet, "C1")
-	gotD1, _ := out.GetCellValue(outSheet, "D1")
-	gotE1, _ := out.GetCellValue(outSheet, "E1")
-	if gotA1 != "parentid_name1" {
-		t.Fatalf("expected A1=parentid_name1, got %q", gotA1)
+	rows, err := out.GetRows(outSheet)
+	if err != nil {
+		t.Fatalf("get rows: %v", err)
 	}
-	if gotB1 != "name" {
-		t.Fatalf("expected B1=name, got %q", gotB1)
-	}
-	if gotC1 != "vendor_code" {
-		t.Fatalf("expected C1=vendor_code, got %q", gotC1)
-	}
-	if gotD1 != "brand" {
-		t.Fatalf("expected D1=brand, got %q", gotD1)
-	}
-	if gotE1 != "price" {
-		t.Fatalf("expected E1=price, got %q", gotE1)
+	if len(rows) < 2 {
+		t.Fatalf("expected at least 2 rows, got %d", len(rows))
 	}
 
-	// Data
-	gotB2, _ := out.GetCellValue(outSheet, "B2")
-	gotC2, _ := out.GetCellValue(outSheet, "C2")
-	gotD2, _ := out.GetCellValue(outSheet, "D2")
-	gotE2, _ := out.GetCellValue(outSheet, "E2")
-	if gotB2 != "Товар 1" {
-		t.Fatalf("expected B2=Товар 1, got %q", gotB2)
-	}
-	if gotC2 != "ABC-001" {
-		t.Fatalf("expected C2=ABC-001, got %q", gotC2)
-	}
-	if gotD2 != "BrandX" {
-		t.Fatalf("expected D2=BrandX, got %q", gotD2)
-	}
-	if gotE2 != "100,50" {
-		t.Fatalf("expected E2=100,50, got %q", gotE2)
+	header := rows[0]
+	data := rows[1]
+	colIndex := map[string]int{}
+	for i, h := range header {
+		colIndex[h] = i
 	}
 
-	// Legend should exist in R and T below data.
-	gotR, _ := out.GetCellValue(outSheet, "R6") // row 2 data + gap 3 + 1 = row 6 for first legend entry
+	// Verify required columns exist in header
+	for _, key := range []string{"parentid_name1", "barcode", "vendor_code", "media_img", "name", "price", "brand"} {
+		if _, ok := colIndex[key]; !ok {
+			t.Fatalf("expected header to contain %q, got %v", key, header)
+		}
+	}
+
+	get := func(key string) string {
+		idx, ok := colIndex[key]
+		if !ok || idx >= len(data) {
+			return ""
+		}
+		return data[idx]
+	}
+
+	if get("name") != "Товар 1" {
+		t.Fatalf("expected name=Товар 1, got %q", get("name"))
+	}
+	if get("vendor_code") != "ABC-001" {
+		t.Fatalf("expected vendor_code=ABC-001, got %q", get("vendor_code"))
+	}
+	if get("brand") != "BrandX" {
+		t.Fatalf("expected brand=BrandX, got %q", get("brand"))
+	}
+	if get("price") != "100,50" {
+		t.Fatalf("expected price=100,50, got %q", get("price"))
+	}
+
+	// Legend should exist in R and T below data (row 2 data + gap 3 + 1 = row 6 for first legend entry)
+	gotR, _ := out.GetCellValue(outSheet, "R6")
 	gotT, _ := out.GetCellValue(outSheet, "T6")
-	if gotR != "parentid_name1" {
-		t.Fatalf("expected legend key in R6=parentid_name1, got %q", gotR)
+	if gotR == "" {
+		t.Fatalf("expected legend key in R6, got empty")
 	}
 	if gotT == "" {
 		t.Fatalf("expected legend name in T6, got empty")

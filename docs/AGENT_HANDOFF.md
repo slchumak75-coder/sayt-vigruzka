@@ -80,30 +80,30 @@
 | № | Ключ (key) | Название (из легенды шаблона) |
 |---:|---|---|
 | 1 | `parentid_name1` | Название категории |
-| 2 | `name` | Наименование |
+| 2 | `barcode` | Штрихкод |
 | 3 | `vendor_code` | Артикул |
-| 4 | `brand` | Бренд |
-| 5 | `price` | Розничная цена |
-| 6 | `price_recommended` | Рекомендованная цена |
-| 7 | `price_wholesale` | Оптовая цена |
-| 8 | `warehouse_all` | Остаток товара в днях |
-| 9 | `delivery` | Дата ближайшей поставки |
-| 10 | `barcode` | Штрихкод |
-| 11 | `country` | Страна изготовитель |
-| 12 | `description_short` | Краткая характеристика |
-| 13 | `description` | Полная характеристика |
-| 14 | `prop_warranty` | Срок гарантии в месяцах |
-| 15 | `prop_quantity_min` | Минимальное количество для продажи |
-| 16 | `prop_length` | Длина товара в метрах |
-| 17 | `prop_width` | Ширина товара в метрах |
-| 18 | `prop_height` | Высота товара в метрах |
-| 19 | `prop_weight_gross` | Вес брутто в кг |
-| 20 | `prop_unit` | Единица измерения |
-| 21 | `prop_manufacturer` | Производитель |
-| 22 | `prop_importer` | Импортер |
-| 23 | `prop_promo_price` | Акционная цена |
-| 24 | `prop_promo_date_finish` | Дата окончания акции |
-| 25 | `media_img` | Ссылка на картинку |
+| 4 | `media_img` | Ссылка на картинку |
+| 5 | `name` | Наименование |
+| 6 | `prop_unit` | Единица измерения |
+| 7 | `prop_quantity_min` | Минимальное количество для продажи |
+| 8 | `price_wholesale` | Оптовая цена |
+| 9 | `price` | Розничная цена |
+| 10 | `price_recommended` | Рекомендованная цена |
+| 11 | `warehouse_all` | Остаток товара в днях |
+| 12 | `prop_promo_price` | Акционная цена |
+| 13 | `prop_promo_date_finish` | Дата окончания акции |
+| 14 | `delivery` | Дата ближайшей поставки |
+| 15 | `brand` | Бренд |
+| 16 | `country` | Страна изготовитель |
+| 17 | `prop_manufacturer` | Производитель |
+| 18 | `prop_importer` | Импортер |
+| 19 | `description_short` | Краткая характеристика |
+| 20 | `description` | Полная характеристика |
+| 21 | `prop_warranty` | Срок гарантии в месяцах |
+| 22 | `prop_length` | Длина товара в метрах |
+| 23 | `prop_width` | Ширина товара в метрах |
+| 24 | `prop_height` | Высота товара в метрах |
+| 25 | `prop_weight_gross` | Вес брутто в кг |
 | 26 | `media_video` | Ссылка на видео |
 
 Схема по умолчанию зашита в `internal/config/config.go` (функция `DefaultConfig()`). Справочная копия того же конфига: `config.default.json` (source of truth — код).

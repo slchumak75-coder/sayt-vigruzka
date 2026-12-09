@@ -26,22 +26,20 @@
     },
     {
       "order": 2,
-      "key": "name",
-      "name": "Наименование",
+      "key": "barcode",
+      "name": "Штрихкод",
       "enabled": true,
       "aliases": [
-        "name",
-        "наименование",
-        "название",
-        "название товара",
-        "товар",
-        "номенклатура",
-        "номенклотура",
-        "product",
-        "product_name",
-        "title",
-        "имя",
-        "наименование товара"
+        "barcode",
+        "штрихкод",
+        "штрих код",
+        "штрих-код",
+        "ean",
+        "ean13",
+        "ean-13",
+        "upc",
+        "bar code",
+        "шк"
       ]
     },
     {
@@ -65,21 +63,90 @@
     },
     {
       "order": 4,
-      "key": "brand",
-      "name": "Бренд",
+      "key": "media_img",
+      "name": "Ссылка на картинку",
       "enabled": true,
       "aliases": [
-        "brand",
-        "бренд",
-        "марка",
-        "торговая марка",
-        "тм",
-        "trademark",
-        "manufacturer_brand"
+        "media_img",
+        "картинка",
+        "изображение",
+        "фото",
+        "ссылка на картинку",
+        "image",
+        "img",
+        "photo",
+        "picture",
+        "media_image",
+        "url картинки",
+        "ссылка на фото"
       ]
     },
     {
       "order": 5,
+      "key": "name",
+      "name": "Наименование",
+      "enabled": true,
+      "aliases": [
+        "name",
+        "наименование",
+        "название",
+        "название товара",
+        "товар",
+        "номенклатура",
+        "номенклотура",
+        "product",
+        "product_name",
+        "title",
+        "имя",
+        "наименование товара"
+      ]
+    },
+    {
+      "order": 6,
+      "key": "prop_unit",
+      "name": "Единица измерения",
+      "enabled": true,
+      "aliases": [
+        "prop_unit",
+        "единица измерения",
+        "ед. изм",
+        "ед изм",
+        "единица",
+        "unit",
+        "ед.изм."
+      ]
+    },
+    {
+      "order": 7,
+      "key": "prop_quantity_min",
+      "name": "Минимальное количество для продажи",
+      "enabled": true,
+      "aliases": [
+        "prop_quantity_min",
+        "минимальное количество",
+        "мин. количество",
+        "минимальное количество для продажи",
+        "min_qty",
+        "moq",
+        "мин количество"
+      ]
+    },
+    {
+      "order": 8,
+      "key": "price_wholesale",
+      "name": "Оптовая цена",
+      "enabled": true,
+      "aliases": [
+        "price_wholesale",
+        "оптовая цена",
+        "опт",
+        "wholesale_price",
+        "opt",
+        "цена оптовая"
+      ]
+    },
+    {
+      "order": 9,
       "key": "price",
       "name": "Розничная цена",
       "enabled": true,
@@ -94,7 +161,7 @@
       ]
     },
     {
-      "order": 6,
+      "order": 10,
       "key": "price_recommended",
       "name": "Рекомендованная цена",
       "enabled": true,
@@ -109,21 +176,7 @@
       ]
     },
     {
-      "order": 7,
-      "key": "price_wholesale",
-      "name": "Оптовая цена",
-      "enabled": true,
-      "aliases": [
-        "price_wholesale",
-        "оптовая цена",
-        "опт",
-        "wholesale_price",
-        "opt",
-        "цена оптовая"
-      ]
-    },
-    {
-      "order": 8,
+      "order": 11,
       "key": "warehouse_all",
       "name": "Остаток товара в днях",
       "enabled": true,
@@ -141,7 +194,35 @@
       ]
     },
     {
-      "order": 9,
+      "order": 12,
+      "key": "prop_promo_price",
+      "name": "Акционная цена",
+      "enabled": true,
+      "aliases": [
+        "prop_promo_price",
+        "акционная цена",
+        "цена по акции",
+        "promo_price",
+        "sale_price",
+        "акция цена"
+      ]
+    },
+    {
+      "order": 13,
+      "key": "prop_promo_date_finish",
+      "name": "Дата окончания акции",
+      "enabled": true,
+      "aliases": [
+        "prop_promo_date_finish",
+        "дата окончания акции",
+        "окончание акции",
+        "promo_end",
+        "promo_date_end",
+        "акция до"
+      ]
+    },
+    {
+      "order": 14,
       "key": "delivery",
       "name": "Дата ближайшей поставки",
       "enabled": true,
@@ -156,25 +237,22 @@
       ]
     },
     {
-      "order": 10,
-      "key": "barcode",
-      "name": "Штрихкод",
+      "order": 15,
+      "key": "brand",
+      "name": "Бренд",
       "enabled": true,
       "aliases": [
-        "barcode",
-        "штрихкод",
-        "штрих код",
-        "штрих-код",
-        "ean",
-        "ean13",
-        "ean-13",
-        "upc",
-        "bar code",
-        "шк"
+        "brand",
+        "бренд",
+        "марка",
+        "торговая марка",
+        "тм",
+        "trademark",
+        "manufacturer_brand"
       ]
     },
     {
-      "order": 11,
+      "order": 16,
       "key": "country",
       "name": "Страна изготовитель",
       "enabled": true,
@@ -190,7 +268,33 @@
       ]
     },
     {
-      "order": 12,
+      "order": 17,
+      "key": "prop_manufacturer",
+      "name": "Производитель",
+      "enabled": true,
+      "aliases": [
+        "prop_manufacturer",
+        "производитель",
+        "изготовитель",
+        "manufacturer",
+        "завод изготовитель"
+      ]
+    },
+    {
+      "order": 18,
+      "key": "prop_importer",
+      "name": "Импортер",
+      "enabled": true,
+      "aliases": [
+        "prop_importer",
+        "импортер",
+        "импортёр",
+        "importer",
+        "импортер в рб"
+      ]
+    },
+    {
+      "order": 19,
       "key": "description_short",
       "name": "Краткая характеристика",
       "enabled": true,
@@ -205,7 +309,7 @@
       ]
     },
     {
-      "order": 13,
+      "order": 20,
       "key": "description",
       "name": "Полная характеристика",
       "enabled": true,
@@ -220,7 +324,7 @@
       ]
     },
     {
-      "order": 14,
+      "order": 21,
       "key": "prop_warranty",
       "name": "Срок гарантии в месяцах",
       "enabled": true,
@@ -235,22 +339,7 @@
       ]
     },
     {
-      "order": 15,
-      "key": "prop_quantity_min",
-      "name": "Минимальное количество для продажи",
-      "enabled": true,
-      "aliases": [
-        "prop_quantity_min",
-        "минимальное количество",
-        "мин. количество",
-        "минимальное количество для продажи",
-        "min_qty",
-        "moq",
-        "мин количество"
-      ]
-    },
-    {
-      "order": 16,
+      "order": 22,
       "key": "prop_length",
       "name": "Длина товара в метрах",
       "enabled": true,
@@ -264,7 +353,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 23,
       "key": "prop_width",
       "name": "Ширина товара в метрах",
       "enabled": true,
@@ -278,7 +367,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 24,
       "key": "prop_height",
       "name": "Высота товара в метрах",
       "enabled": true,
@@ -292,7 +381,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 25,
       "key": "prop_weight_gross",
       "name": "Вес брутто в кг",
       "enabled": true,
@@ -305,95 +394,6 @@
         "weight",
         "gross_weight",
         "вес, кг"
-      ]
-    },
-    {
-      "order": 20,
-      "key": "prop_unit",
-      "name": "Единица измерения",
-      "enabled": true,
-      "aliases": [
-        "prop_unit",
-        "единица измерения",
-        "ед. изм",
-        "ед изм",
-        "единица",
-        "unit",
-        "ед.изм."
-      ]
-    },
-    {
-      "order": 21,
-      "key": "prop_manufacturer",
-      "name": "Производитель",
-      "enabled": true,
-      "aliases": [
-        "prop_manufacturer",
-        "производитель",
-        "изготовитель",
-        "manufacturer",
-        "завод изготовитель"
-      ]
-    },
-    {
-      "order": 22,
-      "key": "prop_importer",
-      "name": "Импортер",
-      "enabled": true,
-      "aliases": [
-        "prop_importer",
-        "импортер",
-        "импортёр",
-        "importer",
-        "импортер в рб"
-      ]
-    },
-    {
-      "order": 23,
-      "key": "prop_promo_price",
-      "name": "Акционная цена",
-      "enabled": true,
-      "aliases": [
-        "prop_promo_price",
-        "акционная цена",
-        "цена по акции",
-        "promo_price",
-        "sale_price",
-        "акция цена"
-      ]
-    },
-    {
-      "order": 24,
-      "key": "prop_promo_date_finish",
-      "name": "Дата окончания акции",
-      "enabled": true,
-      "aliases": [
-        "prop_promo_date_finish",
-        "дата окончания акции",
-        "окончание акции",
-        "promo_end",
-        "promo_date_end",
-        "акция до"
-      ]
-    },
-    {
-      "order": 25,
-      "key": "media_img",
-      "name": "Ссылка на картинку",
-      "enabled": true,
-      "aliases": [
-        "media_img",
-        "картинка",
-        "изображение",
-        "фото",
-        "ссылка на картинку",
-        "image",
-        "img",
-        "photo",
-        "picture",
-        "media_image",
-        "url картинки",
-        "ссылка на фото"
       ]
     },
     {
