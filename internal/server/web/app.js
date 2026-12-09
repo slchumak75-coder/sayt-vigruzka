@@ -995,10 +995,25 @@
   }
 
   // ---------- Init ----------
+  function initSettingsMenu() {
+    document.querySelectorAll('.settings-menu-item[data-settings-section]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-settings-section');
+        document.querySelectorAll('.settings-menu-item[data-settings-section]').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+        document.querySelectorAll('.settings-section').forEach(sec => {
+          sec.classList.toggle('active', sec.id === 'settings-section-' + name);
+        });
+      });
+    });
+  }
+
   async function init() {
     initTabs();
     initUpload();
     initAliasPopover();
+    initSettingsMenu();
 
     $('btnSaveConfig').addEventListener('click', saveConfig);
     $('btnResetConfig').addEventListener('click', resetConfig);

@@ -98,54 +98,69 @@
 
       <!-- SETTINGS TAB -->
       <section class="tab-panel" id="tab-settings">
-        <div class="settings-toolbar">
-          <div class="settings-toolbar-left">
-            <div class="settings-title">Правила распознавания столбцов</div>
-            <div class="muted">Для каждого столбца задайте номер, название и синонимы (варианты названий во входных файлах). По этим правилам данные разносятся автоматически.</div>
-          </div>
-          <div class="settings-toolbar-right">
-            <button class="btn btn-secondary btn-small" id="btnAddColumn">+ Добавить столбец</button>
-            <button class="btn btn-ghost btn-small" id="btnResetConfig">Сбросить к шаблону</button>
-            <button class="btn btn-primary btn-small" id="btnSaveConfig">Сохранить настройки</button>
-          </div>
-        </div>
+        <div class="settings-layout">
+          <aside class="settings-menu">
+            <div class="settings-menu-title">Настройки</div>
+            <button class="settings-menu-item active" data-settings-section="columns">
+              <span class="settings-menu-item-title">Столбцы</span>
+              <span class="settings-menu-item-desc">Порядок, названия, синонимы</span>
+            </button>
+            <!-- будущие разделы настроек добавлять сюда -->
+          </aside>
 
-        <div class="card card-table">
-          <div class="table-wrap">
-            <table class="data-table settings-table" id="settingsTable">
-              <thead>
-                <tr>
-                  <th class="col-num">№</th>
-                  <th class="col-name">Название столбца</th>
-                  <th class="col-key">Ключ в файле</th>
-                  <th class="col-aliases">Синонимы (правила распознавания)</th>
-                  <th class="col-enabled">Вкл</th>
-                  <th class="col-actions">Действие</th>
-                </tr>
-              </thead>
-              <tbody id="settingsBody">
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-columns">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Столбцы (сохранение полей таблицы)</div>
+                  <div class="muted">Настройте порядок, названия и синонимы столбцов. Программа смотрит название столбца во входном файле и по синониму раскладывает данные в нужные столбцы.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary btn-small" id="btnAddColumn">+ Добавить столбец</button>
+                  <button class="btn btn-ghost btn-small" id="btnResetConfig">Сбросить к шаблону</button>
+                  <button class="btn btn-primary btn-small" id="btnSaveConfig">Сохранить столбцы</button>
+                </div>
+              </div>
 
-        <div class="settings-footer">
-          <div class="footer-left">
-            <label class="inline-field">
-              <span>Строка заголовков по умолчанию:</span>
-              <input type="number" id="settingHeaderRow" class="input input-tiny" min="1" value="1">
-            </label>
-            <label class="inline-field">
-              <input type="checkbox" id="settingIncludeLegend" checked>
-              <span>Добавлять легенду в конец файла</span>
-            </label>
-            <label class="inline-field">
-              <span>Пустых строк перед легендой:</span>
-              <input type="number" id="settingLegendGap" class="input input-tiny" min="0" value="3">
-            </label>
-          </div>
-          <div class="footer-right">
-            <span id="configSaveStatus" class="muted"></span>
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="settingsTable">
+                    <thead>
+                      <tr>
+                        <th class="col-num">№</th>
+                        <th class="col-name">Название столбца</th>
+                        <th class="col-key">Ключ в файле</th>
+                        <th class="col-aliases">Синонимы (правила распознавания)</th>
+                        <th class="col-enabled">Вкл</th>
+                        <th class="col-actions">Действие</th>
+                      </tr>
+                    </thead>
+                    <tbody id="settingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="settings-footer">
+                <div class="footer-left">
+                  <label class="inline-field">
+                    <span>Строка заголовков по умолчанию:</span>
+                    <input type="number" id="settingHeaderRow" class="input input-tiny" min="1" value="1">
+                  </label>
+                  <label class="inline-field">
+                    <input type="checkbox" id="settingIncludeLegend" checked>
+                    <span>Добавлять легенду в конец файла</span>
+                  </label>
+                  <label class="inline-field">
+                    <span>Пустых строк перед легендой:</span>
+                    <input type="number" id="settingLegendGap" class="input input-tiny" min="0" value="3">
+                  </label>
+                </div>
+                <div class="footer-right">
+                  <span id="configSaveStatus" class="muted"></span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
