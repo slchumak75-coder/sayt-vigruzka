@@ -50,27 +50,12 @@
 
         <div id="tableNotice" class="notice hidden"></div>
 
-        <div class="sheet-bar">
-          <label class="inline-field">
-            <span>Лист:</span>
-            <select id="sheetSelect" class="input input-compact" disabled>
-              <option value="">—</option>
-            </select>
-          </label>
-          <label class="inline-field">
-            <span>Строка заголовков:</span>
-            <input type="number" id="headerRowInput" class="input input-tiny" min="1" value="1">
-          </label>
-          <button class="btn btn-ghost btn-small" id="btnReinspect" disabled>Перечитать</button>
-        </div>
-
         <div class="card card-table">
           <div class="table-wrap table-wrap-main" id="dataTableWrap">
             <table class="data-table" id="dataTable">
               <thead id="dataHead">
                 <tr class="head-numbers" id="headNumbersRow"></tr>
                 <tr class="head-names" id="headNamesRow"></tr>
-                <tr class="head-source" id="headSourceRow"></tr>
               </thead>
               <tbody id="dataBody">
                 <tr class="empty-row">
@@ -126,14 +111,13 @@
                 <div class="table-wrap">
                   <table class="data-table settings-table" id="settingsTable">
                     <thead>
-                      <tr>
-                        <th class="col-num">№</th>
-                        <th class="col-name">Название столбца</th>
-                        <th class="col-key">Ключ в файле</th>
-                        <th class="col-aliases">Синонимы (правила распознавания)</th>
-                        <th class="col-enabled">Вкл</th>
-                        <th class="col-actions">Действие</th>
-                      </tr>
+                    <tr>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название столбца</th>
+                      <th class="col-aliases">Синонимы (варианты названий во входном файле)</th>
+                      <th class="col-enabled">Вкл</th>
+                      <th class="col-actions">Действие</th>
+                    </tr>
                     </thead>
                     <tbody id="settingsBody">
                     </tbody>

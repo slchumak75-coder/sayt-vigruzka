@@ -286,10 +286,14 @@ code {
   padding: 6px 8px;
   text-align: left;
   vertical-align: top;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   min-width: 70px;
+}
+.data-table td {
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .data-table th {
   position: relative;
@@ -299,6 +303,9 @@ code {
   font-size: 12px;
   padding: 7px 8px;
   user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .data-table thead th {
   position: sticky;

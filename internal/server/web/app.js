@@ -131,9 +131,6 @@
             <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
           </td>
           <td>
-            <input class="cell-input cell-input-key" type="text" value="${escapeHtml(col.key)}" data-field="key" placeholder="ключ">
-          </td>
-          <td>
             <div class="alias-cell">
               <span class="alias-count" title="Количество синонимов">${aliases.length}</span>
               <span class="alias-preview ${aliases.length ? '' : 'empty'}" title="${escapeHtml(aliases.join(', '))}">${escapeHtml(previewText)}</span>
@@ -314,7 +311,7 @@
     const col = state.config.columns.find(c => c.key === targetKey);
     if (!col) return;
     state.aliasEditorTargetKey = targetKey;
-    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key) + ' (' + col.key + ')';
+    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key);
     renderAliasList();
     $('aliasPopover').classList.remove('hidden');
     $('popoverBackdrop').classList.remove('hidden');
@@ -423,20 +420,15 @@
   function renderDataTable() {
     const headNumbers = $('headNumbersRow');
     const headNames = $('headNamesRow');
-    const headSource = $('headSourceRow');
     const tbody = $('dataBody');
 
     const targets = getTargetColumnsForTable();
     if (targets.length === 0) {
       headNumbers.innerHTML = '';
       headNames.innerHTML = '';
-      headSource.innerHTML = '';
       tbody.innerHTML = '<tr class="empty-row"><td class="empty-cell"><div class="empty-state"><div class="empty-title">Нет настроенных столбцов</div><div class="empty-text">Добавьте столбцы во вкладке «Настройка столбцов».</div></div></td></tr>';
       return;
     }
-
-    const sourceCols = (state.inspect && state.inspect.source && state.inspect.source.columns) ? state.inspect.source.columns : [];
-    const hasInspect = !!state.inspect;
 
     // Header row 1: numbers
     let hn = '<th class="row-num-head">№</th>';
@@ -452,18 +444,6 @@
       hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner">${escapeHtml(title)}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
     headNames.innerHTML = hname;
-
-    // Header row 3: source mapping
-    let hs = '<th class="row-num-head">Из источника</th>';
-    targets.forEach((col) => {
-      hs += `<th data-col-key="${escapeHtml(col.key)}">${buildSourceSelect(col, sourceCols, hasInspect)}</th>`;
-    });
-    headSource.innerHTML = hs;
-
-    // Wire source selects
-    headSource.querySelectorAll('select[data-map-for]').forEach(sel => {
-      sel.addEventListener('change', onMappingChangeFromHeader);
-    });
 
     // Wire resizers
     wireColumnResizers($('dataTable'));
@@ -507,18 +487,6 @@
     updateStatusBar();
   }
 
-  function buildSourceSelect(col, sourceCols, hasInspect) {
-    if (!hasInspect) {
-      return '<span class="muted" style="font-size:11px;">—</span>';
-    }
-    const selected = (state.mapping[col.key] !== undefined) ? state.mapping[col.key] : -1;
-    const opts = ['<option value="-1">— не брать —</option>'].concat(sourceCols.map(sc => {
-      const label = (sc.letter ? sc.letter + ': ' : '') + (sc.header || '(пусто)');
-      return `<option value="${sc.index}" ${selected === sc.index ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-    })).join('');
-    return `<select class="map-select-mini" data-map-for="${escapeHtml(col.key)}" title="Выберите колонку из исходного файла">${opts}</select>`;
-  }
-
   function renderCellValue(value, colKey) {
     const v = String(value ?? '');
     if (!v.trim()) return '';
@@ -549,43 +517,7 @@
     return s.slice(0, 47) + '…';
   }
 
-  function onMappingChangeFromHeader(e) {
-    const sel = e.target;
-    const key = sel.getAttribute('data-map-for');
-    const val = parseInt(sel.value, 10);
-    state.mapping[key] = isNaN(val) ? -1 : val;
-    // re-render body + status (header re-render would lose focus, so update minimally)
-    renderDataTableBodyOnly();
-    updateStatusBar();
-  }
 
-  function renderDataTableBodyOnly() {
-    const tbody = $('dataBody');
-    const targets = getTargetColumnsForTable();
-    if (!state.inspect) { renderDataTable(); return; }
-    const rows = state.inspect.source.preview_rows || [];
-    if (rows.length === 0) { renderDataTable(); return; }
-
-    tbody.innerHTML = rows.map((row, rowIdx) => {
-      let tds = `<td class="row-num-cell">${rowIdx + 1}</td>`;
-      targets.forEach((col) => {
-        const srcIdx = state.mapping[col.key];
-        let val = '';
-        if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
-          val = row[srcIdx] ?? '';
-        }
-        tds += `<td>${renderCellValue(val, col.key)}</td>`;
-      });
-      return `<tr>${tds}</tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('[data-img-src]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        openImageModal(el.getAttribute('data-img-src'));
-      });
-    });
-  }
 
   function updateStatusBar() {
     const fileBadge = $('fileBadge');
@@ -805,13 +737,23 @@
 
     $('btnSave').addEventListener('click', doConvert);
     $('btnSettings').addEventListener('click', () => switchTab('settings'));
+  }
 
-    $('btnReinspect').addEventListener('click', () => {
-      if (state.lastFile) handleFile(state.lastFile, true);
-    });
-    $('sheetSelect').addEventListener('change', () => {
-      if (state.lastFile) handleFile(state.lastFile, true);
-    });
+  function getHeaderRow() {
+    const el = $('headerRowInput');
+    if (el) {
+      const v = parseInt(el.value, 10);
+      if (v > 0) return v;
+    }
+    if (state.config && state.config.settings && state.config.settings.header_row > 0) {
+      return state.config.settings.header_row;
+    }
+    return 1;
+  }
+
+  function getSelectedSheet() {
+    const el = $('sheetSelect');
+    return el ? (el.value || '') : '';
   }
 
   async function handleFile(file, isReinspect = false) {
@@ -828,9 +770,9 @@
 
       const form = new FormData();
       form.append('file', file);
-      const headerRow = parseInt($('headerRowInput').value, 10) || 1;
+      const headerRow = getHeaderRow();
       form.append('header_row', String(headerRow));
-      const sheet = $('sheetSelect').value || '';
+      const sheet = getSelectedSheet();
       if (sheet && isReinspect) form.append('sheet_name', sheet);
 
       const res = await api('/api/inspect', { method: 'POST', body: form });
@@ -850,20 +792,24 @@
   function applyInspectResult(result) {
     const src = result.source;
 
-    // Sheet select
+    // Optional sheet selector (hidden in current UI, but keep logic safe)
     const sel = $('sheetSelect');
-    sel.innerHTML = '';
-    (src.sheets || []).forEach(name => {
-      const opt = document.createElement('option');
-      opt.value = name;
-      opt.textContent = name;
-      if (name === src.sheet_name) opt.selected = true;
-      sel.appendChild(opt);
-    });
-    sel.disabled = (src.sheets || []).length <= 1;
+    if (sel) {
+      sel.innerHTML = '';
+      (src.sheets || []).forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        if (name === src.sheet_name) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.disabled = (src.sheets || []).length <= 1;
+    }
+    const headerRowInput = $('headerRowInput');
+    if (headerRowInput) headerRowInput.value = src.header_row || 1;
+    const btnReinspect = $('btnReinspect');
+    if (btnReinspect) btnReinspect.disabled = false;
 
-    $('headerRowInput').value = src.header_row || 1;
-    $('btnReinspect').disabled = false;
     $('btnSave').disabled = false;
     $('btnRememberRules').disabled = false;
 
@@ -887,8 +833,8 @@
 
       const payload = {
         source_token: state.sourceToken,
-        header_row: parseInt($('headerRowInput').value, 10) || 1,
-        sheet_name: $('sheetSelect').value || '',
+        header_row: getHeaderRow(),
+        sheet_name: getSelectedSheet(),
         mapping: state.mapping,
       };
 
@@ -1035,7 +981,8 @@
 
     // default header row from config
     if (state.config && state.config.settings) {
-      $('headerRowInput').value = state.config.settings.header_row || 1;
+      const headerRowInput = $('headerRowInput');
+      if (headerRowInput) headerRowInput.value = state.config.settings.header_row || 1;
     }
 
     renderDataTable();
