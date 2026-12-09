@@ -1,0 +1,623 @@
+package converter
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
+	"github.com/xuri/excelize/v2"
+)
+
+// SourceColumn describes one column found in the source file.
+type SourceColumn struct {
+	Index  int    `json:"index"`  // 0-based index in the source sheet
+	Letter string `json:"letter"` // Excel column letter (A, B, ...)
+	Header string `json:"header"` // Raw header value
+}
+
+// SourceInfo is the result of inspecting a source file.
+type SourceInfo struct {
+	FileName    string         `json:"file_name"`
+	SheetName   string         `json:"sheet_name"`
+	Sheets      []string       `json:"sheets"`
+	HeaderRow   int            `json:"header_row"`
+	Columns     []SourceColumn `json:"columns"`
+	TotalRows   int            `json:"total_rows"`   // data rows count (excluding header)
+	PreviewRows [][]string     `json:"preview_rows"` // first few data rows
+}
+
+// Mapping describes how one target column is mapped.
+type Mapping struct {
+	TargetKey    string `json:"target_key"`
+	TargetName   string `json:"target_name"`
+	TargetOrder  int    `json:"target_order"`
+	Enabled      bool   `json:"enabled"`
+	SourceIndex  int    `json:"source_index"`  // -1 if not mapped
+	SourceHeader string `json:"source_header"` // empty if not mapped
+	SourceLetter string `json:"source_letter"` // empty if not mapped
+	Auto         bool   `json:"auto"`          // true if mapped automatically
+}
+
+// InspectResult combines source info with auto-mapping suggestion.
+type InspectResult struct {
+	Source      SourceInfo `json:"source"`
+	Mapping     []Mapping  `json:"mapping"`
+	Unmapped    []SourceColumn `json:"unmapped_source_columns"`
+	Conflicts   []string   `json:"conflicts"` // human-readable warnings
+}
+
+// ConvertRequest is the input for conversion.
+type ConvertRequest struct {
+	SourcePath    string         `json:"source_path"`
+	HeaderRow     int            `json:"header_row"`
+	SheetName     string         `json:"sheet_name"` // empty = first sheet
+	Mapping       map[string]int `json:"mapping"`    // target key -> source column index (-1 = none)
+	OutputPath    string         `json:"output_path"`
+	IncludeLegend *bool          `json:"include_legend"` // nil = use config default
+}
+
+// ConvertResult is the outcome of conversion.
+type ConvertResult struct {
+	OutputPath      string   `json:"output_path"`
+	RowsConverted   int      `json:"rows_converted"`
+	ColumnsMapped   int      `json:"columns_mapped"`
+	ColumnsTotal    int      `json:"columns_total"`
+	UnmappedSources []string `json:"unmapped_sources"`
+	Warnings        []string `json:"warnings"`
+}
+
+// Inspect reads a source XLSX file and suggests mapping based on config.
+func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName string) (*InspectResult, error) {
+	if headerRow < 1 {
+		headerRow = cfg.Settings.HeaderRow
+	}
+	if headerRow < 1 {
+		headerRow = 1
+	}
+
+	f, err := excelize.OpenFile(sourcePath)
+	if err != nil {
+		return nil, fmt.Errorf("open xlsx: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sheets := f.GetSheetList()
+	if len(sheets) == 0 {
+		return nil, fmt.Errorf("file has no sheets")
+	}
+	if sheetName == "" {
+		sheetName = sheets[0]
+	}
+	// verify sheet exists
+	found := false
+	for _, s := range sheets {
+		if s == sheetName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("sheet %q not found", sheetName)
+	}
+
+	rows, err := f.GetRows(sheetName)
+	if err != nil {
+		return nil, fmt.Errorf("read rows: %w", err)
+	}
+
+	info := SourceInfo{
+		FileName:  filepath.Base(sourcePath),
+		SheetName: sheetName,
+		Sheets:    sheets,
+		HeaderRow: headerRow,
+	}
+
+	// Extract headers
+	var headerCells []string
+	if headerRow-1 < len(rows) {
+		headerCells = rows[headerRow-1]
+	}
+	// Determine max column count (consider header row and a few data rows)
+	maxCols := len(headerCells)
+	scanLimit := headerRow + 20
+	if scanLimit > len(rows) {
+		scanLimit = len(rows)
+	}
+	for i := headerRow - 1; i < scanLimit; i++ {
+		if i < 0 || i >= len(rows) {
+			continue
+		}
+		if len(rows[i]) > maxCols {
+			maxCols = len(rows[i])
+		}
+	}
+	// Also consider the full sheet dimension to not miss trailing columns
+	// (GetRows may trim trailing empty cells; iterate by dimension)
+	// We'll use the header row length + some buffer. For robustness, also
+	// read via cell coordinates for the header row up to a reasonable max.
+	// But GetRows is usually enough. We'll also check the dimension.
+	dim, _ := f.GetSheetDimension(sheetName)
+	if dim != "" {
+		_, endCell, err := splitDimension(dim)
+		if err == nil {
+			endCol, _, err2 := excelize.CellNameToCoordinates(endCell)
+			if err2 == nil && endCol > maxCols {
+				// don't go crazy; cap at 200
+				if endCol > 200 {
+					endCol = 200
+				}
+				maxCols = endCol
+			}
+		}
+	}
+
+	for i := 0; i < maxCols; i++ {
+		h := ""
+		if i < len(headerCells) {
+			h = strings.TrimSpace(headerCells[i])
+		}
+		letter, _ := excelize.ColumnNumberToName(i + 1)
+		info.Columns = append(info.Columns, SourceColumn{
+			Index:  i,
+			Letter: letter,
+			Header: h,
+		})
+	}
+
+	// Data rows count
+	dataCount := 0
+	for i := headerRow; i < len(rows); i++ {
+		if rowHasContent(rows[i]) {
+			dataCount++
+		}
+	}
+	info.TotalRows = dataCount
+
+	// Preview: first 5 non-empty data rows
+	previewLimit := 5
+	for i := headerRow; i < len(rows) && len(info.PreviewRows) < previewLimit; i++ {
+		if !rowHasContent(rows[i]) {
+			continue
+		}
+		row := make([]string, maxCols)
+		for j := 0; j < maxCols && j < len(rows[i]); j++ {
+			row[j] = rows[i][j]
+		}
+		info.PreviewRows = append(info.PreviewRows, row)
+	}
+
+	// Auto-mapping
+	usedSources := map[int]string{} // source index -> target key
+	mappingByKey := map[string]Mapping{}
+	conflicts := []string{}
+
+	allTargets := cfg.AllColumnsSorted()
+	// Map enabled targets first so they get priority over disabled ones.
+	ordered := make([]config.Column, 0, len(allTargets))
+	for _, t := range allTargets {
+		if t.Enabled {
+			ordered = append(ordered, t)
+		}
+	}
+	for _, t := range allTargets {
+		if !t.Enabled {
+			ordered = append(ordered, t)
+		}
+	}
+
+	for _, t := range ordered {
+		m := Mapping{
+			TargetKey:   t.Key,
+			TargetName:  t.Name,
+			TargetOrder: t.Order,
+			Enabled:     t.Enabled,
+			SourceIndex: -1,
+			Auto:        false,
+		}
+		// Collect candidates among source columns
+		candidates := []int{}
+		for _, sc := range info.Columns {
+			if strings.TrimSpace(sc.Header) == "" {
+				continue
+			}
+			norm := config.NormalizeHeader(sc.Header)
+			if norm == "" {
+				continue
+			}
+			if targetMatches(t, norm) {
+				candidates = append(candidates, sc.Index)
+			}
+		}
+		// Prefer unused candidates
+		pick := -1
+		if len(candidates) == 1 {
+			pick = candidates[0]
+		} else if len(candidates) > 1 {
+			for _, ci := range candidates {
+				if _, used := usedSources[ci]; !used {
+					pick = ci
+					break
+				}
+			}
+			if pick == -1 {
+				pick = candidates[0]
+			}
+			names := []string{}
+			for _, ci := range candidates {
+				names = append(names, fmt.Sprintf("%s(%q)", info.Columns[ci].Letter, info.Columns[ci].Header))
+			}
+			conflicts = append(conflicts, fmt.Sprintf("Целевой столбец %q (%s) совпал с несколькими столбцами источника: %s. Выбран %s.", t.Key, t.Name, strings.Join(names, ", "), info.Columns[pick].Letter))
+		}
+		if pick >= 0 {
+			if prev, ok := usedSources[pick]; ok {
+				// Don't steal from an enabled target; don't double-assign.
+				if t.Enabled {
+					conflicts = append(conflicts, fmt.Sprintf("Столбец источника %s(%q) совпал с %q, но уже назначен для %q. Проверьте маппинг вручную.", info.Columns[pick].Letter, info.Columns[pick].Header, t.Key, prev))
+				}
+				// leave unassigned
+			} else {
+				usedSources[pick] = t.Key
+				m.SourceIndex = pick
+				m.SourceHeader = info.Columns[pick].Header
+				m.SourceLetter = info.Columns[pick].Letter
+				m.Auto = true
+			}
+		}
+		mappingByKey[t.Key] = m
+	}
+
+	// Return mapping in display order (all columns sorted by order).
+	mapping := make([]Mapping, 0, len(allTargets))
+	for _, t := range allTargets {
+		mapping = append(mapping, mappingByKey[t.Key])
+	}
+
+	// Unmapped source columns
+	unmapped := []SourceColumn{}
+	for _, sc := range info.Columns {
+		if strings.TrimSpace(sc.Header) == "" {
+			// skip empty headers silently but keep them available for manual mapping
+			continue
+		}
+		if _, used := usedSources[sc.Index]; !used {
+			unmapped = append(unmapped, sc)
+		}
+	}
+
+	// Sort mapping by target order
+	sort.SliceStable(mapping, func(i, j int) bool {
+		return mapping[i].TargetOrder < mapping[j].TargetOrder
+	})
+
+	return &InspectResult{
+		Source:    info,
+		Mapping:   mapping,
+		Unmapped:  unmapped,
+		Conflicts: conflicts,
+	}, nil
+}
+
+func targetMatches(t config.Column, normalizedSourceHeader string) bool {
+	// match against key
+	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
+		return true
+	}
+	// match against display name
+	if config.NormalizeAlias(t.Name) == normalizedSourceHeader {
+		return true
+	}
+	// match against aliases
+	for _, a := range t.Aliases {
+		if config.NormalizeAlias(a) == normalizedSourceHeader {
+			return true
+		}
+	}
+	return false
+}
+
+func rowHasContent(row []string) bool {
+	for _, c := range row {
+		if strings.TrimSpace(c) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// splitDimension splits "A1:Z100" into "A1", "Z100"
+func splitDimension(dim string) (string, string, error) {
+	parts := strings.Split(dim, ":")
+	if len(parts) == 1 {
+		return parts[0], parts[0], nil
+	}
+	if len(parts) == 2 {
+		return parts[0], parts[1], nil
+	}
+	return "", "", fmt.Errorf("invalid dimension: %s", dim)
+}
+
+// Convert performs the conversion according to cfg and request.
+func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
+	headerRow := req.HeaderRow
+	if headerRow < 1 {
+		headerRow = cfg.Settings.HeaderRow
+	}
+	if headerRow < 1 {
+		headerRow = 1
+	}
+	if req.SourcePath == "" {
+		return nil, fmt.Errorf("source path is empty")
+	}
+	if req.OutputPath == "" {
+		return nil, fmt.Errorf("output path is empty")
+	}
+
+	f, err := excelize.OpenFile(req.SourcePath)
+	if err != nil {
+		return nil, fmt.Errorf("open source xlsx: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sheets := f.GetSheetList()
+	if len(sheets) == 0 {
+		return nil, fmt.Errorf("source file has no sheets")
+	}
+	sheetName := req.SheetName
+	if sheetName == "" {
+		sheetName = sheets[0]
+	}
+	found := false
+	for _, s := range sheets {
+		if s == sheetName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("sheet %q not found", sheetName)
+	}
+
+	rows, err := f.GetRows(sheetName)
+	if err != nil {
+		return nil, fmt.Errorf("read source rows: %w", err)
+	}
+
+	// Build header index
+	var headerCells []string
+	if headerRow-1 < len(rows) {
+		headerCells = rows[headerRow-1]
+	}
+	maxCols := len(headerCells)
+	for i := headerRow - 1; i < len(rows) && i < headerRow+50; i++ {
+		if len(rows[i]) > maxCols {
+			maxCols = len(rows[i])
+		}
+	}
+	dim, _ := f.GetSheetDimension(sheetName)
+	if dim != "" {
+		_, endCell, err := splitDimension(dim)
+		if err == nil {
+			endCol, _, err2 := excelize.CellNameToCoordinates(endCell)
+			if err2 == nil && endCol > maxCols && endCol <= 500 {
+				maxCols = endCol
+			}
+		}
+	}
+
+	sourceCols := make([]SourceColumn, 0, maxCols)
+	for i := 0; i < maxCols; i++ {
+		h := ""
+		if i < len(headerCells) {
+			h = strings.TrimSpace(headerCells[i])
+		}
+		letter, _ := excelize.ColumnNumberToName(i + 1)
+		sourceCols = append(sourceCols, SourceColumn{Index: i, Letter: letter, Header: h})
+	}
+
+	// Determine mapping: use request mapping if provided, else auto.
+	targets := cfg.SortedColumns()
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("no enabled target columns in config")
+	}
+
+	// Build auto-mapping as fallback
+	auto := map[string]int{}
+	used := map[int]bool{}
+	for _, t := range targets {
+		for _, sc := range sourceCols {
+			if strings.TrimSpace(sc.Header) == "" {
+				continue
+			}
+			norm := config.NormalizeHeader(sc.Header)
+			if norm == "" {
+				continue
+			}
+			if targetMatches(t, norm) {
+				if _, already := used[sc.Index]; already {
+					continue
+				}
+				auto[t.Key] = sc.Index
+				used[sc.Index] = true
+				break
+			}
+		}
+	}
+
+	finalMapping := map[string]int{} // target key -> source index (-1 = none)
+	for _, t := range targets {
+		if req.Mapping != nil {
+			if v, ok := req.Mapping[t.Key]; ok {
+				finalMapping[t.Key] = v
+				continue
+			}
+		}
+		if v, ok := auto[t.Key]; ok {
+			finalMapping[t.Key] = v
+		} else {
+			finalMapping[t.Key] = -1
+		}
+	}
+
+	// Build output
+	out := excelize.NewFile()
+	defer func() { _ = out.Close() }()
+	outSheet := out.GetSheetName(0)
+	outSheetName := "Выгрузка"
+	_ = out.SetSheetName(outSheet, outSheetName)
+
+	// Styles
+	headerStyle, _ := out.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true},
+		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+	})
+	legendKeyStyle, _ := out.NewStyle(&excelize.Style{
+		Font: &excelize.Font{Bold: false},
+	})
+	legendNameStyle, _ := out.NewStyle(&excelize.Style{
+		Font: &excelize.Font{Italic: true, Color: "#444444"},
+	})
+
+	// Header row
+	for i, t := range targets {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		_ = out.SetCellStr(outSheetName, cell, t.Key)
+		_ = out.SetCellStyle(outSheetName, cell, cell, headerStyle)
+		// set column width roughly
+		colLetter, _ := excelize.ColumnNumberToName(i + 1)
+		width := estimateWidth(t.Key, t.Name)
+		_ = out.SetColWidth(outSheetName, colLetter, colLetter, width)
+	}
+
+	// Data rows
+	outRow := 2
+	rowsConverted := 0
+	warnings := []string{}
+	for i := headerRow; i < len(rows); i++ {
+		srcRow := rows[i]
+		if !rowHasContent(srcRow) {
+			continue
+		}
+		for colIdx, t := range targets {
+			srcIdx, ok := finalMapping[t.Key]
+			if !ok || srcIdx < 0 {
+				continue
+			}
+			if srcIdx >= len(srcRow) {
+				continue
+			}
+			val := srcRow[srcIdx]
+			if val == "" {
+				continue
+			}
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, outRow)
+			// Use SetCellStr to preserve values exactly (barcodes, dates, decimals with comma).
+			_ = out.SetCellStr(outSheetName, cell, val)
+		}
+		outRow++
+		rowsConverted++
+	}
+
+	// Legend
+	includeLegend := cfg.Settings.IncludeLegend
+	if req.IncludeLegend != nil {
+		includeLegend = *req.IncludeLegend
+	}
+	if includeLegend {
+		gap := cfg.Settings.LegendGapRows
+		if gap < 0 {
+			gap = 3
+		}
+		legendStart := outRow + gap
+		// Place legend in columns R (18) and T (20) to match the reference template layout.
+		// If there are fewer than 20 target columns, still place at R,T for consistency.
+		keyCol := 18  // R
+		nameCol := 20 // T
+		for i, t := range targets {
+			r := legendStart + i
+			keyCell, _ := excelize.CoordinatesToCellName(keyCol, r)
+			nameCell, _ := excelize.CoordinatesToCellName(nameCol, r)
+			_ = out.SetCellStr(outSheetName, keyCell, t.Key)
+			_ = out.SetCellStr(outSheetName, nameCell, t.Name)
+			_ = out.SetCellStyle(outSheetName, keyCell, keyCell, legendKeyStyle)
+			_ = out.SetCellStyle(outSheetName, nameCell, nameCell, legendNameStyle)
+		}
+		// Make sure legend columns have reasonable width
+		_ = out.SetColWidth(outSheetName, "R", "R", 24)
+		_ = out.SetColWidth(outSheetName, "T", "T", 36)
+	}
+
+	// Compute unmapped source columns
+	usedSourceIdx := map[int]bool{}
+	for _, v := range finalMapping {
+		if v >= 0 {
+			usedSourceIdx[v] = true
+		}
+	}
+	unmapped := []string{}
+	for _, sc := range sourceCols {
+		if strings.TrimSpace(sc.Header) == "" {
+			continue
+		}
+		if !usedSourceIdx[sc.Index] {
+			unmapped = append(unmapped, fmt.Sprintf("%s: %s", sc.Letter, sc.Header))
+		}
+	}
+
+	// Count mapped columns
+	mappedCount := 0
+	for _, t := range targets {
+		if v, ok := finalMapping[t.Key]; ok && v >= 0 {
+			mappedCount++
+		}
+	}
+
+	// Ensure output dir exists
+	if err := os.MkdirAll(filepath.Dir(req.OutputPath), 0o755); err != nil {
+		return nil, fmt.Errorf("create output dir: %w", err)
+	}
+
+	// Save
+	if err := out.SaveAs(req.OutputPath); err != nil {
+		return nil, fmt.Errorf("save output xlsx: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		// SaveAs already wrote the file; close error is non-critical but log-worthy.
+		_ = err
+	}
+
+	return &ConvertResult{
+		OutputPath:      req.OutputPath,
+		RowsConverted:   rowsConverted,
+		ColumnsMapped:   mappedCount,
+		ColumnsTotal:    len(targets),
+		UnmappedSources: unmapped,
+		Warnings:        warnings,
+	}, nil
+}
+
+func estimateWidth(key, name string) float64 {
+	n := len([]rune(key))
+	if len([]rune(name)) > n {
+		n = len([]rune(name))
+	}
+	w := float64(n) + 2
+	if w < 12 {
+		w = 12
+	}
+	if w > 40 {
+		w = 40
+	}
+	return w
+}
+
+// DefaultOutputName generates an output filename based on the source name.
+func DefaultOutputName(sourcePath string) string {
+	base := filepath.Base(sourcePath)
+	ext := filepath.Ext(base)
+	name := strings.TrimSuffix(base, ext)
+	ts := time.Now().Format("20060102_150405")
+	return fmt.Sprintf("%s_конвертировано_%s.xlsx", name, ts)
+}

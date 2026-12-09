@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конвертер выгрузки для сайта — ТД Комплект</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-mark">XLSX</div>
+          <div>
+            <h1>Конвертер выгрузки для сайта</h1>
+            <p class="subtitle">Приводит любую Excel-таблицу к формату «ТД Комплект выгрузка сайт»</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="configStatus" class="pill pill-muted">Конфиг загружен</span>
+          <button class="btn btn-ghost btn-small" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <nav class="tabs">
+        <button class="tab active" data-tab="convert">Конвертация</button>
+        <button class="tab" data-tab="settings">Настройка столбцов</button>
+        <button class="tab" data-tab="help">Справка</button>
+      </nav>
+
+      <!-- CONVERT TAB -->
+      <section class="tab-panel active" id="tab-convert">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>1. Исходный файл</h2>
+              <p class="muted">Загрузите Excel-файл (.xlsx), который нужно привести к нужному формату.</p>
+            </div>
+            <div class="card-body">
+              <div class="upload-area" id="uploadArea">
+                <input type="file" id="fileInput" accept=".xlsx" hidden>
+                <div class="upload-icon">📄</div>
+                <div class="upload-text">
+                  <div class="upload-title">Перетащите .xlsx сюда или нажмите для выбора</div>
+                  <div class="upload-hint">Поддерживается формат .xlsx (Excel)</div>
+                </div>
+              </div>
+
+              <div id="fileInfo" class="file-info hidden">
+                <div class="file-info-row">
+                  <span class="file-name" id="fileName"></span>
+                  <button class="btn btn-ghost btn-small" id="btnClearFile">Убрать</button>
+                </div>
+                <div class="file-meta" id="fileMeta"></div>
+              </div>
+
+              <div class="form-row">
+                <label class="field">
+                  <span class="field-label">Лист</span>
+                  <select id="sheetSelect" class="input" disabled>
+                    <option value="">— сначала загрузите файл —</option>
+                  </select>
+                </label>
+                <label class="field field-small">
+                  <span class="field-label">Строка заголовков</span>
+                  <input type="number" id="headerRowInput" class="input" min="1" value="1">
+                </label>
+                <div class="field field-auto">
+                  <span class="field-label">&nbsp;</span>
+                  <button class="btn btn-secondary" id="btnReinspect" disabled>Перечитать</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>2. Результат</h2>
+              <p class="muted">После настройки соответствия нажмите «Конвертировать».</p>
+            </div>
+            <div class="card-body">
+              <div class="stats" id="statsBlock">
+                <div class="stat">
+                  <div class="stat-value" id="statRows">—</div>
+                  <div class="stat-label">строк данных</div>
+                </div>
+                <div class="stat">
+                  <div class="stat-value" id="statMapped">—</div>
+                  <div class="stat-label">столбцов сопоставлено</div>
+                </div>
+                <div class="stat">
+                  <div class="stat-value" id="statUnmapped">—</div>
+                  <div class="stat-label">столбцов источника без пары</div>
+                </div>
+              </div>
+
+              <div id="convertWarnings" class="warnings hidden"></div>
+
+              <div class="actions">
+                <button class="btn btn-primary btn-large" id="btnConvert" disabled>Конвертировать и скачать</button>
+              </div>
+
+              <div id="convertResult" class="result hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-header card-header-row">
+            <div>
+              <h2>3. Соответствие столбцов</h2>
+              <p class="muted">Проверьте, как столбцы из исходного файла сопоставляются со столбцами целевого формата. При необходимости поправьте вручную.</p>
+            </div>
+            <div class="card-header-actions">
+              <button class="btn btn-secondary btn-small" id="btnAutoMap" disabled>Авто-сопоставить заново</button>
+              <button class="btn btn-ghost btn-small" id="btnClearMapping" disabled>Сбросить сопоставление</button>
+            </div>
+          </div>
+          <div class="card-body no-padding">
+            <div class="table-wrap">
+              <table class="table" id="mappingTable">
+                <thead>
+                  <tr>
+                    <th class="col-order">№</th>
+                    <th class="col-target-key">Столбец (ключ)</th>
+                    <th class="col-target-name">Название в шаблоне</th>
+                    <th class="col-arrow"></th>
+                    <th class="col-source">Столбец из исходного файла</th>
+                    <th class="col-status">Статус</th>
+                  </tr>
+                </thead>
+                <tbody id="mappingBody">
+                  <tr class="empty-row">
+                    <td colspan="6">Загрузите исходный файл, чтобы увидеть сопоставление столбцов.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt" id="previewCard">
+          <div class="card-header card-header-row">
+            <div>
+              <h2>Предпросмотр исходных данных</h2>
+              <p class="muted">Первые строки из исходного файла (для проверки).</p>
+            </div>
+            <button class="btn btn-ghost btn-small" id="btnTogglePreview">Свернуть</button>
+          </div>
+          <div class="card-body no-padding" id="previewBody">
+            <div class="table-wrap">
+              <table class="table table-compact" id="previewTable">
+                <thead id="previewHead"></thead>
+                <tbody id="previewRows">
+                  <tr class="empty-row"><td>Нет данных</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- SETTINGS TAB -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card">
+          <div class="card-header card-header-row">
+            <div>
+              <h2>Целевые столбцы (формат выгрузки)</h2>
+              <p class="muted">Здесь настраивается итоговый формат файла. Номер определяет порядок столбца в выходной таблице. Ключ — это имя столбца в первой строке выходного файла (как в шаблоне). Синонимы — варианты названий, по которым столбец распознаётся в исходных файлах.</p>
+            </div>
+            <div class="card-header-actions">
+              <button class="btn btn-secondary btn-small" id="btnAddColumn">+ Добавить столбец</button>
+              <button class="btn btn-ghost btn-small" id="btnResetConfig">Сбросить к шаблону</button>
+            </div>
+          </div>
+          <div class="card-body no-padding">
+            <div class="table-wrap">
+              <table class="table" id="columnsTable">
+                <thead>
+                  <tr>
+                    <th class="col-order">№</th>
+                    <th class="col-key">Ключ (заголовок)</th>
+                    <th class="col-name">Название</th>
+                    <th class="col-aliases">Синонимы для авто-сопоставления (через запятую)</th>
+                    <th class="col-enabled">Вкл.</th>
+                    <th class="col-actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="columnsBody">
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card-footer">
+            <div class="footer-left">
+              <label class="inline-field">
+                <span>Строка заголовков по умолчанию:</span>
+                <input type="number" id="settingHeaderRow" class="input input-tiny" min="1" value="1">
+              </label>
+              <label class="inline-field">
+                <input type="checkbox" id="settingIncludeLegend" checked>
+                <span>Добавлять легенду (расшифровку столбцов) в конец файла</span>
+              </label>
+              <label class="inline-field">
+                <span>Пустых строк перед легендой:</span>
+                <input type="number" id="settingLegendGap" class="input input-tiny" min="0" value="3">
+              </label>
+            </div>
+            <div class="footer-right">
+              <span id="configSaveStatus" class="muted"></span>
+              <button class="btn btn-primary" id="btnSaveConfig">Сохранить настройки</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-header">
+            <h2>Как работают синонимы</h2>
+          </div>
+          <div class="card-body">
+            <ul class="help-list">
+              <li>При загрузке исходного файла программа читает строку заголовков и пытается найти подходящий целевой столбец по <strong>ключу</strong>, <strong>названию</strong> и <strong>синонимам</strong>.</li>
+              <li>Сравнение нечувствительно к регистру, пробелам по краям и букве «ё/е».</li>
+              <li>Если в исходном файле столбец называется иначе (например, <code>Product Name</code>, <code>Номенклатура</code>, <code>Товар</code>), добавьте это название в синонимы нужного целевого столбца.</li>
+              <li>Можно указать несколько синонимов через запятую.</li>
+              <li>Если один и тот же исходный столбец подходит нескольким целевым — программа предупредит, и вы сможете выбрать правильный вариант вручную на вкладке «Конвертация».</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <!-- HELP TAB -->
+      <section class="tab-panel" id="tab-help">
+        <div class="card">
+          <div class="card-header">
+            <h2>Как пользоваться</h2>
+          </div>
+          <div class="card-body">
+            <ol class="help-list help-list-ordered">
+              <li><strong>Откройте вкладку «Настройка столбцов»</strong> и проверьте список целевых столбцов. По умолчанию он соответствует шаблону <code>ТД Комплект выгрузка сайт.xlsx</code> (26 столбцов). При необходимости измените порядок (№), названия, синонимы.</li>
+              <li><strong>Загрузите исходный Excel-файл (.xlsx)</strong> на вкладке «Конвертация». Программа прочитает заголовки и автоматически предложит сопоставление столбцов.</li>
+              <li><strong>Проверьте сопоставление.</strong> Для каждого целевого столбца можно вручную выбрать столбец источника из выпадающего списка. Несопоставленные целевые столбцы останутся пустыми в результате.</li>
+              <li><strong>Нажмите «Конвертировать и скачать».</strong> Будет сформирован новый .xlsx в целевом формате.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="grid-2 mt">
+          <div class="card">
+            <div class="card-header">
+              <h2>Формат результата</h2>
+            </div>
+            <div class="card-body">
+              <ul class="help-list">
+                <li>Первая строка — заголовки (ключи столбцов), как в шаблоне.</li>
+                <li>Далее — строки данных из исходного файла, разложенные по нужным столбцам.</li>
+                <li>В конце (опционально) — легенда с расшифровкой столбцов (как в шаблоне).</li>
+                <li>Порядок столбцов определяется номером (№) в настройках.</li>
+                <li>Значения переносятся как есть, без изменения форматирования чисел/дат.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Важные замечания</h2>
+            </div>
+            <div class="card-body">
+              <ul class="help-list">
+                <li>Поддерживаются файлы <strong>.xlsx</strong>. Старый формат <code>.xls</code> нужно предварительно сохранить как <code>.xlsx</code>.</li>
+                <li>По умолчанию заголовки читаются из первой строки. Если в вашем файле заголовки в другой строке — укажите номер строки.</li>
+                <li>Настройки сохраняются в файл <code>config.json</code> рядом с программой.</li>
+                <li>Если исходный столбец не распознался автоматически — добавьте его название в синонимы на вкладке «Настройка столбцов» и сохраните настройки. В следующий раз он подхватится сам.</li>
+                <li>Программа работает локально, файлы никуда не отправляются.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-header">
+            <h2>Целевой формат (шаблон)</h2>
+          </div>
+          <div class="card-body">
+            <p class="muted mb">Шаблон по умолчанию: <code>ТД Комплект выгрузка сайт.xlsx</code> (26 столбцов). Текущие столбцы:</p>
+            <div class="table-wrap">
+              <table class="table table-compact">
+                <thead>
+                  <tr><th>№</th><th>Ключ</th><th>Название</th></tr>
+                </thead>
+                <tbody id="helpColumnsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>sayt-vigruzka • локальный конвертер .xlsx</span>
+      <span class="muted" id="footerVersion"></span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
