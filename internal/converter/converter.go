@@ -287,11 +287,6 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 		}
 	}
 
-	// Sort mapping by target order
-	sort.SliceStable(mapping, func(i, j int) bool {
-		return mapping[i].TargetOrder < mapping[j].TargetOrder
-	})
-
 	return &InspectResult{
 		Source:    info,
 		Mapping:   mapping,
