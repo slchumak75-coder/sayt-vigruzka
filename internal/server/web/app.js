@@ -108,8 +108,6 @@
     state.config = cfg;
     renderConfig();
     renderDataTable();
-    $('configStatus').textContent = 'Конфиг загружен';
-    $('configStatus').className = 'pill pill-ok';
   }
 
   function renderConfig() {
@@ -508,28 +506,24 @@
 
 
   function updateStatusBar() {
-    const fileBadge = $('fileBadge');
-    const rowsBadge = $('rowsBadge');
-    const mapBadge = $('mapBadge');
-    const notice = $('tableNotice');
-    const statusBottom = $('statusBottom');
+    const fileBadge = document.getElementById('fileBadge');
+    const rowsBadge = document.getElementById('rowsBadge');
+    const mapBadge = document.getElementById('mapBadge');
+    const notice = document.getElementById('tableNotice');
+    const statusBottom = document.getElementById('statusBottom');
 
     if (!state.inspect) {
-      fileBadge.textContent = 'Файл не загружен';
-      fileBadge.className = 'status-item muted';
-      rowsBadge.textContent = '';
-      mapBadge.textContent = '';
-      notice.classList.add('hidden');
-      notice.innerHTML = '';
-      statusBottom.textContent = 'Готово к работе';
+      if (fileBadge) { fileBadge.textContent = 'Файл не загружен'; fileBadge.className = 'status-item muted'; }
+      if (rowsBadge) rowsBadge.textContent = '';
+      if (mapBadge) mapBadge.textContent = '';
+      if (notice) { notice.classList.add('hidden'); notice.innerHTML = ''; }
+      if (statusBottom) statusBottom.textContent = '';
       return;
     }
 
     const src = state.inspect.source;
-    fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name);
-    fileBadge.className = 'status-item';
-    rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(String(src.total_rows));
-    rowsBadge.className = 'status-item';
+    if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
+    if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(String(src.total_rows)); rowsBadge.className = 'status-item'; }
 
     const targets = getTargetColumnsForTable();
     let mapped = 0;
@@ -537,20 +531,21 @@
       const v = state.mapping[col.key];
       if (v !== undefined && v !== null && v >= 0) mapped++;
     });
-    mapBadge.innerHTML = '<strong>Сопоставлено столбцов:</strong> ' + mapped + ' / ' + targets.length;
-    mapBadge.className = 'status-item';
+    if (mapBadge) { mapBadge.innerHTML = '<strong>Сопоставлено столбцов:</strong> ' + mapped + ' / ' + targets.length; mapBadge.className = 'status-item'; }
 
     // warnings
     const warnings = buildWarnings();
-    if (warnings.length > 0) {
-      notice.classList.remove('hidden');
-      notice.innerHTML = '<strong>Проверьте сопоставление:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>';
-    } else {
-      notice.classList.add('hidden');
-      notice.innerHTML = '';
+    if (notice) {
+      if (warnings.length > 0) {
+        notice.classList.remove('hidden');
+        notice.innerHTML = '<strong>Проверьте сопоставление:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>';
+      } else {
+        notice.classList.add('hidden');
+        notice.innerHTML = '';
+      }
     }
 
-    statusBottom.textContent = 'Показаны первые ' + Math.min((src.preview_rows || []).length, 300) + ' строк из ' + src.total_rows + '. Сопоставление выполнено по правилам (синонимам).';
+    if (statusBottom) statusBottom.textContent = '';
   }
 
   function buildWarnings() {
@@ -799,7 +794,7 @@
     if (btnReinspect) btnReinspect.disabled = false;
 
     $('btnSave').disabled = false;
-    $('btnRememberRules').disabled = false;
+    const rememberBtn = document.getElementById('btnRememberRules'); if (rememberBtn) rememberBtn.disabled = false;
 
     // Mapping
     state.mapping = {};
@@ -842,7 +837,8 @@
 
       const r = res.result;
       showToast('Готово. Скачан файл: ' + (res.file_name || 'result.xlsx') + ' (строк: ' + r.rows_converted + ')', 'success');
-      $('statusBottom').textContent = 'Файл сохранён: ' + (res.file_name || 'result.xlsx') + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
+      const statusBottom = document.getElementById('statusBottom');
+      if (statusBottom) statusBottom.textContent = 'Файл сохранён: ' + (res.file_name || 'result.xlsx') + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -972,8 +968,10 @@
     $('btnSaveConfig').addEventListener('click', saveConfig);
     $('btnResetConfig').addEventListener('click', resetConfig);
     $('btnAddColumn').addEventListener('click', addColumn);
-    $('btnRememberRules').addEventListener('click', rememberCurrentMappingsAsRules);
-    $('btnFullscreen').addEventListener('click', toggleFullscreen);
+    const rememberBtn = document.getElementById('btnRememberRules');
+    if (rememberBtn) rememberBtn.addEventListener('click', rememberCurrentMappingsAsRules);
+    const fullscreenBtn = document.getElementById('btnFullscreen');
+    if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
     $('btnShutdown').addEventListener('click', shutdown);
 
     $('settingHeaderRow').addEventListener('change', markConfigDirty);
@@ -984,8 +982,6 @@
       await loadConfig();
     } catch (err) {
       showToast('Не удалось загрузить конфиг: ' + err.message, 'error');
-      $('configStatus').textContent = 'Ошибка конфига';
-      $('configStatus').className = 'pill pill-warn';
     }
 
     // default header row from config

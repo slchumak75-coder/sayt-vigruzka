@@ -14,8 +14,12 @@
           <div class="brand-mark">XLSX</div>
           <div>
             <h1>Конвертер выгрузки для сайта</h1>
-            <p class="subtitle">ТД Комплект — автоматическая раскладка по правилам</p>
           </div>
+        </div>
+        <div class="header-status" id="headerStatus">
+          <span id="fileBadge" class="status-item muted">Файл не загружен</span>
+          <span id="rowsBadge" class="status-item"></span>
+          <span id="mapBadge" class="status-item"></span>
         </div>
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
@@ -23,8 +27,6 @@
           <button class="btn btn-secondary" id="btnSave" disabled>Сохранить</button>
           <button class="btn btn-secondary" id="btnSettings">Настройка</button>
           <span class="toolbar-sep"></span>
-          <span id="configStatus" class="pill pill-muted">Конфиг загружен</span>
-          <button class="btn btn-ghost btn-small" id="btnFullscreen" title="На весь экран (скрыть вкладки браузера)">На весь экран</button>
           <button class="btn btn-ghost btn-small" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
         </div>
       </div>
@@ -38,17 +40,6 @@
 
       <!-- TABLE TAB -->
       <section class="tab-panel active" id="tab-table">
-        <div class="status-bar">
-          <div class="status-left">
-            <span id="fileBadge" class="status-item muted">Файл не загружен</span>
-            <span id="rowsBadge" class="status-item"></span>
-            <span id="mapBadge" class="status-item"></span>
-          </div>
-          <div class="status-right">
-            <button class="btn btn-ghost btn-small" id="btnRememberRules" disabled title="Сохранить текущие соответствия названий колонок как правила (синонимы) для автоматической раскладки в следующий раз">Запомнить соответствия как правила</button>
-          </div>
-        </div>
-
         <div id="tableNotice" class="notice hidden"></div>
 
         <div class="card card-table">
@@ -69,15 +60,6 @@
                 </tr>
               </tbody>
             </table>
-          </div>
-        </div>
-
-        <div class="status-bar status-bar-bottom">
-          <div class="status-left">
-            <span id="statusBottom" class="muted">Готово к работе</span>
-          </div>
-          <div class="status-right">
-            <span class="muted small-note">Подсказка: ширину столбцов можно менять, потянув за границу в заголовке. Ссылки на картинки открываются по клику.</span>
           </div>
         </div>
       </section>

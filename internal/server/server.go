@@ -266,6 +266,8 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ошибка чтения файла: " + err.Error()})
 		return
 	}
+	// Show the original file name, not the internal upload temp name.
+	result.Source.FileName = filename
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
