@@ -357,6 +357,11 @@ func readSheet(f *excelize.File, m *mapping.Mapping) (*sheetData, error) {
 						ct = t
 					}
 				}
+				if ct == excelize.CellTypeUnset {
+					// в OOXML у чисел атрибут t обычно отсутствует
+					// (t по умолчанию = "n") — считаем ячейку числовой
+					ct = excelize.CellTypeNumber
+				}
 			}
 			cells[j] = srcCell{Text: txt, Type: ct}
 		}
@@ -393,14 +398,16 @@ func cellValue(text string, ct excelize.CellType, cm *mapping.ColumnMap,
 	if asText {
 		return text, true
 	}
-	switch ct {
-	case excelize.CellTypeNumber:
+	if ct == excelize.CellTypeNumber {
 		return convertNumber(text, opt)
-	case excelize.CellTypeDate:
-		return normalizeDate(text), true
-	default:
-		return text, true
 	}
+	// Текст и даты: если вся строка — дата, приводим к «YYYY-MM-DD».
+	// Настоящие ячейки-даты сюда тоже попадают: excelize отдаёт их
+	// уже отформатированным текстом («21.03.2027», «3/21/27 0:00»).
+	if d, ok := parseDate(text); ok {
+		return d, true
+	}
+	return text, true
 }
 
 // convertNumber обрабатывает числовые ячейки:
@@ -409,6 +416,11 @@ func cellValue(text string, ct excelize.CellType, cm *mapping.ColumnMap,
 //     (исходная запись сохраняется; при Decimals≠auto — форматируется);
 //   - иначе → число с плавающей точкой.
 func convertNumber(text string, opt mapping.Options) (any, bool) {
+	// ячейка-дата с числовым телом: excelize вернёт уже отформатированный
+	// текст («21.03.2027», «3/21/27 0:00») — распознаём его по содержимому
+	if d, ok := parseDate(text); ok {
+		return d, true
+	}
 	if !strings.ContainsAny(text, ".eE") {
 		if i, err := strconv.ParseInt(text, 10, 64); err == nil {
 			if i >= 1e15 || i <= -1e15 {
@@ -439,45 +451,148 @@ func convertNumber(text string, opt mapping.Options) (any, bool) {
 	return strings.Replace(text, ".", ",", 1), true
 }
 
-// normalizeDate приводит представление даты к «2006-01-02»
-// (или «2006-01-02 15:04:05», если есть время).
-func normalizeDate(text string) string {
-	layouts := []string{
-		"2006-01-02 15:04:05",
-		"2006-01-02T15:04:05",
-		"2006-01-02",
-		"02.01.2006 15:04:05",
-		"02.01.2006",
-		"01/02/2006 15:04:05",
-		"01/02/2006",
-		"02/01/2006 15:04:05",
-		"02/01/2006",
-		"01/02/06",
-		"02/01/06",
-		"02.01.06",
+// dateLayouts — форматы дат, которые встречаются в выгрузках поставщиков
+// и в сформатированных excelize ячейках-датах. Порядок важен: сначала
+// однозначные (ISO, европейский), затем американские MM/DD и DD/MM.
+var dateLayouts = []string{
+	"2006-01-02 15:04:05",
+	"2006-01-02T15:04:05",
+	"2006-01-02 15:04",
+	"2006-01-02",
+	"02.01.2006 15:04:05",
+	"02.01.2006 15:04",
+	"02.01.2006",
+	"2.1.2006 15:04:05",
+	"2.1.2006",
+	"2.1.06 15:04",
+	"2.1.06",
+	"01/02/2006 15:04:05",
+	"01/02/2006 15:04",
+	"01/02/2006",
+	"02/01/2006 15:04:05",
+	"02/01/2006",
+	"1/2/2006 15:04:05",
+	"1/2/2006 15:04",
+	"1/2/2006",
+	"1/2/06 15:04",
+	"1/2/06",
+	"01/02/06 15:04",
+	"01/02/06",
+	"02/01/06",
+	"02.01.06 15:04",
+	"02.01.06",
+}
+
+// parseDate приводит строку-дату к «2006-01-02» (или «2006-01-02 15:04:05»,
+// если есть время). Возвращает false, если строка не является датой —
+// тогда значение обрабатывается как обычный текст/число.
+func parseDate(text string) (string, bool) {
+	t := strings.TrimSpace(text)
+	if len(t) < 6 {
+		return "", false
 	}
-	for _, layout := range layouts {
-		if t, err := time.Parse(layout, text); err == nil {
-			if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
-				return t.Format("2006-01-02")
-			}
-			return t.Format("2006-01-02 15:04:05")
+	for _, layout := range dateLayouts {
+		if parsed, err := time.Parse(layout, t); err == nil {
+			return formatParsedDate(parsed), true
 		}
 	}
-	// серийный номер даты Excel
-	if fv, err := strconv.ParseFloat(text, 64); err == nil && fv > 0 && fv < 2958466 {
-		if t, err := excelize.ExcelDateToTime(fv, false); err == nil {
-			if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
-				return t.Format("2006-01-02")
-			}
-			return t.Format("2006-01-02 15:04:05")
+	// запасной вариант: «D.M.Y», «M/D/Y», «Y-M-D» (+ опционально время),
+	// покрывает форматы вида «5/3/26 0:00», которые time.Parse с
+	// фиксированными layout не принимает
+	return parseLooseDate(t)
+}
+
+func formatParsedDate(t time.Time) string {
+	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
+		return t.Format("2006-01-02")
+	}
+	return t.Format("2006-01-02 15:04:05")
+}
+
+// parseLooseDate разбирает строку «число[./-]число[./-]число [Ч:ММ[:СС]]».
+// Разделитель задаёт формат: '.' → Д.М.Г (европейский), '/' → М/Д/Г
+// (американский), '-' → Г-М-Д (ISO); год < 100 трактуется как 20xx.
+func parseLooseDate(t string) (string, bool) {
+	sep := byte(0)
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if c == '-' || c == '.' || c == '/' {
+			sep = c
+			break
+		}
+		if c < '0' || c > '9' {
+			return "", false
 		}
 	}
-	// «YYYY-MM-DD…» в начале строки
-	if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
-		return text[:10]
+	if sep == 0 {
+		return "", false
 	}
-	return text
+	end := 0
+	for end < len(t) && (t[end] >= '0' && t[end] <= '9' || t[end] == sep) {
+		end++
+	}
+	nums := strings.Split(t[:end], string(sep))
+	if len(nums) != 3 {
+		return "", false
+	}
+	var v [3]int
+	for i, s := range nums {
+		n, err := strconv.Atoi(s)
+		if err != nil || s == "" {
+			return "", false
+		}
+		v[i] = n
+	}
+	var year, month, day int
+	iso := v[0] >= 1000
+	switch {
+	case iso: // Г-М-Д / Г.М.Д / Г/М/Д
+		year, month, day = v[0], v[1], v[2]
+	case sep == '.': // Д.М.Г
+		day, month, year = v[0], v[1], v[2]
+	default: // М/Д/Г и М-Д-Г
+		month, day, year = v[0], v[1], v[2]
+	}
+	// «13/05/2026» — европейский порядок с косой чертой
+	if !iso && month > 12 && day <= 12 {
+		month, day = day, month
+	}
+	if year < 100 {
+		year += 2000
+	}
+	if year < 1900 || year > 9999 {
+		return "", false
+	}
+
+	// опциональное время: «Ч:ММ[:СС]» до конца строки
+	hour, min, sec := 0, 0, 0
+	rest := strings.TrimSpace(t[end:])
+	if rest != "" {
+		rest = strings.TrimPrefix(rest, "T")
+		parts := strings.Split(rest, ":")
+		if len(parts) < 2 || len(parts) > 3 {
+			return "", false
+		}
+		var err error
+		if hour, err = strconv.Atoi(parts[0]); err != nil {
+			return "", false
+		}
+		if min, err = strconv.Atoi(parts[1]); err != nil {
+			return "", false
+		}
+		if len(parts) == 3 {
+			if sec, err = strconv.Atoi(parts[2]); err != nil {
+				return "", false
+			}
+		}
+	}
+
+	// валидация: time.Date нормализует несуществующие даты — ловим это
+	tm := time.Date(year, time.Month(month), day, hour, min, sec, 0, time.UTC)
+	if tm.Year() != year || int(tm.Month()) != month || tm.Day() != day {
+		return "", false
+	}
+	return formatParsedDate(tm), true
 }
 
 // display — представление значения для предпросмотра.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xuri/excelize/v2"
 
@@ -116,6 +117,7 @@ func TestConvertSynthetic(t *testing.T) {
 	mustSet("D1", "Цена")
 	mustSet("E1", "Штрихкод")
 	mustSet("F1", "Производитель")
+	mustSet("G1", "Дата поставки")
 
 	mustSet("A2", "Инструменты")
 	mustSet("B2", "Дрель-шуруповёрт")
@@ -123,9 +125,11 @@ func TestConvertSynthetic(t *testing.T) {
 	mustSet("D2", 213.3) // дробное число → «213,3»
 	mustSet("E2", 5292578800228)
 	mustSet("F2", "Bosch")
+	mustSet("G2", "21.03.2027") // текстовая дата → «2027-03-21»
 
 	mustSet("B3", "Молоток")
 	mustSet("D3", "99,50") // текст не трогаем
+	mustSet("G3", time.Date(2026, time.May, 3, 0, 0, 0, 0, time.UTC)) // ячейка-дата
 
 	// строка4 пустая → стоп; строка5 читаться не должна
 	mustSet("B5", "НеДолжноБыть")
@@ -190,6 +194,13 @@ func TestConvertSynthetic(t *testing.T) {
 	}
 	if got := cell(rows, 2, 19); got != "шт." {
 		t.Errorf("prop_unit (default) во2-й строке: %q", got)
+	}
+	// даты: текстовая и настоящая ячейка-дата
+	if got := cell(rows, 1, 8); got != "2027-03-21" {
+		t.Errorf("delivery (текстовая дата): %q, ожидалось «2027-03-21»", got)
+	}
+	if got := cell(rows, 2, 8); got != "2026-05-03" {
+		t.Errorf("delivery (ячейка-дата): %q, ожидалось «2026-05-03»", got)
 	}
 	// пустая строка4 в результате
 	if len(rows) > 3 && len(rows[3]) != 0 {
@@ -278,6 +289,40 @@ func TestParseInfo(t *testing.T) {
 	for i, r := range info.Resolution {
 		if r.SourceIndex != i+1 {
 			t.Errorf("сопоставление #%d: %d", r.ID, r.SourceIndex)
+		}
+	}
+}
+
+// TestParseDate проверяет распознавание дат (и отсечение не-дат).
+func TestParseDate(t *testing.T) {
+	dates := map[string]string{
+		"2027-03-21":          "2027-03-21",
+		"2027-03-21 00:00:00": "2027-03-21",
+		"21.03.2027":          "2027-03-21",
+		"3/21/27":             "2027-03-21",
+		"5/3/26 0:00":         "2026-05-03",
+		"05.03.2026 15:30:00": "2026-05-03 15:30:00",
+		"2026-05-03T15:30:00": "2026-05-03 15:30:00",
+	}
+	for in, want := range dates {
+		got, ok := parseDate(in)
+		if !ok {
+			t.Errorf("parseDate(%q): не распознана дата", in)
+			continue
+		}
+		if got != want {
+			t.Errorf("parseDate(%q) = %q, ожидалось %q", in, got, want)
+		}
+	}
+
+	nonDates := []string{
+		"213.30", "0,39", "5292578800228", "Набор головок 1/2",
+		"10 дней", "1.05", "DR-100", "https://example.com/a.jpg",
+		"Назначение: набор ключей. Размеры: 0.39",
+	}
+	for _, s := range nonDates {
+		if got, ok := parseDate(s); ok {
+			t.Errorf("parseDate(%q) = %q, но это не дата", s, got)
 		}
 	}
 }
