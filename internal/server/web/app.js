@@ -458,7 +458,7 @@
         if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
           val = row[srcIdx] ?? '';
         }
-        tds += `<td>${renderCellValue(val, col.key)}</td>`;
+        tds += `<td><div class="cell-content">${renderCellValue(val, col.key)}</div></td>`;
       });
       return `<tr>${tds}</tr>`;
     }).join('');

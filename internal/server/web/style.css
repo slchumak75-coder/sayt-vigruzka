@@ -286,14 +286,19 @@ code {
   padding: 6px 8px;
   text-align: left;
   vertical-align: top;
-  min-width: 70px;
+  min-width: 60px;
 }
 .data-table td {
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   vertical-align: middle;
   line-height: 1.35;
+}
+.data-table td .cell-content {
+  max-height: 112px;
+  overflow: hidden;
 }
 .data-table th {
   position: relative;
