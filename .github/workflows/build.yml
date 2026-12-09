@@ -1,0 +1,99 @@
+# Сборка программы: тесты + Windows .exe + релиз по тегу.
+#
+# - каждый push/PR: go vet + go test (Linux);
+# - каждый push: кросс-компиляция windows/amd64 → артефакт Actions;
+# - тег вида v*: автоматический GitHub Release с .exe внутри.
+#
+# go.sum в репозитории может отсутствовать — шаг «go mod tidy» формирует
+# его на раннере (см. docs/DEVELOPMENT.md).
+
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Тесты
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Формирование go.mod / go.sum
+        run: go mod tidy
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+  build-windows:
+    name: Сборка Windows .exe
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Формирование go.mod / go.sum
+        run: go mod tidy
+
+      - name: Сборка sayt-vigruzka.exe (windows/amd64)
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/slchumak75-coder/sayt-vigruzka/internal/buildinfo.Version=${GITHUB_REF_NAME} -X github.com/slchumak75-coder/sayt-vigruzka/internal/buildinfo.Commit=${GITHUB_SHA::7}" \
+            -o dist/sayt-vigruzka.exe .
+
+      - name: Загрузка артефакта
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayt-vigruzka-windows-amd64
+          path: dist/sayt-vigruzka.exe
+          if-no-files-found: error
+
+  release:
+    name: Релиз
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание артефакта
+        uses: actions/download-artifact@v4
+        with:
+          name: sayt-vigruzka-windows-amd64
+          path: dist
+
+      - name: Создание GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${GITHUB_REF_NAME}"
+          dist/sayt-vigruzka.exe
+          --title "${GITHUB_REF_NAME}"
+          --generate-notes
