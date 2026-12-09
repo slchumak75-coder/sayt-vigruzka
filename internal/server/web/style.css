@@ -347,6 +347,8 @@ code {
 }
 
 .actions { margin-top: 8px; }
+.actions-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.small-note { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 
 /* Warnings / result */
 .warnings {

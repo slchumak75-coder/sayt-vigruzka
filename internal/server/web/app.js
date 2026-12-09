@@ -353,6 +353,7 @@
     $('btnAutoMap').disabled = true;
     $('btnClearMapping').disabled = true;
     $('btnConvert').disabled = true;
+    $('btnRememberRules').disabled = true;
     $('statRows').textContent = '—';
     $('statMapped').textContent = '—';
     $('statUnmapped').textContent = '—';
@@ -392,6 +393,7 @@
     $('btnAutoMap').disabled = false;
     $('btnClearMapping').disabled = false;
     $('btnConvert').disabled = false;
+    $('btnRememberRules').disabled = false;
 
     // Mapping
     state.mapping = {};
@@ -666,6 +668,77 @@
     renderWarnings();
   }
 
+  function normalizeForCompare(s) {
+    return String(s || '')
+      .trim()
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/\s+/g, ' ');
+  }
+
+  async function rememberCurrentMappingsAsRules() {
+    if (!state.inspect || !state.config) {
+      showToast('Сначала загрузите файл', 'error');
+      return;
+    }
+    const sourceCols = state.inspect.source.columns || [];
+    let added = 0;
+    let targetsTouched = 0;
+
+    (state.inspect.mapping || []).forEach(m => {
+      const srcIndex = state.mapping[m.target_key];
+      if (srcIndex === undefined || srcIndex === null || srcIndex < 0) return;
+      const srcCol = sourceCols.find(c => c.index === srcIndex);
+      if (!srcCol) return;
+      const header = String(srcCol.header || '').trim();
+      if (!header) return;
+
+      const col = state.config.columns.find(c => c.key === m.target_key);
+      if (!col) return;
+      if (!Array.isArray(col.aliases)) col.aliases = [];
+
+      const normHeader = normalizeForCompare(header);
+      const existing = new Set();
+      [col.key, col.name, ...(col.aliases || [])].forEach(v => existing.add(normalizeForCompare(v)));
+      if (existing.has(normHeader)) return;
+
+      col.aliases.push(header);
+      added++;
+      targetsTouched++;
+    });
+
+    if (added === 0) {
+      showToast('Новых правил нет — все текущие соответствия уже сохранены в синонимах.', 'success');
+      return;
+    }
+
+    try {
+      setBusy(true);
+      const cfg = collectConfigFromUI();
+      const res = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      state.config = res.config;
+      renderConfig();
+      renderHelpColumns();
+      if (res.warning) {
+        $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
+        $('configSaveStatus').style.color = '#b07a00';
+        showToast(res.warning, 'error');
+        return;
+      }
+      $('configSaveStatus').textContent = 'Сохранено';
+      $('configSaveStatus').style.color = '#2e8b5e';
+      showToast('Сохранено правил: ' + added + ' (для столбцов: ' + targetsTouched + '). Теперь такие названия будут распознаваться автоматически.', 'success');
+    } catch (err) {
+      showToast('Не удалось сохранить правила: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // ---------- Help ----------
   function renderHelpColumns() {
     const tbody = $('helpColumnsBody');
@@ -715,6 +788,7 @@
     $('btnConvert').addEventListener('click', doConvert);
     $('btnAutoMap').addEventListener('click', autoMapAgain);
     $('btnClearMapping').addEventListener('click', clearMapping);
+    $('btnRememberRules').addEventListener('click', rememberCurrentMappingsAsRules);
     $('btnShutdown').addEventListener('click', shutdown);
 
     // Mark config dirty on settings changes
