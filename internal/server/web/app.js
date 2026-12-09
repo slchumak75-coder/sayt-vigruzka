@@ -118,10 +118,6 @@
     const tbody = $('settingsBody');
     const cols = getColumnsSorted();
     tbody.innerHTML = cols.map((col) => {
-      const aliases = Array.isArray(col.aliases) ? col.aliases : [];
-      const preview = aliases.slice(0, 4).join(', ');
-      const more = aliases.length > 4 ? ` (+${aliases.length - 4})` : '';
-      const previewText = aliases.length ? (preview + more) : 'Нет синонимов';
       return `
         <tr data-key="${escapeHtml(col.key)}">
           <td style="text-align:center;">
@@ -132,16 +128,8 @@
           </td>
           <td>
             <div class="alias-cell">
-              <span class="alias-count" title="Количество синонимов">${aliases.length}</span>
-              <span class="alias-preview ${aliases.length ? '' : 'empty'}" title="${escapeHtml(aliases.join(', '))}">${escapeHtml(previewText)}</span>
               <button class="btn btn-secondary btn-small alias-edit-btn" data-action="edit-aliases">Синонимы…</button>
             </div>
-          </td>
-          <td style="text-align:center;">
-            <input type="checkbox" ${col.enabled ? 'checked' : ''} data-field="enabled">
-          </td>
-          <td style="text-align:center;">
-            <button class="btn btn-ghost btn-small btn-danger-text" data-action="delete-col">Удалить</button>
           </td>
         </tr>
       `;

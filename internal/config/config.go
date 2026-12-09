@@ -222,11 +222,28 @@ func Load(path string) (Config, bool, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return Config{}, false, fmt.Errorf("parse config: %w", err)
 	}
+	ApplyDefaultOrder(&cfg)
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, false, fmt.Errorf("invalid config: %w", err)
 	}
 	return cfg, true, nil
+}
+
+// ApplyDefaultOrder updates column order from DefaultConfig for known keys.
+// User aliases/enabled/name are preserved.
+func ApplyDefaultOrder(cfg *Config) {
+	def := DefaultConfig()
+	orderByKey := map[string]int{}
+	for _, c := range def.Columns {
+		orderByKey[strings.ToLower(strings.TrimSpace(c.Key))] = c.Order
+	}
+	for i := range cfg.Columns {
+		k := strings.ToLower(strings.TrimSpace(cfg.Columns[i].Key))
+		if ord, ok := orderByKey[k]; ok {
+			cfg.Columns[i].Order = ord
+		}
+	}
 }
 
 // Save writes config to path atomically.
