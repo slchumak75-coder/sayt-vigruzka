@@ -493,19 +493,74 @@ func openBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+		// Prefer app mode (no browser tabs/address bar) for a desktop-app feel.
+		if browser := findWindowsBrowser(); browser != "" {
+			cmd = exec.Command(browser, "--app="+url, "--start-maximized")
+		} else {
+			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+		}
 	case "darwin":
-		cmd = exec.Command("open", url)
+		// Try Chrome app mode first; fall back to default browser.
+		for _, c := range []string{
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		} {
+			if _, err := os.Stat(c); err == nil {
+				cmd = exec.Command(c, "--app="+url)
+				break
+			}
+		}
+		if cmd == nil {
+			cmd = exec.Command("open", url)
+		}
 	default:
 		// linux
-		if _, err := exec.LookPath("xdg-open"); err == nil {
-			cmd = exec.Command("xdg-open", url)
-		} else {
-			cmd = exec.Command("cmd.exe", "/c", "start", url)
+		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium-browser", "chromium", "microsoft-edge"} {
+			if p, err := exec.LookPath(name); err == nil {
+				cmd = exec.Command(p, "--app="+url)
+				break
+			}
+		}
+		if cmd == nil {
+			if _, err := exec.LookPath("xdg-open"); err == nil {
+				cmd = exec.Command("xdg-open", url)
+			} else {
+				cmd = exec.Command("cmd.exe", "/c", "start", url)
+			}
 		}
 	}
 	if cmd == nil {
 		return
 	}
 	_ = cmd.Start()
+}
+
+func findWindowsBrowser() string {
+	// PATH first.
+	for _, name := range []string{"msedge.exe", "chrome.exe"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	// Common install locations.
+	localAppData := os.Getenv("LOCALAPPDATA")
+	programFiles := os.Getenv("ProgramFiles")
+	programFilesX86 := os.Getenv("ProgramFiles(x86)")
+	candidates := []string{
+		filepath.Join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+	}
+	for _, p := range candidates {
+		if p == "" {
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }

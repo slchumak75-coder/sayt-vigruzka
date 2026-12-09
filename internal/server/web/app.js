@@ -917,6 +917,26 @@
     }
   }
 
+  // ---------- Fullscreen ----------
+  function toggleFullscreen() {
+    const doc = document;
+    const el = document.documentElement;
+    const isFull = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+    if (!isFull) {
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        Promise.resolve(req.call(el)).catch(() => {
+          showToast('Не удалось перейти в полноэкранный режим. Попробуйте F11.', 'warn');
+        });
+      } else {
+        showToast('Полноэкранный режим не поддерживается в этом браузере. Попробуйте F11.', 'warn');
+      }
+    } else {
+      const exit = doc.exitFullscreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
+      if (exit) Promise.resolve(exit.call(doc)).catch(() => {});
+    }
+  }
+
   // ---------- Shutdown ----------
   async function shutdown() {
     if (!confirm('Остановить программу?')) return;
@@ -953,6 +973,7 @@
     $('btnResetConfig').addEventListener('click', resetConfig);
     $('btnAddColumn').addEventListener('click', addColumn);
     $('btnRememberRules').addEventListener('click', rememberCurrentMappingsAsRules);
+    $('btnFullscreen').addEventListener('click', toggleFullscreen);
     $('btnShutdown').addEventListener('click', shutdown);
 
     $('settingHeaderRow').addEventListener('change', markConfigDirty);
