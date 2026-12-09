@@ -65,7 +65,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags='-s -w -H=windowsgui' -o konverter-vygruzki.exe .
 ```
 
-GitHub Actions workflow: `.github/workflows/build.yml`. Проверка тестов и сборка Windows x64 запускаются при push, pull request и вручную через **workflow_dispatch**. exe публикуется как Actions artifact на 30 дней. Для новой архитектуры/системы обновите workflow и проверьте его артефакты.
+GitHub Actions workflow: `.github/workflows/build.yml`. Проверка тестов и сборка Windows x64 запускаются при push, pull request и вручную через **workflow_dispatch**. exe публикуется как Actions artifact на 30 дней. Чтобы выпустить GitHub Release с exe, создайте и отправьте тег вида `v0.2.0`; публикация запускается после успешных тестов и сборки. Для новой архитектуры/системы обновите workflow и проверьте его артефакты.
 
 ## Техническое устройство
 
