@@ -3,11 +3,14 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/server"
@@ -33,6 +36,13 @@ func main() {
 		*configPath = absConfig
 	}
 
+	// Best-effort log file next to config (useful when console is hidden on Windows).
+	logFilePath := filepath.Join(filepath.Dir(*configPath), "sayt-vigruzka.log")
+	if lf, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		log.SetOutput(io.MultiWriter(safeWriter{os.Stderr}, lf))
+		defer lf.Close()
+	}
+
 	cfg, err := config.EnsureExists(*configPath)
 	if err != nil {
 		log.Printf("Внимание: не удалось загрузить/создать конфиг (%s): %v", *configPath, err)
@@ -40,13 +50,16 @@ func main() {
 		cfg = config.DefaultConfig()
 	}
 
-	srv, err := server.New(*configPath, cfg)
-	if err != nil {
-		log.Fatalf("Ошибка инициализации сервера: %v", err)
-	}
-
 	listenAddr := *addr
 	if !isAddrAvailable(listenAddr) {
+		// If our app is already running on this address, just open it and exit.
+		if isOurInstance(listenAddr) {
+			log.Printf("Уже запущено: http://%s", listenAddr)
+			if !*noOpen {
+				server.OpenBrowser("http://" + listenAddr)
+			}
+			return
+		}
 		host := hostFromAddr(listenAddr)
 		freePort, err := findFreePort(host)
 		if err != nil {
@@ -54,6 +67,11 @@ func main() {
 		}
 		listenAddr = net.JoinHostPort(host, fmt.Sprintf("%d", freePort))
 		log.Printf("Порт %s занят, используем %s", *addr, listenAddr)
+	}
+
+	srv, err := server.New(*configPath, cfg)
+	if err != nil {
+		log.Fatalf("Ошибка инициализации сервера: %v", err)
 	}
 
 	if *noOpen {
@@ -75,6 +93,17 @@ func main() {
 	if err := srv.Run(listenAddr); err != nil {
 		log.Fatalf("Сервер остановлен с ошибкой: %v", err)
 	}
+}
+
+func isOurInstance(addr string) bool {
+	client := &http.Client{Timeout: 700 * time.Millisecond}
+	resp, err := client.Get("http://" + addr + "/api/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	return resp.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
 }
 
 func isAddrAvailable(addr string) bool {
@@ -105,4 +134,11 @@ func hostFromAddr(addr string) string {
 		return "127.0.0.1"
 	}
 	return host
+}
+
+type safeWriter struct{ w io.Writer }
+
+func (s safeWriter) Write(p []byte) (int, error) {
+	_, _ = s.w.Write(p)
+	return len(p), nil
 }

@@ -143,9 +143,12 @@
       if (delBtn) delBtn.addEventListener('click', onDeleteColumn);
     });
 
-    $('settingHeaderRow').value = cfg.settings?.header_row || 1;
-    $('settingIncludeLegend').checked = !!cfg.settings?.include_legend;
-    $('settingLegendGap').value = cfg.settings?.legend_gap_rows ?? 3;
+    const hr = document.getElementById('settingHeaderRow');
+    const il = document.getElementById('settingIncludeLegend');
+    const lg = document.getElementById('settingLegendGap');
+    if (hr) hr.value = cfg.settings?.header_row || 1;
+    if (il) il.checked = !!cfg.settings?.include_legend;
+    if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
   }
 
   function findColumnIndexByKey(key) {
@@ -218,25 +221,40 @@
     markConfigDirty();
   }
 
+  let _saveTimer = null;
+  let _saveInFlight = false;
+  let _saveQueued = false;
+
   function markConfigDirty() {
-    $('configSaveStatus').textContent = 'Есть несохранённые изменения';
-    $('configSaveStatus').style.color = '#b07a00';
+    scheduleAutoSave();
+  }
+
+  function scheduleAutoSave(delay = 700) {
+    clearTimeout(_saveTimer);
+    _saveTimer = setTimeout(() => { void saveConfig({ silent: true }); }, delay);
   }
 
   function collectConfigFromUI() {
     const cfg = JSON.parse(JSON.stringify(state.config));
     cfg.settings = cfg.settings || {};
-    cfg.settings.header_row = parseInt($('settingHeaderRow').value, 10) || 1;
-    cfg.settings.include_legend = !!$('settingIncludeLegend').checked;
-    cfg.settings.legend_gap_rows = parseInt($('settingLegendGap').value, 10);
-    if (isNaN(cfg.settings.legend_gap_rows) || cfg.settings.legend_gap_rows < 0) cfg.settings.legend_gap_rows = 3;
+    const hr = document.getElementById('settingHeaderRow');
+    const il = document.getElementById('settingIncludeLegend');
+    const lg = document.getElementById('settingLegendGap');
+    if (hr) cfg.settings.header_row = parseInt(hr.value, 10) || 1;
+    if (il) cfg.settings.include_legend = !!il.checked;
+    if (lg) {
+      const v = parseInt(lg.value, 10);
+      cfg.settings.legend_gap_rows = (isNaN(v) || v < 0) ? 3 : v;
+    }
     cfg.columns = state.config.columns;
     return cfg;
   }
 
-  async function saveConfig() {
+  async function saveConfig(opts = {}) {
+    const silent = !!opts.silent;
+    if (_saveInFlight) { _saveQueued = true; return; }
+    _saveInFlight = true;
     try {
-      setBusy(true);
       const cfg = collectConfigFromUI();
       const res = await api('/api/config', {
         method: 'POST',
@@ -244,26 +262,35 @@
         body: JSON.stringify(cfg),
       });
       state.config = res.config;
-      renderConfig();
+      // Do not re-render the whole settings form on every autosave (it would disrupt typing).
+      // Just keep the data table header in sync.
       renderDataTable();
+      const statusEl = document.getElementById('configSaveStatus');
       if (res.warning) {
-        $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
-        $('configSaveStatus').style.color = '#b07a00';
+        if (statusEl) { statusEl.textContent = 'Применено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
         showToast(res.warning, 'error');
       } else {
-        $('configSaveStatus').textContent = 'Сохранено';
-        $('configSaveStatus').style.color = '#2e8b5e';
-        if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+        if (statusEl) { statusEl.textContent = 'Сохранено'; statusEl.style.color = '#2e8b5e'; }
+        if (!silent) {
+          if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+            const n = Object.keys(res.alias_conflicts).length;
+            showToast('Настройки сохранены, но есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
+          } else {
+            showToast('Настройки сохранены', 'success');
+          }
+        } else if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
           const n = Object.keys(res.alias_conflicts).length;
-          showToast('Настройки сохранены, но есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
-        } else {
-          showToast('Настройки сохранены', 'success');
+          showToast('Есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
         }
       }
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast('Не удалось сохранить настройки: ' + err.message, 'error');
     } finally {
-      setBusy(false);
+      _saveInFlight = false;
+      if (_saveQueued) {
+        _saveQueued = false;
+        scheduleAutoSave(200);
+      }
     }
   }
 
@@ -275,13 +302,12 @@
       state.config = res.config;
       renderConfig();
       renderDataTable();
+      const statusEl = document.getElementById('configSaveStatus');
       if (res.warning) {
-        $('configSaveStatus').textContent = 'Сброшено (не сохранено на диск)';
-        $('configSaveStatus').style.color = '#b07a00';
+        if (statusEl) { statusEl.textContent = 'Сброшено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
         showToast(res.warning, 'error');
       } else {
-        $('configSaveStatus').textContent = 'Сброшено к шаблону';
-        $('configSaveStatus').style.color = '#2e8b5e';
+        if (statusEl) { statusEl.textContent = 'Сброшено к шаблону'; statusEl.style.color = '#2e8b5e'; }
         showToast('Настройки сброшены к шаблону', 'success');
       }
     } catch (err) {
@@ -304,11 +330,27 @@
     setTimeout(() => $('aliasNewInput').focus(), 50);
   }
 
+  function commitAliasInputs() {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const list = document.getElementById('aliasList');
+    if (!list) return;
+    list.querySelectorAll('[data-alias-input]').forEach(inp => {
+      const idx = parseInt(inp.getAttribute('data-alias-input'), 10);
+      if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+      col.aliases[idx] = inp.value;
+    });
+  }
+
   function closeAliasEditor() {
+    // Commit any in-progress alias edits before closing.
+    commitAliasInputs();
     state.aliasEditorTargetKey = null;
     $('aliasPopover').classList.add('hidden');
     $('popoverBackdrop').classList.add('hidden');
     $('aliasNewInput').value = '';
+    // Flush any pending autosave so changes are persisted when the editor closes.
+    scheduleAutoSave(0);
   }
 
   function getAliasEditorColumn() {
@@ -965,18 +1007,24 @@
     initAliasPopover();
     initSettingsMenu();
 
-    $('btnSaveConfig').addEventListener('click', saveConfig);
-    $('btnResetConfig').addEventListener('click', resetConfig);
-    $('btnAddColumn').addEventListener('click', addColumn);
+    const btnSaveConfig = document.getElementById('btnSaveConfig');
+    if (btnSaveConfig) btnSaveConfig.addEventListener('click', () => saveConfig({ silent: false }));
+    const btnResetConfig = document.getElementById('btnResetConfig');
+    if (btnResetConfig) btnResetConfig.addEventListener('click', resetConfig);
+    const btnAddColumn = document.getElementById('btnAddColumn');
+    if (btnAddColumn) btnAddColumn.addEventListener('click', addColumn);
     const rememberBtn = document.getElementById('btnRememberRules');
     if (rememberBtn) rememberBtn.addEventListener('click', rememberCurrentMappingsAsRules);
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
     $('btnShutdown').addEventListener('click', shutdown);
 
-    $('settingHeaderRow').addEventListener('change', markConfigDirty);
-    $('settingIncludeLegend').addEventListener('change', markConfigDirty);
-    $('settingLegendGap').addEventListener('change', markConfigDirty);
+    const settingHeaderRow = document.getElementById('settingHeaderRow');
+    if (settingHeaderRow) settingHeaderRow.addEventListener('change', markConfigDirty);
+    const settingIncludeLegend = document.getElementById('settingIncludeLegend');
+    if (settingIncludeLegend) settingIncludeLegend.addEventListener('change', markConfigDirty);
+    const settingLegendGap = document.getElementById('settingLegendGap');
+    if (settingLegendGap) settingLegendGap.addEventListener('change', markConfigDirty);
 
     try {
       await loadConfig();

@@ -44,7 +44,7 @@ jobs:
       - name: Build (Windows amd64)
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/sayt-vigruzka.exe ./cmd/sayt-vigruzka
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/sayt-vigruzka.exe ./cmd/sayt-vigruzka
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

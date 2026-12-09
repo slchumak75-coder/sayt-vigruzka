@@ -119,7 +119,7 @@ func (s *Server) Run(addr string) error {
 	if os.Getenv("SAYT_VIGRUZKA_NO_OPEN") != "1" {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
-			openBrowser(url)
+			OpenBrowser(url)
 		}()
 	}
 
@@ -491,13 +491,13 @@ func withLogging(next http.Handler) http.Handler {
 	})
 }
 
-func openBrowser(url string) {
+func OpenBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
 		// Prefer app mode (no browser tabs/address bar) for a desktop-app feel.
 		if browser := findWindowsBrowser(); browser != "" {
-			cmd = exec.Command(browser, "--app="+url, "--start-maximized")
+			cmd = exec.Command(browser, "--app="+url, "--start-fullscreen")
 		} else {
 			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 		}
@@ -508,7 +508,7 @@ func openBrowser(url string) {
 			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 		} {
 			if _, err := os.Stat(c); err == nil {
-				cmd = exec.Command(c, "--app="+url)
+				cmd = exec.Command(c, "--app="+url, "--start-fullscreen")
 				break
 			}
 		}
@@ -519,7 +519,7 @@ func openBrowser(url string) {
 		// linux
 		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium-browser", "chromium", "microsoft-edge"} {
 			if p, err := exec.LookPath(name); err == nil {
-				cmd = exec.Command(p, "--app="+url)
+				cmd = exec.Command(p, "--app="+url, "--start-fullscreen")
 				break
 			}
 		}
