@@ -497,7 +497,7 @@ func OpenBrowser(url string) {
 	case "windows":
 		// Prefer app mode (no browser tabs/address bar) for a desktop-app feel.
 		if browser := findWindowsBrowser(); browser != "" {
-			cmd = exec.Command(browser, "--app="+url, "--start-fullscreen")
+			cmd = exec.Command(browser, "--start-fullscreen", "--app="+url)
 		} else {
 			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 		}

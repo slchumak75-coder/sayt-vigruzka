@@ -1007,6 +1007,19 @@
     initAliasPopover();
     initSettingsMenu();
 
+    // Request fullscreen on first user interaction (browser blocks fullscreen without a gesture).
+    const requestFullscreenOnce = () => {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (req) Promise.resolve(req.call(el)).catch(() => {});
+      }
+      document.removeEventListener('click', requestFullscreenOnce, true);
+      document.removeEventListener('keydown', requestFullscreenOnce, true);
+    };
+    document.addEventListener('click', requestFullscreenOnce, true);
+    document.addEventListener('keydown', requestFullscreenOnce, true);
+
     const btnSaveConfig = document.getElementById('btnSaveConfig');
     if (btnSaveConfig) btnSaveConfig.addEventListener('click', () => saveConfig({ silent: false }));
     const btnResetConfig = document.getElementById('btnResetConfig');
