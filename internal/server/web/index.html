@@ -22,7 +22,7 @@
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
-          <button class="btn btn-secondary" id="btnSave" disabled>Сохранить</button>
+          <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
           <button class="btn btn-secondary" id="btnSettings">Настройка</button>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
         </div>
@@ -32,7 +32,8 @@
     <main class="main">
       <nav class="tabs">
         <button class="tab active" data-tab="table">Таблица</button>
-        <button class="tab" data-tab="settings">Настройка столбцов</button>
+        <button class="tab" data-tab="settings">Настройка загрузки</button>
+        <button class="tab" data-tab="export">Настройка выгрузки</button>
       </nav>
 
       <!-- TABLE TAB -->
@@ -61,15 +62,18 @@
         </div>
       </section>
 
-      <!-- SETTINGS TAB -->
+      <!-- SETTINGS TAB (загрузка) -->
       <section class="tab-panel" id="tab-settings">
         <div class="settings-layout">
           <div class="settings-content">
             <div class="settings-section active" id="settings-section-columns">
               <div class="settings-toolbar">
                 <div class="settings-toolbar-left">
-                  <div class="settings-title">Столбцы</div>
-                  <div class="muted">Настройте порядок, названия и синонимы столбцов. Изменения сохраняются автоматически.</div>
+                  <div class="settings-title">Настройка загрузки</div>
+                  <div class="muted">Настройте порядок, названия и синонимы столбцов для загрузки/отображения. Изменения сохраняются автоматически.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings">Сохранить</button>
                 </div>
               </div>
 
@@ -92,12 +96,75 @@
           </div>
         </div>
       </section>
+
+      <!-- EXPORT SETTINGS TAB -->
+      <section class="tab-panel" id="tab-export">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-export">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка выгрузки</div>
+                  <div class="muted">Отметьте столбцы, которые нужно выгружать. Порядок и названия берутся из таблицы (настройка загрузки).</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings">Сохранить</button>
+                </div>
+              </div>
+
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="exportSettingsTable">
+                    <thead>
+                    <tr>
+                      <th class="col-export-check">Выгружать</th>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название столбца</th>
+                    </tr>
+                    </thead>
+                    <tbody id="exportSettingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
       <span>sayt-vigruzka • локальный конвертер .xlsx</span>
       <span class="muted" id="footerVersion"></span>
     </footer>
+  </div>
+
+  <!-- Category filter/replace popover -->
+  <div id="categoryPopover" class="popover hidden" role="dialog" aria-label="Категория">
+    <div class="popover-header">
+      <div>
+        <div class="popover-title">Название категории — фильтр / замена</div>
+        <div class="popover-subtitle">Выберите категорию из списка. Двойной клик — применить фильтр. «Ок» — применить фильтр или замену.</div>
+      </div>
+      <button class="btn btn-ghost btn-small" id="categoryPopoverClose">✕</button>
+    </div>
+    <div class="popover-body">
+      <div class="cat-filter-row">
+        <input type="text" id="categorySearchInput" class="input" placeholder="Поиск категории...">
+      </div>
+      <div class="alias-list cat-list" id="categoryList"></div>
+      <div class="cat-replace-row">
+        <label class="cat-replace-label" for="categoryReplaceInput">Заменить выбранную категорию на:</label>
+        <input type="text" id="categoryReplaceInput" class="input" placeholder="Новое название категории">
+      </div>
+    </div>
+    <div class="popover-footer cat-footer">
+      <button class="btn btn-secondary btn-small" id="categoryResetBtn">Сбросить</button>
+      <div class="cat-footer-right">
+        <button class="btn btn-secondary btn-small" id="categoryFilterBtn">Фильтр</button>
+        <button class="btn btn-primary btn-small" id="categoryOkBtn">Ок</button>
+      </div>
+    </div>
   </div>
 
   <!-- Aliases editor popover -->

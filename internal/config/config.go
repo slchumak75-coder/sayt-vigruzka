@@ -13,11 +13,20 @@ import (
 
 // Column describes one target column in the output XLSX.
 type Column struct {
-	Order   int      `json:"order"`   // Порядковый номер (позиция) столбца в выходном файле
-	Key     string   `json:"key"`     // Ключ/имя столбца в выходном файле (заголовок)
-	Name    string   `json:"name"`    // Человекочитаемое название (из легенды шаблона)
+	Order   int      `json:"order"`   // Порядковый номер (позиция) столбца в таблице/выгрузке
+	Key     string   `json:"key"`     // Внутренний ключ (используется для сопоставления)
+	Name    string   `json:"name"`    // Человекочитаемое название (заголовок в таблице и в выгрузке)
 	Aliases []string `json:"aliases"` // Синонимы/варианты названий в исходных файлах
-	Enabled bool     `json:"enabled"` // Включён ли столбец в выгрузку
+	Enabled bool     `json:"enabled"` // Включён ли столбец в маппинге/таблице (legacy)
+	Export  *bool    `json:"export,omitempty"` // Включён ли столбец в выгрузку; nil = по умолчанию true
+}
+
+// IsExportEnabled returns whether the column should be included in export.
+func (c Column) IsExportEnabled() bool {
+	if c.Export == nil {
+		return true
+	}
+	return *c.Export
 }
 
 // Settings holds conversion settings.
@@ -109,6 +118,20 @@ func (c *Config) SortedColumns() []Column {
 	out := make([]Column, 0, len(c.Columns))
 	for _, col := range c.Columns {
 		if col.Enabled {
+			out = append(out, col)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Order < out[j].Order
+	})
+	return out
+}
+
+// ExportColumnsSorted returns columns enabled for export, sorted by Order.
+func (c *Config) ExportColumnsSorted() []Column {
+	out := make([]Column, 0, len(c.Columns))
+	for _, col := range c.Columns {
+		if col.IsExportEnabled() {
 			out = append(out, col)
 		}
 	}
@@ -222,7 +245,6 @@ func Load(path string) (Config, bool, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return Config{}, false, fmt.Errorf("parse config: %w", err)
 	}
-	ApplyDefaultOrder(&cfg)
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, false, fmt.Errorf("invalid config: %w", err)

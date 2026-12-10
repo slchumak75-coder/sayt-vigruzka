@@ -9,6 +9,9 @@
     lastFile: null,
     busy: false,
     aliasEditorTargetKey: null,
+    categoryFilter: '',      // filter value for parentid_name1 (empty = all)
+    categoryReplacements: {}, // original value -> replacement
+    categorySelected: '',     // selected in popover
   };
 
   // ---------- Utilities ----------
@@ -65,9 +68,18 @@
     return cols;
   }
 
+  function isExportEnabled(col) {
+    if (col.export === undefined || col.export === null) return true;
+    return !!col.export;
+  }
+
   function getTargetColumnsForTable() {
-    // Only enabled columns, sorted by order, as requested.
-    return getColumnsSorted().filter(c => c.enabled);
+    // Show all columns in configured order.
+    return getColumnsSorted();
+  }
+
+  function getExportColumns() {
+    return getColumnsSorted().filter(c => isExportEnabled(c));
   }
 
   function isImageUrl(value) {
@@ -149,6 +161,39 @@
     if (hr) hr.value = cfg.settings?.header_row || 1;
     if (il) il.checked = !!cfg.settings?.include_legend;
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
+    renderExportSettings();
+  }
+
+  function renderExportSettings() {
+    const tbody = document.getElementById('exportSettingsBody');
+    if (!tbody) return;
+    const cfg = state.config;
+    if (!cfg) { tbody.innerHTML = ''; return; }
+    const cols = getColumnsSorted();
+    tbody.innerHTML = cols.map((col) => {
+      const checked = isExportEnabled(col) ? 'checked' : '';
+      return `
+        <tr data-key="${escapeHtml(col.key)}">
+          <td style="text-align:center;">
+            <input type="checkbox" data-export-field="export" ${checked}>
+          </td>
+          <td style="text-align:center;">${escapeHtml(col.order)}</td>
+          <td>${escapeHtml(col.name || col.key)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('[data-export-field="export"]').forEach(inp => {
+      inp.addEventListener('change', (e) => {
+        const tr = e.target.closest('tr[data-key]');
+        if (!tr) return;
+        const key = tr.getAttribute('data-key');
+        const idx = findColumnIndexByKey(key);
+        if (idx < 0) return;
+        state.config.columns[idx].export = !!e.target.checked;
+        markConfigDirty();
+      });
+    });
   }
 
   function findColumnIndexByKey(key) {
@@ -187,6 +232,7 @@
     markConfigDirty();
     // keep preview header in sync
     renderDataTable();
+    renderExportSettings();
   }
 
   function onDeleteColumn(e) {
@@ -263,8 +309,9 @@
       });
       state.config = res.config;
       // Do not re-render the whole settings form on every autosave (it would disrupt typing).
-      // Just keep the data table header in sync.
+      // Just keep the data table header and export settings in sync.
       renderDataTable();
+      renderExportSettings();
       const statusEl = document.getElementById('configSaveStatus');
       if (res.warning) {
         if (statusEl) { statusEl.textContent = 'Применено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
@@ -347,8 +394,9 @@
     commitAliasInputs();
     state.aliasEditorTargetKey = null;
     $('aliasPopover').classList.add('hidden');
-    $('popoverBackdrop').classList.add('hidden');
     $('aliasNewInput').value = '';
+    const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
+    if (!catOpen) $('popoverBackdrop').classList.add('hidden');
     // Flush any pending autosave so changes are persisted when the editor closes.
     scheduleAutoSave(0);
   }
@@ -429,7 +477,6 @@
 
   function initAliasPopover() {
     $('aliasPopoverClose').addEventListener('click', closeAliasEditor);
-    $('popoverBackdrop').addEventListener('click', closeAliasEditor);
     $('aliasAddBtn').addEventListener('click', addAliasFromInput);
     $('aliasNewInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -440,6 +487,199 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && ! $('aliasPopover').classList.contains('hidden')) {
         closeAliasEditor();
+      }
+    });
+  }
+
+  // ---------- Category filter / replace ----------
+  function getCategorySourceIndex() {
+    if (!state.inspect) return -1;
+    const v = state.mapping['parentid_name1'];
+    return (v !== undefined && v !== null && v >= 0) ? v : -1;
+  }
+
+  function getRawCategoryValue(row) {
+    const idx = getCategorySourceIndex();
+    if (idx < 0 || idx >= row.length) return '';
+    return String(row[idx] ?? '');
+  }
+
+  function getCategoryValue(row) {
+    const raw = getRawCategoryValue(row);
+    if (raw === '') return '';
+    const repl = state.categoryReplacements || {};
+    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw]);
+    const trimmed = raw.trim();
+    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed]);
+    return raw;
+  }
+
+  function getUniqueCategories() {
+    if (!state.inspect) return [];
+    const rows = state.inspect.source.preview_rows || [];
+    const seen = new Set();
+    const out = [];
+    rows.forEach(row => {
+      const v = getCategoryValue(row).trim();
+      if (!v) return;
+      if (seen.has(v)) return;
+      seen.add(v);
+      out.push(v);
+    });
+    out.sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
+    return out;
+  }
+
+  function getFilteredPreviewRows() {
+    if (!state.inspect) return [];
+    const rows = state.inspect.source.preview_rows || [];
+    const filter = (state.categoryFilter || '').trim();
+    if (!filter) return rows;
+    return rows.filter(row => getCategoryValue(row).trim() === filter);
+  }
+
+  // ---------- Category popover ----------
+  function openCategoryPopover() {
+    if (!state.inspect) {
+      showToast('Сначала загрузите файл', 'error');
+      return;
+    }
+    state.categorySelected = state.categoryFilter || '';
+    renderCategoryList();
+    const pop = document.getElementById('categoryPopover');
+    const bd = document.getElementById('popoverBackdrop');
+    pop.classList.remove('hidden');
+    // reuse same backdrop but only for alias popover? we need separate handling
+    // show backdrop
+    bd.classList.remove('hidden');
+    // mark which popover is open
+    pop.dataset.open = '1';
+    const search = document.getElementById('categorySearchInput');
+    if (search) { search.value = ''; search.focus(); }
+    const repl = document.getElementById('categoryReplaceInput');
+    if (repl) repl.value = '';
+  }
+
+  function closeCategoryPopover() {
+    const pop = document.getElementById('categoryPopover');
+    if (pop) { pop.classList.add('hidden'); pop.dataset.open = '0'; }
+    const aliasOpen = !(document.getElementById('aliasPopover').classList.contains('hidden'));
+    const bd = document.getElementById('popoverBackdrop');
+    if (!aliasOpen && bd) bd.classList.add('hidden');
+  }
+
+  function renderCategoryList() {
+    const list = document.getElementById('categoryList');
+    if (!list) return;
+    const q = (document.getElementById('categorySearchInput')?.value || '').trim().toLowerCase();
+    const cats = getUniqueCategories();
+    const filtered = q ? cats.filter(c => c.toLowerCase().includes(q)) : cats;
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="alias-empty">Категории не найдены</div>';
+      return;
+    }
+    list.innerHTML = filtered.map((cat) => {
+      const selected = (state.categorySelected || '') === cat ? ' selected' : '';
+      const active = (state.categoryFilter || '') === cat ? ' active-filter' : '';
+      return `
+        <div class="alias-item cat-item${selected}${active}" data-cat-value="${escapeHtml(cat)}">
+          <div class="cat-item-label">${escapeHtml(cat)}</div>
+          <div class="cat-item-mark">${(state.categoryFilter || '') === cat ? 'фильтр' : ''}</div>
+        </div>
+      `;
+    }).join('');
+
+    list.querySelectorAll('[data-cat-value]').forEach(item => {
+      item.addEventListener('click', () => {
+        state.categorySelected = item.getAttribute('data-cat-value') || '';
+        renderCategoryList();
+      });
+      item.addEventListener('dblclick', () => {
+        state.categorySelected = item.getAttribute('data-cat-value') || '';
+        state.categoryFilter = state.categorySelected;
+        closeCategoryPopover();
+        renderDataTable();
+      });
+    });
+  }
+
+  function applyCategoryFilter() {
+    if (!state.categorySelected) {
+      showToast('Выберите категорию из списка', 'error');
+      return;
+    }
+    state.categoryFilter = state.categorySelected;
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function applyCategoryOk() {
+    const selected = (state.categorySelected || '').trim();
+    const replacement = (document.getElementById('categoryReplaceInput')?.value || '').trim();
+    if (!selected) {
+      showToast('Выберите категорию из списка', 'error');
+      return;
+    }
+    if (replacement) {
+      // Replace selected category with new value.
+      if (!state.categoryReplacements) state.categoryReplacements = {};
+      // Also remap any existing replacements that pointed to selected
+      Object.keys(state.categoryReplacements).forEach(k => {
+        if (state.categoryReplacements[k] === selected) {
+          state.categoryReplacements[k] = replacement;
+        }
+      });
+      state.categoryReplacements[selected] = replacement;
+      // If filter was on selected value, move filter to new value
+      if (state.categoryFilter === selected) state.categoryFilter = replacement;
+      state.categorySelected = replacement;
+      closeCategoryPopover();
+      renderDataTable();
+      showToast('Категория заменена: "' + selected + '" → "' + replacement + '"', 'success');
+      return;
+    }
+    // No replacement -> apply filter
+    state.categoryFilter = selected;
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function resetCategoryFilter() {
+    state.categoryFilter = '';
+    state.categorySelected = '';
+    const repl = document.getElementById('categoryReplaceInput');
+    if (repl) repl.value = '';
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function initCategoryPopover() {
+    const closeBtn = document.getElementById('categoryPopoverClose');
+    const okBtn = document.getElementById('categoryOkBtn');
+    const filterBtn = document.getElementById('categoryFilterBtn');
+    const resetBtn = document.getElementById('categoryResetBtn');
+    const search = document.getElementById('categorySearchInput');
+    if (closeBtn) closeBtn.addEventListener('click', closeCategoryPopover);
+    if (okBtn) okBtn.addEventListener('click', applyCategoryOk);
+    if (filterBtn) filterBtn.addEventListener('click', applyCategoryFilter);
+    if (resetBtn) resetBtn.addEventListener('click', resetCategoryFilter);
+    if (search) search.addEventListener('input', renderCategoryList);
+
+    // Backdrop closes whichever popover is open
+    const backdrop = document.getElementById('popoverBackdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', () => {
+        const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
+        const aliasOpen = !document.getElementById('aliasPopover').classList.contains('hidden');
+        if (catOpen) closeCategoryPopover();
+        if (aliasOpen) closeAliasEditor();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
+        if (catOpen) { closeCategoryPopover(); e.stopPropagation(); }
       }
     });
   }
@@ -469,12 +709,21 @@
     let hname = '<th class="row-num-head">Строка</th>';
     targets.forEach((col) => {
       const title = col.name || col.key;
-      hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner">${escapeHtml(title)}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+      const isCategory = col.key === 'parentid_name1';
+      const filterActive = isCategory && state.categoryFilter ? ' active' : '';
+      const filterBtn = isCategory
+        ? `<button class="th-filter-btn${filterActive}" data-action="category-filter" title="Фильтр / замена категории">▾</button>`
+        : '';
+      hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
     headNames.innerHTML = hname;
 
     // Wire resizers
     wireColumnResizers($('dataTable'));
+
+    // Category filter button
+    const catBtn = headNames.querySelector('[data-action="category-filter"]');
+    if (catBtn) catBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openCategoryPopover(); });
 
     // Body
     if (!state.inspect) {
@@ -483,9 +732,13 @@
       return;
     }
 
-    const rows = state.inspect.source.preview_rows || [];
+    const allRows = state.inspect.source.preview_rows || [];
+    const rows = getFilteredPreviewRows();
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Файл загружен, но строк данных нет</div><div class="empty-text">Проверьте номер строки заголовков и выбранный лист.</div></div></td></tr>`;
+      const msg = allRows.length === 0
+        ? { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' }
+        : { title: 'Нет строк по выбранному фильтру', text: 'Измените или сбросьте фильтр категории.' };
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">${msg.title}</div><div class="empty-text">${msg.text}</div></div></td></tr>`;
       updateStatusBar();
       return;
     }
@@ -498,6 +751,12 @@
         if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
           val = row[srcIdx] ?? '';
         }
+        // Apply category replacement for display in the category column.
+        if (col.key === 'parentid_name1' && val !== '') {
+          const repl = state.categoryReplacements || {};
+          if (Object.prototype.hasOwnProperty.call(repl, val)) val = repl[val];
+          else if (Object.prototype.hasOwnProperty.call(repl, String(val).trim())) val = repl[String(val).trim()];
+        }
         tds += `<td><div class="cell-content">${renderCellValue(val, col.key)}</div></td>`;
       });
       return `<tr>${tds}</tr>`;
@@ -507,7 +766,7 @@
     tbody.querySelectorAll('[data-img-src]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.preventDefault();
-        openImageModal(el.getAttribute('data-img-src'));
+        openImageModal(el.getAttribute('data-img-src'), el);
       });
     });
 
@@ -630,28 +889,65 @@
     return warnings;
   }
 
-  // ---------- Image modal ----------
-  function openImageModal(src) {
+  // ---------- Image modal / float preview ----------
+  function openImageModal(src, anchorEl) {
     if (!src) return;
     closeImageModal();
     const modal = document.createElement('div');
-    modal.className = 'img-modal';
+    modal.className = 'img-float';
     modal.id = 'imgModal';
-    modal.innerHTML = `
-      <button class="img-modal-close" id="imgModalClose" aria-label="Закрыть">×</button>
-      <img src="${escapeHtml(src)}" alt="preview">
-    `;
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeImageModal();
-    });
+    modal.innerHTML = `<img src="${escapeHtml(src)}" alt="preview">`;
     document.body.appendChild(modal);
-    document.getElementById('imgModalClose').addEventListener('click', closeImageModal);
+
+    const place = () => {
+      const imgEl = modal.querySelector('img');
+      if (!anchorEl || !anchorEl.getBoundingClientRect) {
+        modal.style.left = '20px';
+        modal.style.top = '20px';
+        return;
+      }
+      const r = anchorEl.getBoundingClientRect();
+      const mw = modal.offsetWidth || 360;
+      const mh = modal.offsetHeight || 300;
+      // Prefer left of the thumbnail (per UX request).
+      let left = r.left - mw - 12;
+      let top = r.top;
+      if (left < 8) {
+        // Fallback to right if not enough space on the left.
+        left = r.right + 12;
+      }
+      if (left + mw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mw - 8);
+      if (top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mh - 8);
+      if (top < 8) top = 8;
+      modal.style.left = left + 'px';
+      modal.style.top = top + 'px';
+    };
+
+    const img = modal.querySelector('img');
+    if (img) img.addEventListener('load', place);
+    requestAnimationFrame(place);
+    setTimeout(place, 30);
+
+    const onDocClick = (e) => {
+      if (modal.contains(e.target)) return;
+      if (anchorEl && anchorEl.contains && anchorEl.contains(e.target)) return;
+      closeImageModal();
+    };
+    const onScroll = () => closeImageModal();
+    modal._onDocClick = onDocClick;
+    modal._onScroll = onScroll;
+    setTimeout(() => document.addEventListener('mousedown', onDocClick), 0);
+    window.addEventListener('scroll', onScroll, true);
     document.addEventListener('keydown', onImageModalKey);
   }
 
   function closeImageModal() {
     const m = document.getElementById('imgModal');
-    if (m) m.remove();
+    if (m) {
+      if (m._onDocClick) document.removeEventListener('mousedown', m._onDocClick);
+      if (m._onScroll) window.removeEventListener('scroll', m._onScroll, true);
+      m.remove();
+    }
     document.removeEventListener('keydown', onImageModalKey);
   }
 
@@ -873,6 +1169,7 @@
         header_row: getHeaderRow(),
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
+        category_replacements: state.categoryReplacements || {},
       };
 
       const res = await api('/api/convert', {
@@ -1019,6 +1316,7 @@
     initTabs();
     initUpload();
     initAliasPopover();
+    initCategoryPopover();
     initSettingsMenu();
 
     const btnSaveConfig = document.getElementById('btnSaveConfig');
@@ -1031,6 +1329,10 @@
     if (rememberBtn) rememberBtn.addEventListener('click', rememberCurrentMappingsAsRules);
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+    const btnSaveLoadSettings = document.getElementById('btnSaveLoadSettings');
+    if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => saveConfig({ silent: false }));
+    const btnSaveExportSettings = document.getElementById('btnSaveExportSettings');
+    if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => saveConfig({ silent: false }));
     $('btnShutdown').addEventListener('click', shutdown);
     window.addEventListener('resize', () => { syncHeaderStickyTops(); });
 

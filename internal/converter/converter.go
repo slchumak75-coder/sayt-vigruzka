@@ -51,12 +51,13 @@ type InspectResult struct {
 
 // ConvertRequest is the input for conversion.
 type ConvertRequest struct {
-	SourcePath    string         `json:"source_path"`
-	HeaderRow     int            `json:"header_row"`
-	SheetName     string         `json:"sheet_name"` // empty = first sheet
-	Mapping       map[string]int `json:"mapping"`    // target key -> source column index (-1 = none)
-	OutputPath    string         `json:"output_path"`
-	IncludeLegend *bool          `json:"include_legend"` // nil = use config default
+	SourcePath           string            `json:"source_path"`
+	HeaderRow            int               `json:"header_row"`
+	SheetName            string            `json:"sheet_name"` // empty = first sheet
+	Mapping              map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
+	OutputPath           string            `json:"output_path"`
+	IncludeLegend        *bool             `json:"include_legend"`        // nil = use config default
+	CategoryReplacements map[string]string `json:"category_replacements"` // old value -> new value (applied to parentid_name1)
 }
 
 // ConvertResult is the outcome of conversion.
@@ -413,9 +414,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	}
 
 	// Determine mapping: use request mapping if provided, else auto.
-	targets := cfg.SortedColumns()
+	targets := cfg.ExportColumnsSorted()
 	if len(targets) == 0 {
-		return nil, fmt.Errorf("no enabled target columns in config")
+		return nil, fmt.Errorf("no columns selected for export (check export settings)")
 	}
 
 	// Build auto-mapping as fallback
@@ -478,11 +479,15 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	// Header row
 	for i, t := range targets {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		_ = out.SetCellStr(outSheetName, cell, t.Key)
+		headerName := strings.TrimSpace(t.Name)
+		if headerName == "" {
+			headerName = t.Key
+		}
+		_ = out.SetCellStr(outSheetName, cell, headerName)
 		_ = out.SetCellStyle(outSheetName, cell, cell, headerStyle)
 		// set column width roughly
 		colLetter, _ := excelize.ColumnNumberToName(i + 1)
-		width := estimateWidth(t.Key, t.Name)
+		width := estimateWidth(headerName, t.Key)
 		_ = out.SetColWidth(outSheetName, colLetter, colLetter, width)
 	}
 
@@ -506,6 +511,14 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			val := srcRow[srcIdx]
 			if val == "" {
 				continue
+			}
+			// Apply category replacement for category column.
+			if t.Key == "parentid_name1" && len(req.CategoryReplacements) > 0 {
+				if repl, ok := req.CategoryReplacements[val]; ok {
+					val = repl
+				} else if repl, ok := req.CategoryReplacements[strings.TrimSpace(val)]; ok {
+					val = repl
+				}
 			}
 			cell, _ := excelize.CoordinatesToCellName(colIdx+1, outRow)
 			// Use SetCellStr to preserve values exactly (barcodes, dates, decimals with comma).
