@@ -542,12 +542,18 @@ code {
   vertical-align: middle;
   padding: 6px 8px;
 }
+.settings-table .col-export-check { width: 110px; min-width: 110px; text-align: center; }
 .settings-table .col-num { width: 64px; min-width: 64px; text-align: center; }
 .settings-table .col-name { width: 280px; min-width: 180px; }
 .settings-table .col-key { width: 220px; min-width: 140px; }
 .settings-table .col-aliases { min-width: 320px; }
 .settings-table .col-enabled { width: 56px; min-width: 56px; text-align: center; }
 .settings-table .col-actions { width: 90px; min-width: 90px; text-align: center; }
+
+#exportSettingsTable {
+  width: auto;
+  min-width: 520px;
+}
 
 .cell-input {
   width: 100%;
