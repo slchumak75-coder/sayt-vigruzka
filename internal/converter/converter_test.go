@@ -74,6 +74,9 @@ func TestInspectAndConvert(t *testing.T) {
 	if res.Source.TotalRows != 1 {
 		t.Fatalf("expected 1 data row, got %d", res.Source.TotalRows)
 	}
+	if len(res.Source.PreviewRowNumbers) != 1 || res.Source.PreviewRowNumbers[0] != 2 {
+		t.Fatalf("expected preview row to retain source worksheet row 2, got %v", res.Source.PreviewRowNumbers)
+	}
 
 	// Check that key columns were auto-mapped.
 	mapped := map[string]int{}
@@ -178,5 +181,79 @@ func TestInspectAndConvert(t *testing.T) {
 	}
 	if st.Size() == 0 {
 		t.Fatalf("output file is empty")
+	}
+}
+
+func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "categories.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	_ = f.SetCellStr(sheet, "A1", "Категория")
+	_ = f.SetCellStr(sheet, "B1", "Наименование")
+	_ = f.SetCellStr(sheet, "A2", "Одежда")
+	_ = f.SetCellStr(sheet, "B2", "Товар первый")
+	_ = f.SetCellStr(sheet, "A3", "Одежда")
+	_ = f.SetCellStr(sheet, "B3", "Товар второй")
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	_ = f.Close()
+
+	cfg := config.DefaultConfig()
+	inspect, err := Inspect(sourcePath, cfg, 1, sheet)
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	if len(inspect.Source.PreviewRowNumbers) != 2 || inspect.Source.PreviewRowNumbers[1] != 3 {
+		t.Fatalf("expected second preview row to refer to source row 3, got %v", inspect.Source.PreviewRowNumbers)
+	}
+
+	includeLegend := false
+	outputPath := filepath.Join(dir, "converted.xlsx")
+	_, err = Convert(cfg, ConvertRequest{
+		SourcePath: sourcePath,
+		HeaderRow:  1,
+		SheetName:  sheet,
+		Mapping: map[string]int{
+			"parentid_name1": 0,
+			"name":           1,
+		},
+		CategoryOverrides: map[int]string{3: "Аксессуары"},
+		IncludeLegend:     &includeLegend,
+		OutputPath:        outputPath,
+	})
+	if err != nil {
+		t.Fatalf("convert: %v", err)
+	}
+
+	out, err := excelize.OpenFile(outputPath)
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer out.Close()
+	outRows, err := out.GetRows(out.GetSheetName(0))
+	if err != nil {
+		t.Fatalf("read output: %v", err)
+	}
+	if len(outRows) != 3 {
+		t.Fatalf("expected header and two product rows, got %d rows: %v", len(outRows), outRows)
+	}
+
+	categoryColumn := -1
+	for i, header := range outRows[0] {
+		if header == "Название категории" {
+			categoryColumn = i
+			break
+		}
+	}
+	if categoryColumn < 0 {
+		t.Fatalf("category header not found in %v", outRows[0])
+	}
+	if got := outRows[1][categoryColumn]; got != "Одежда" {
+		t.Fatalf("first product category changed unexpectedly: got %q", got)
+	}
+	if got := outRows[2][categoryColumn]; got != "Аксессуары" {
+		t.Fatalf("override not applied to the selected product: got %q", got)
 	}
 }

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,10 @@ import (
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/server"
 )
+
+// Set to the release tag by the build workflow. The health endpoint uses this
+// to distinguish an already-running older executable from the current one.
+var buildVersion = "dev"
 
 func main() {
 	defaultConfigPath, err := config.Path()
@@ -52,24 +58,41 @@ func main() {
 
 	listenAddr := *addr
 	if !isAddrAvailable(listenAddr) {
-		// If our app is already running on this address, just open it and exit.
-		if isOurInstance(listenAddr) {
-			log.Printf("Уже запущено: http://%s", listenAddr)
+		isApp, runningVersion := identifyRunningApp(listenAddr)
+		if isApp && runningVersion == buildVersion {
+			log.Printf("Уже запущена текущая версия %s: http://%s", buildVersion, listenAddr)
 			if !*noOpen {
-				server.OpenBrowser("http://" + listenAddr)
+				server.OpenBrowser(versionedAppURL(listenAddr))
 			}
 			return
 		}
-		host := hostFromAddr(listenAddr)
-		freePort, err := findFreePort(host)
-		if err != nil {
-			log.Fatalf("Не удалось найти свободный порт: %v", err)
+
+		if isApp {
+			if runningVersion == "" {
+				log.Printf("Обнаружен старый экземпляр приложения без версии; перезапускаем его.")
+			} else {
+				log.Printf("Обнаружен старый экземпляр %s (нужна версия %s); перезапускаем его.", runningVersion, buildVersion)
+			}
+			requestInstanceShutdown(listenAddr)
+			if waitForAddrAvailable(listenAddr, 4*time.Second) {
+				log.Printf("Старый экземпляр остановлен; запускаем текущую версию на %s.", listenAddr)
+			} else {
+				log.Printf("Старый экземпляр не освободил порт; запускаем текущую версию отдельно.")
+			}
 		}
-		listenAddr = net.JoinHostPort(host, fmt.Sprintf("%d", freePort))
-		log.Printf("Порт %s занят, используем %s", *addr, listenAddr)
+
+		if !isAddrAvailable(listenAddr) {
+			host := hostFromAddr(listenAddr)
+			freePort, err := findFreePort(host)
+			if err != nil {
+				log.Fatalf("Не удалось найти свободный порт: %v", err)
+			}
+			listenAddr = net.JoinHostPort(host, fmt.Sprintf("%d", freePort))
+			log.Printf("Порт %s занят, используем %s", *addr, listenAddr)
+		}
 	}
 
-	srv, err := server.New(*configPath, cfg)
+	srv, err := server.New(*configPath, cfg, buildVersion)
 	if err != nil {
 		log.Fatalf("Ошибка инициализации сервера: %v", err)
 	}
@@ -95,15 +118,85 @@ func main() {
 	}
 }
 
-func isOurInstance(addr string) bool {
+type healthResponse struct {
+	OK      bool   `json:"ok"`
+	App     string `json:"app"`
+	Version string `json:"version"`
+}
+
+// identifyRunningApp recognizes both current builds and older builds whose
+// health endpoint only returned {"ok":true}. Unknown programs on the port are
+// never shut down; the launcher chooses another port instead.
+func identifyRunningApp(addr string) (bool, string) {
 	client := &http.Client{Timeout: 700 * time.Millisecond}
 	resp, err := client.Get("http://" + addr + "/api/health")
+	if err != nil {
+		return false, ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, ""
+	}
+
+	var health healthResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&health); err != nil || !health.OK {
+		return false, ""
+	}
+	if health.App != "" {
+		if health.App != "sayt-vigruzka" {
+			return false, ""
+		}
+		return true, health.Version
+	}
+
+	// Pre-versioned releases did not identify themselves in /api/health.
+	// Confirm the embedded page title before attempting their shutdown route.
+	pageResp, err := client.Get("http://" + addr + "/")
+	if err != nil {
+		return false, ""
+	}
+	defer pageResp.Body.Close()
+	if pageResp.StatusCode != http.StatusOK {
+		return false, ""
+	}
+	page, err := io.ReadAll(io.LimitReader(pageResp.Body, 1<<20))
+	if err != nil {
+		return false, ""
+	}
+	const legacyTitle = "<title>Конвертер выгрузки для сайта — ТД Комплект</title>"
+	if strings.Contains(string(page), legacyTitle) {
+		return true, ""
+	}
+	return false, ""
+}
+
+func requestInstanceShutdown(addr string) bool {
+	client := &http.Client{Timeout: 700 * time.Millisecond}
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/shutdown", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	return resp.StatusCode == 200 && strings.Contains(string(b), `"ok"`)
+	return resp.StatusCode == http.StatusOK
+}
+
+func waitForAddrAvailable(addr string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if isAddrAvailable(addr) {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return isAddrAvailable(addr)
+}
+
+func versionedAppURL(addr string) string {
+	return "http://" + addr + "/?app_version=" + url.QueryEscape(buildVersion)
 }
 
 func isAddrAvailable(addr string) bool {

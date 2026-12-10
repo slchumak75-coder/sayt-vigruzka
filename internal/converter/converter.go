@@ -26,7 +26,8 @@ type SourceInfo struct {
 	HeaderRow   int            `json:"header_row"`
 	Columns     []SourceColumn `json:"columns"`
 	TotalRows   int            `json:"total_rows"`   // data rows count (excluding header)
-	PreviewRows [][]string     `json:"preview_rows"` // first few data rows
+	PreviewRows      [][]string `json:"preview_rows"`       // first few data rows
+	PreviewRowNumbers []int      `json:"preview_row_numbers"` // original 1-based worksheet row numbers
 }
 
 // Mapping describes how one target column is mapped.
@@ -57,7 +58,8 @@ type ConvertRequest struct {
 	Mapping              map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
 	OutputPath           string            `json:"output_path"`
 	IncludeLegend        *bool             `json:"include_legend"`        // nil = use config default
-	CategoryReplacements map[string]string `json:"category_replacements"` // old value -> new value (applied to parentid_name1)
+	CategoryReplacements map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
+	CategoryOverrides    map[int]string    `json:"category_overrides"`    // worksheet row number -> category (applied to one product)
 }
 
 // ConvertResult is the outcome of conversion.
@@ -188,6 +190,7 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 			row[j] = rows[i][j]
 		}
 		info.PreviewRows = append(info.PreviewRows, row)
+		info.PreviewRowNumbers = append(info.PreviewRowNumbers, i+1)
 	}
 
 	// Auto-mapping
@@ -566,16 +569,20 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				continue
 			}
 			val := srcRow[srcIdx]
+			// Apply a one-row override first; keep the legacy value-wide replacement as fallback.
+			if t.Key == "parentid_name1" {
+				if replacement, ok := req.CategoryOverrides[i+1]; ok {
+					val = replacement
+				} else if len(req.CategoryReplacements) > 0 {
+					if repl, ok := req.CategoryReplacements[val]; ok {
+						val = repl
+					} else if repl, ok := req.CategoryReplacements[strings.TrimSpace(val)]; ok {
+						val = repl
+					}
+				}
+			}
 			if val == "" {
 				continue
-			}
-			// Apply category replacement for category column.
-			if t.Key == "parentid_name1" && len(req.CategoryReplacements) > 0 {
-				if repl, ok := req.CategoryReplacements[val]; ok {
-					val = repl
-				} else if repl, ok := req.CategoryReplacements[strings.TrimSpace(val)]; ok {
-					val = repl
-				}
 			}
 			cell, _ := excelize.CoordinatesToCellName(colIdx+1, outRow)
 			// Use SetCellStr to preserve values exactly (barcodes, dates, decimals with comma).

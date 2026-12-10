@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,7 @@ type Server struct {
 	uploads    map[string]uploadEntry
 	outputs    map[string]outputEntry
 	workDir    string
+	version    string
 	httpServer *http.Server
 }
 
@@ -51,10 +53,13 @@ type outputEntry struct {
 	CreatedAt time.Time
 }
 
-func New(cfgPath string, cfg config.Config) (*Server, error) {
+func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
 	workDir := filepath.Join(os.TempDir(), "sayt-vigruzka")
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create work dir: %w", err)
+	}
+	if strings.TrimSpace(version) == "" {
+		version = "dev"
 	}
 	return &Server{
 		cfgPath: cfgPath,
@@ -62,6 +67,7 @@ func New(cfgPath string, cfg config.Config) (*Server, error) {
 		uploads: map[string]uploadEntry{},
 		outputs: map[string]outputEntry{},
 		workDir: workDir,
+		version: version,
 	}, nil
 }
 
@@ -76,13 +82,17 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	mux.HandleFunc("/api/health", s.handleHealth)
 
-	// Static files
+	// Static files are embedded in the executable. Never let a browser keep an
+	// older embedded UI after the running executable has been updated.
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
 		panic(err)
 	}
 	fileServer := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
 		// SPA-ish: serve index.html for root
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -106,8 +116,9 @@ func (s *Server) Run(addr string) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 	actualAddr := ln.Addr().String()
-	url := "http://" + actualAddr
-	log.Printf("Сервер запущен: %s", url)
+	baseURL := "http://" + actualAddr
+	browserURL := baseURL + "/?app_version=" + url.QueryEscape(s.version)
+	log.Printf("Сервер запущен: %s", baseURL)
 	log.Printf("Конфиг: %s", s.cfgPath)
 	log.Printf("Рабочая папка: %s", s.workDir)
 
@@ -120,7 +131,7 @@ func (s *Server) Run(addr string) error {
 	if os.Getenv("SAYT_VIGRUZKA_NO_OPEN") != "1" {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
-			OpenBrowser(url)
+			OpenBrowser(browserURL)
 		}()
 	}
 
@@ -160,7 +171,11 @@ func (s *Server) cleanupOldFiles() {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"app":     "sayt-vigruzka",
+		"version": s.version,
+	})
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +343,7 @@ type convertRequest struct {
 	Mapping              map[string]int    `json:"mapping"`
 	IncludeLegend        *bool             `json:"include_legend"`
 	CategoryReplacements map[string]string `json:"category_replacements"`
+	CategoryOverrides    map[int]string    `json:"category_overrides"`
 }
 
 func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
@@ -370,6 +386,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		OutputPath:           outPath,
 		IncludeLegend:        req.IncludeLegend,
 		CategoryReplacements: req.CategoryReplacements,
+		CategoryOverrides:    req.CategoryOverrides,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка конвертации: " + err.Error()})
@@ -520,6 +537,7 @@ func randomID() string {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

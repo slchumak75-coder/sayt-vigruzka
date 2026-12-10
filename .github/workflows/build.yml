@@ -46,20 +46,19 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            if [[ "$GITHUB_REF_NAME" == "v0.12.6" ]]; then
-              exe_name="sayt-vigruzka-v0.12.6-updated.exe"
-            else
-              exe_name="sayt-vigruzka-${GITHUB_REF_NAME}.exe"
-            fi
+            app_version="$GITHUB_REF_NAME"
+            exe_name="sayt-vigruzka-${GITHUB_REF_NAME}.exe"
           else
+            app_version="dev"
             exe_name="sayt-vigruzka.exe"
           fi
           echo "exe_name=$exe_name" >> "$GITHUB_OUTPUT"
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
 
       - name: Build (Windows amd64)
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/${{ steps.output_name.outputs.exe_name }}" ./cmd/sayt-vigruzka
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.buildVersion=${{ steps.output_name.outputs.app_version }}" -o "dist/${{ steps.output_name.outputs.exe_name }}" ./cmd/sayt-vigruzka
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

@@ -11,6 +11,9 @@
     aliasEditorTargetKey: null,
     categoryFilter: '',       // selected category filter for parentid_name1
     categorySelected: '',     // pending category selected in the dropdown
+    categoryPopoverMode: 'filter',
+    categoryEditingRow: null,
+    categoryOverrides: {},    // original worksheet row number -> replacement category
     categoryOptions: [],      // complete category list returned for the mapped source column
     categoryOptionsKey: '',
     categoryOptionsLoading: false,
@@ -570,6 +573,27 @@
     return String(row[index] ?? '');
   }
 
+  function getSourceRowNumber(previewIndex) {
+    const source = state.inspect?.source;
+    const value = source?.preview_row_numbers?.[previewIndex];
+    if (Number.isInteger(value) && value > 0) return value;
+    return (Number(source?.header_row) || getHeaderRow()) + previewIndex + 1;
+  }
+
+  function getEffectiveCategoryValue(row, rowNumber) {
+    const key = String(rowNumber);
+    if (Object.prototype.hasOwnProperty.call(state.categoryOverrides, key)) {
+      return String(state.categoryOverrides[key] ?? '');
+    }
+    return getRawCategoryValue(row);
+  }
+
+  function getMappedRowValue(row, targetKey) {
+    const sourceIndex = state.mapping[targetKey];
+    if (sourceIndex === undefined || sourceIndex === null || sourceIndex < 0 || sourceIndex >= row.length) return '';
+    return String(row[sourceIndex] ?? '');
+  }
+
   function getUniqueCategories() {
     const key = getCategoryOptionsKey();
     if (state.categoryOptionsKey === key) {
@@ -591,8 +615,10 @@
     if (!state.inspect) return [];
     const rows = state.inspect.source.preview_rows || [];
     const filter = (state.categoryFilter || '').trim();
-    if (!filter) return rows;
-    return rows.filter((row) => getRawCategoryValue(row).trim() === filter);
+    return rows.map((row, previewIndex) => {
+      const rowNumber = getSourceRowNumber(previewIndex);
+      return { row, previewIndex, rowNumber, category: getEffectiveCategoryValue(row, rowNumber) };
+    }).filter((entry) => !filter || entry.category.trim() === filter);
   }
 
   // ---------- Category dropdown ----------
@@ -600,30 +626,64 @@
     const pop = document.getElementById('categoryPopover');
     if (!pop) return;
     const anchor = anchorEl || document.querySelector('[data-action="category-filter"]');
-    const rect = anchor ? anchor.getBoundingClientRect() : { left: 8, bottom: 8 };
+    const rect = anchor ? anchor.getBoundingClientRect() : { left: 8, top: 8, bottom: 8 };
     const width = Math.max(1, Math.min(520, window.innerWidth - 16));
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const top = rect.bottom + 2;
-    const availableHeight = Math.max(0, window.innerHeight - top - 8);
+    const maxHeight = Math.max(120, Math.min(360, window.innerHeight - 16));
+    let top = rect.bottom + 2;
+    if (top + maxHeight > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - maxHeight - 2);
+    }
+    const availableHeight = Math.max(120, window.innerHeight - top - 8);
 
     pop.style.width = width + 'px';
     pop.style.left = left + 'px';
     pop.style.top = top + 'px';
-    pop.style.maxHeight = availableHeight + 'px';
+    pop.style.maxHeight = Math.min(maxHeight, availableHeight) + 'px';
+    const prompt = document.getElementById('categoryPrompt');
     const list = document.getElementById('categoryList');
     if (list) {
-      const listHeight = Math.max(80, Math.min(290, availableHeight - 60));
+      const promptHeight = prompt ? prompt.offsetHeight : 0;
+      const listHeight = Math.max(80, Math.min(290, availableHeight - promptHeight - 60));
       list.style.height = listHeight + 'px';
-      list.style.maxHeight = Math.max(80, availableHeight - 55) + 'px';
+      list.style.maxHeight = listHeight + 'px';
     }
   }
 
-  function openCategoryPopover(anchorEl) {
+  function openCategoryPopover(anchorEl, mode = 'filter', rowInfo = null) {
     if (!state.inspect) {
       showToast('Сначала загрузите файл', 'error');
       return;
     }
+    if (mode === 'row' && getCategorySourceIndex() < 0) {
+      showToast('Сначала сопоставьте исходный столбец «Название категории»', 'error');
+      return;
+    }
+
+    state.categoryPopoverMode = mode;
+    state.categoryEditingRow = null;
     state.categorySelected = '';
+    const prompt = document.getElementById('categoryPrompt');
+    if (mode === 'row' && rowInfo) {
+      const originalCategory = getRawCategoryValue(rowInfo.row).trim();
+      const currentCategory = getEffectiveCategoryValue(rowInfo.row, rowInfo.rowNumber).trim();
+      const productName = getMappedRowValue(rowInfo.row, 'name').trim();
+      const article = getMappedRowValue(rowInfo.row, 'vendor_code').trim();
+      const itemLabel = [productName, article ? 'Артикул: ' + article : ''].filter(Boolean).join(' · ')
+        || ('строка источника ' + rowInfo.rowNumber);
+      state.categoryEditingRow = {
+        rowNumber: rowInfo.rowNumber,
+        originalCategory,
+        itemLabel,
+      };
+      state.categorySelected = currentCategory;
+      if (prompt) {
+        prompt.innerHTML = `<div><strong>Номенклатура:</strong> ${escapeHtml(itemLabel)}</div><div><strong>Категория:</strong> ${escapeHtml(currentCategory || '(не задана)')}</div><div class="category-prompt-hint">Для возврата выберите исходную категорию: ${escapeHtml(originalCategory || '(пусто)')}</div>`;
+      }
+    } else if (prompt) {
+      prompt.textContent = 'Выберите категорию для фильтрации списка';
+    }
+
     const pop = document.getElementById('categoryPopover');
     pop.classList.remove('hidden');
     pop.dataset.open = '1';
@@ -638,6 +698,7 @@
       pop.classList.add('hidden');
       pop.dataset.open = '0';
     }
+    state.categoryEditingRow = null;
   }
 
   async function loadCategoryOptions() {
@@ -693,13 +754,16 @@
 
     const categories = getUniqueCategories();
     if (count) count.textContent = 'Вариантов: ' + categories.length;
-    if (categories.length === 0) {
+    const editingRow = state.categoryEditingRow;
+    const allowEmptyCategory = state.categoryPopoverMode === 'row' && editingRow?.originalCategory === '';
+    if (categories.length === 0 && !allowEmptyCategory) {
       list.innerHTML = '<option value="" disabled selected>Категории не найдены</option>';
       state.categorySelected = '';
       return;
     }
 
-    list.innerHTML = categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+    const emptyOption = allowEmptyCategory ? '<option value="">(без категории — оставить пустой)</option>' : '';
+    list.innerHTML = emptyOption + categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
     const selected = categories.includes(state.categorySelected) ? state.categorySelected : '';
     list.value = selected;
     state.categorySelected = selected;
@@ -710,7 +774,29 @@
   }
 
   function applyCategoryOk() {
-    state.categoryFilter = (state.categorySelected || '').trim();
+    const selected = (state.categorySelected || '').trim();
+    if (state.categoryPopoverMode === 'row') {
+      const editingRow = state.categoryEditingRow;
+      if (!editingRow) return;
+      if (!selected && editingRow.originalCategory !== '') {
+        showToast('Выберите категорию из списка', 'error');
+        return;
+      }
+      const key = String(editingRow.rowNumber);
+      if (selected === editingRow.originalCategory) {
+        delete state.categoryOverrides[key];
+      } else {
+        state.categoryOverrides[key] = selected;
+      }
+      closeCategoryPopover();
+      renderDataTable();
+      showToast(selected === editingRow.originalCategory
+        ? 'Для номенклатуры восстановлена исходная категория'
+        : 'Категория изменена только для выбранной номенклатуры', 'success');
+      return;
+    }
+
+    state.categoryFilter = selected;
     closeCategoryPopover();
     renderDataTable();
   }
@@ -741,6 +827,7 @@
       if (!pop || pop.dataset.open !== '1' || pop.contains(event.target)) return;
       const target = event.target.closest && (
         event.target.closest('[data-action="category-filter"]') ||
+        event.target.closest('[data-action="category-edit"]') ||
         event.target.closest('#headNamesRow th[data-col-key="parentid_name1"]')
       );
       if (!target) closeCategoryPopover();
@@ -800,8 +887,11 @@
         e.preventDefault();
         e.stopPropagation();
         const pop = document.getElementById('categoryPopover');
-        if (pop && pop.dataset.open === '1') { closeCategoryPopover(); return; }
-        openCategoryPopover(catTh);
+        if (pop && pop.dataset.open === '1' && state.categoryPopoverMode === 'filter') {
+          closeCategoryPopover();
+          return;
+        }
+        openCategoryPopover(catTh, 'filter');
       });
     }
 
@@ -823,18 +913,36 @@
       return;
     }
 
-    tbody.innerHTML = rows.map((row, rowIdx) => {
-      let tds = `<td class="row-num-cell">${rowIdx + 1}</td>`;
+    tbody.innerHTML = rows.map((entry) => {
+      const { row, rowNumber, previewIndex } = entry;
+      let tds = `<td class="row-num-cell">${rowNumber}</td>`;
       targets.forEach((col) => {
-        const srcIdx = state.mapping[col.key];
-        let val = '';
-        if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
-          val = row[srcIdx] ?? '';
-        }
-        tds += `<td><div class="cell-content">${renderCellValue(val, col.key)}</div></td>`;
+        const val = getMappedRowValue(row, col.key);
+        const rendered = col.key === 'parentid_name1'
+          ? renderCategoryCell(val, row, rowNumber, previewIndex)
+          : renderCellValue(val, col.key);
+        tds += `<td><div class="cell-content">${rendered}</div></td>`;
       });
-      return `<tr>${tds}</tr>`;
+      return `<tr data-source-row="${rowNumber}">${tds}</tr>`;
     }).join('');
+
+    tbody.querySelectorAll('[data-action="category-edit"]').forEach(button => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const previewIndex = Number(button.getAttribute('data-preview-index'));
+        const rowNumber = Number(button.getAttribute('data-source-row'));
+        const row = state.inspect?.source?.preview_rows?.[previewIndex];
+        if (!row || !Number.isInteger(rowNumber)) return;
+        const pop = document.getElementById('categoryPopover');
+        if (pop?.dataset.open === '1' && state.categoryPopoverMode === 'row'
+          && state.categoryEditingRow?.rowNumber === rowNumber) {
+          closeCategoryPopover();
+          return;
+        }
+        openCategoryPopover(button, 'row', { row, rowNumber, previewIndex });
+      });
+    });
 
     // image click handlers
     tbody.querySelectorAll('[data-img-src]').forEach(el => {
@@ -847,6 +955,20 @@
     applyAllColumnWidths();
     syncHeaderStickyTops();
     updateStatusBar();
+  }
+
+  function renderCategoryCell(value, row, rowNumber, previewIndex) {
+    if (getCategorySourceIndex() < 0) return renderCellValue(value, 'parentid_name1');
+    const key = String(rowNumber);
+    const hasOverride = Object.prototype.hasOwnProperty.call(state.categoryOverrides, key);
+    const original = String(value ?? '').trim();
+    const category = hasOverride ? String(state.categoryOverrides[key] ?? '') : String(value ?? '');
+    const productName = getMappedRowValue(row, 'name').trim();
+    const article = getMappedRowValue(row, 'vendor_code').trim();
+    const itemLabel = [productName, article ? 'Артикул: ' + article : ''].filter(Boolean).join(' · ')
+      || ('строка источника ' + rowNumber);
+    const modified = hasOverride && category.trim() !== original;
+    return `<button type="button" class="category-cell-edit${modified ? ' is-overridden' : ''}" data-action="category-edit" data-source-row="${rowNumber}" data-preview-index="${previewIndex}" title="Изменить категорию для ${escapeHtml(itemLabel)}"><span class="category-cell-value">${escapeHtml(category || '— выбрать категорию —')}</span><span class="category-cell-chevron" aria-hidden="true">▾</span></button>${modified ? '<span class="category-cell-modified">изменена</span>' : ''}`;
   }
 
   function renderCellValue(value, colKey) {
@@ -1225,6 +1347,9 @@
       state.inspect = res.result;
       state.categoryFilter = '';
       state.categorySelected = '';
+      state.categoryPopoverMode = 'filter';
+      state.categoryEditingRow = null;
+      state.categoryOverrides = {};
       state.categoryOptions = [];
       state.categoryOptionsKey = '';
       state.categoryOptionsLoading = false;
@@ -1290,6 +1415,7 @@
         header_row: getHeaderRow(),
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
+        category_overrides: state.categoryOverrides,
       };
 
       const res = await api('/api/convert', {
