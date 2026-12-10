@@ -98,32 +98,32 @@ func TestInspectAndConvert(t *testing.T) {
 		colIndex[h] = i
 	}
 
-	// Verify required columns exist in header
-	for _, key := range []string{"parentid_name1", "barcode", "vendor_code", "media_img", "name", "price", "brand"} {
-		if _, ok := colIndex[key]; !ok {
-			t.Fatalf("expected header to contain %q, got %v", key, header)
+	// Verify required columns exist in header (display names, as in table)
+	for _, name := range []string{"Название категории", "Штрихкод", "Артикул", "Ссылка на картинку", "Наименование", "Розничная цена", "Бренд"} {
+		if _, ok := colIndex[name]; !ok {
+			t.Fatalf("expected header to contain %q, got %v", name, header)
 		}
 	}
 
-	get := func(key string) string {
-		idx, ok := colIndex[key]
+	get := func(name string) string {
+		idx, ok := colIndex[name]
 		if !ok || idx >= len(data) {
 			return ""
 		}
 		return data[idx]
 	}
 
-	if get("name") != "Товар 1" {
-		t.Fatalf("expected name=Товар 1, got %q", get("name"))
+	if get("Наименование") != "Товар 1" {
+		t.Fatalf("expected Наименование=Товар 1, got %q", get("Наименование"))
 	}
-	if get("vendor_code") != "ABC-001" {
-		t.Fatalf("expected vendor_code=ABC-001, got %q", get("vendor_code"))
+	if get("Артикул") != "ABC-001" {
+		t.Fatalf("expected Артикул=ABC-001, got %q", get("Артикул"))
 	}
-	if get("brand") != "BrandX" {
-		t.Fatalf("expected brand=BrandX, got %q", get("brand"))
+	if get("Бренд") != "BrandX" {
+		t.Fatalf("expected Бренд=BrandX, got %q", get("Бренд"))
 	}
-	if get("price") != "100,50" {
-		t.Fatalf("expected price=100,50, got %q", get("price"))
+	if get("Розничная цена") != "100,50" {
+		t.Fatalf("expected Розничная цена=100,50, got %q", get("Розничная цена"))
 	}
 
 	// Legend should exist in R and T below data (row 2 data + gap 3 + 1 = row 6 for first legend entry)
