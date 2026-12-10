@@ -64,7 +64,9 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 	}
 
 	importResponse := httptest.NewRecorder()
-	handler.ServeHTTP(importResponse, httptest.NewRequest(http.MethodPost, "/api/template/import", &requestBody))
+	importRequest := httptest.NewRequest(http.MethodPost, "/api/template/import", &requestBody)
+	importRequest.Header.Set("Content-Type", multipartWriter.FormDataContentType())
+	handler.ServeHTTP(importResponse, importRequest)
 	if importResponse.Code != http.StatusOK {
 		t.Fatalf("template import status = %d, body=%s", importResponse.Code, importResponse.Body.String())
 	}
