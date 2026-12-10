@@ -135,9 +135,10 @@
 
   <!-- Category dropdown -->
   <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Название категории">
-    <div class="category-options" id="categoryList" role="listbox" aria-label="Все категории"></div>
-    <div class="category-action">
-      <button class="btn btn-secondary btn-small" id="categoryOkBtn">Ок</button>
+    <select class="category-list" id="categoryList" size="14" aria-label="Все категории"></select>
+    <div class="category-footer">
+      <span class="category-count" id="categoryCount">Вариантов: 0</span>
+      <button class="btn btn-secondary" id="categoryOkBtn">Ок</button>
     </div>
   </div>
 

@@ -601,7 +601,7 @@
     if (!pop) return;
     const anchor = anchorEl || document.querySelector('[data-action="category-filter"]');
     const rect = anchor ? anchor.getBoundingClientRect() : { left: 8, bottom: 8 };
-    const width = Math.max(1, Math.min(320, window.innerWidth - 16));
+    const width = Math.max(1, Math.min(520, window.innerWidth - 16));
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const top = rect.bottom + 2;
     const availableHeight = Math.max(0, window.innerHeight - top - 8);
@@ -611,7 +611,11 @@
     pop.style.top = top + 'px';
     pop.style.maxHeight = availableHeight + 'px';
     const list = document.getElementById('categoryList');
-    if (list) list.style.maxHeight = Math.max(0, availableHeight - 42) + 'px';
+    if (list) {
+      const listHeight = Math.max(80, Math.min(290, availableHeight - 60));
+      list.style.height = listHeight + 'px';
+      list.style.maxHeight = Math.max(80, availableHeight - 55) + 'px';
+    }
   }
 
   function openCategoryPopover(anchorEl) {
@@ -675,34 +679,34 @@
 
   function renderCategoryList() {
     const list = document.getElementById('categoryList');
+    const count = document.getElementById('categoryCount');
     const okButton = document.getElementById('categoryOkBtn');
     if (!list) return;
 
     if (state.categoryOptionsLoading && state.categoryOptionsKey === getCategoryOptionsKey()) {
-      list.innerHTML = '<div class="category-empty">Загрузка категорий…</div>';
+      list.innerHTML = '<option value="" disabled selected>Загрузка категорий…</option>';
+      if (count) count.textContent = 'Вариантов: …';
       if (okButton) okButton.disabled = true;
       return;
     }
     if (okButton) okButton.disabled = false;
 
     const categories = getUniqueCategories();
+    if (count) count.textContent = 'Вариантов: ' + categories.length;
     if (categories.length === 0) {
-      list.innerHTML = '<div class="category-empty">Категории не найдены</div>';
+      list.innerHTML = '<option value="" disabled selected>Категории не найдены</option>';
+      state.categorySelected = '';
       return;
     }
-    list.innerHTML = categories.map((category) => {
-      const selected = state.categorySelected === category;
-      return `<div class="category-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-cat-value="${escapeHtml(category)}">${escapeHtml(category)}</div>`;
-    }).join('');
+
+    list.innerHTML = categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+    const selected = categories.includes(state.categorySelected) ? state.categorySelected : '';
+    list.value = selected;
+    state.categorySelected = selected;
   }
 
   function selectCategoryForFilter(value) {
     state.categorySelected = value || '';
-    document.querySelectorAll('#categoryList [data-cat-value]').forEach((item) => {
-      const selected = item.getAttribute('data-cat-value') === state.categorySelected;
-      item.classList.toggle('selected', selected);
-      item.setAttribute('aria-selected', String(selected));
-    });
   }
 
   function applyCategoryOk() {
@@ -716,14 +720,9 @@
     const list = document.getElementById('categoryList');
     if (okButton) okButton.addEventListener('click', applyCategoryOk);
     if (list) {
-      list.addEventListener('click', (event) => {
-        const item = event.target.closest('[data-cat-value]');
-        if (item) selectCategoryForFilter(item.getAttribute('data-cat-value'));
-      });
-      list.addEventListener('dblclick', (event) => {
-        const item = event.target.closest('[data-cat-value]');
-        if (!item) return;
-        selectCategoryForFilter(item.getAttribute('data-cat-value'));
+      list.addEventListener('change', () => selectCategoryForFilter(list.value));
+      list.addEventListener('dblclick', () => {
+        selectCategoryForFilter(list.value);
         applyCategoryOk();
       });
     }
