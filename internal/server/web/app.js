@@ -107,6 +107,8 @@
   }
 
   function switchTab(name) {
+    // Close floating popovers when switching tabs.
+    if (typeof closeCategoryPopover === 'function') closeCategoryPopover();
     const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
     tabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === name));
     document.querySelectorAll('.tab-panel').forEach(p => {
@@ -212,7 +214,28 @@
     const col = state.config.columns[idx];
 
     if (field === 'order') {
-      col.order = parseInt(input.value, 10) || 1;
+      const newOrder = parseInt(input.value, 10);
+      if (isNaN(newOrder) || newOrder < 1) {
+        input.value = col.order;
+        return;
+      }
+      // "Enter a number" ordering: move this column to desired position, then renumber 1..N.
+      const cols = state.config.columns.slice().sort((a, b) => (a.order - b.order) || String(a.key).localeCompare(String(b.key), 'ru'));
+      const from = cols.findIndex(c => c.key === col.key);
+      if (from >= 0) {
+        const [moved] = cols.splice(from, 1);
+        const to = Math.max(0, Math.min(cols.length, newOrder - 1));
+        cols.splice(to, 0, moved);
+        cols.forEach((c, i) => { c.order = i + 1; });
+        state.config.columns = cols;
+      } else {
+        col.order = newOrder;
+      }
+      markConfigDirty();
+      renderDataTable();
+      renderExportSettings();
+      renderConfig();
+      return;
     } else if (field === 'key') {
       const newKey = input.value.trim();
       if (!newKey) { showToast('Ключ не может быть пустым', 'error'); input.value = col.key; return; }
@@ -233,10 +256,8 @@
     // keep preview header in sync
     renderDataTable();
     renderExportSettings();
-    if (field === 'order' || field === 'name') {
-      // Re-render settings so rows reflect new order/name.
-      // Safe here because this runs on "change" (blur/enter), not on every keystroke.
-      renderConfig();
+    if (field === 'name') {
+      // Name changed: table header + export list already refreshed; no need to rebuild settings form.
     }
   }
 
@@ -273,8 +294,7 @@
   }
 
   let _saveTimer = null;
-  let _saveInFlight = false;
-  let _saveQueued = false;
+  let _saveChain = Promise.resolve();
 
   function markConfigDirty() {
     scheduleAutoSave();
@@ -301,10 +321,20 @@
     return cfg;
   }
 
-  async function saveConfig(opts = {}) {
+  async function flushConfigSave(opts = {}) {
+    clearTimeout(_saveTimer);
+    _saveTimer = null;
+    return saveConfig(opts);
+  }
+
+  function saveConfig(opts = {}) {
+    const next = _saveChain.then(() => _saveConfigNow(opts), () => _saveConfigNow(opts));
+    _saveChain = next.catch(() => {});
+    return next;
+  }
+
+  async function _saveConfigNow(opts = {}) {
     const silent = !!opts.silent;
-    if (_saveInFlight) { _saveQueued = true; return; }
-    _saveInFlight = true;
     try {
       const cfg = collectConfigFromUI();
       const res = await api('/api/config', {
@@ -337,12 +367,6 @@
       }
     } catch (err) {
       showToast('Не удалось сохранить настройки: ' + err.message, 'error');
-    } finally {
-      _saveInFlight = false;
-      if (_saveQueued) {
-        _saveQueued = false;
-        scheduleAutoSave(200);
-      }
     }
   }
 
@@ -519,13 +543,22 @@
     return raw;
   }
 
+  function getEffectiveCategoryValue(row) {
+    const raw = getCategoryValue(row);
+    const repl = state.categoryReplacements || {};
+    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw] ?? '');
+    const trimmed = raw.trim();
+    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed] ?? '');
+    return raw;
+  }
+
   function getUniqueCategories() {
     if (!state.inspect) return [];
     const rows = state.inspect.source.preview_rows || [];
     const seen = new Set();
     const out = [];
     rows.forEach(row => {
-      const v = getCategoryValue(row).trim();
+      const v = getEffectiveCategoryValue(row).trim();
       if (!v) return;
       if (seen.has(v)) return;
       seen.add(v);
@@ -540,7 +573,7 @@
     const rows = state.inspect.source.preview_rows || [];
     const filter = (state.categoryFilter || '').trim();
     if (!filter) return rows;
-    return rows.filter(row => getCategoryValue(row).trim() === filter);
+    return rows.filter(row => getEffectiveCategoryValue(row).trim() === filter);
   }
 
   // ---------- Category popover ----------
@@ -617,9 +650,9 @@
       });
       item.addEventListener('dblclick', () => {
         state.categorySelected = item.getAttribute('data-cat-value') || '';
-        state.categoryFilter = state.categorySelected;
-        closeCategoryPopover();
-        renderDataTable();
+        renderCategoryList();
+        // Double click = OK action (filter, or replace if replacement value is filled).
+        applyCategoryOk();
       });
     });
   }
@@ -700,8 +733,11 @@
       const pop = document.getElementById('categoryPopover');
       if (!pop || pop.dataset.open !== '1') return;
       if (pop.contains(e.target)) return;
-      const btn = e.target.closest && e.target.closest('[data-action="category-filter"]');
-      if (btn) return;
+      const catTrigger = e.target.closest && (
+        e.target.closest('[data-action="category-filter"]') ||
+        e.target.closest('#headNamesRow th[data-col-key="parentid_name1"]')
+      );
+      if (catTrigger) return;
       closeCategoryPopover();
     });
 
@@ -750,15 +786,19 @@
     // Wire resizers
     wireColumnResizers($('dataTable'));
 
-    // Category filter button
-    const catBtn = headNames.querySelector('[data-action="category-filter"]');
-    if (catBtn) catBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const pop = document.getElementById('categoryPopover');
-      if (pop && pop.dataset.open === '1') { closeCategoryPopover(); return; }
-      openCategoryPopover(catBtn);
-    });
+    // Category filter button / header click
+    const catTh = headNames.querySelector('th[data-col-key="parentid_name1"]');
+    if (catTh) {
+      catTh.style.cursor = 'pointer';
+      catTh.addEventListener('click', (e) => {
+        if (e.target.closest('.col-resizer')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const pop = document.getElementById('categoryPopover');
+        if (pop && pop.dataset.open === '1') { closeCategoryPopover(); return; }
+        openCategoryPopover(catTh);
+      });
+    }
 
     // Body
     if (!state.inspect) {
@@ -1102,7 +1142,11 @@
     });
 
     $('btnSave').addEventListener('click', doConvert);
-    $('btnSettings').addEventListener('click', () => switchTab('settings'));
+    $('btnSettings').addEventListener('click', () => {
+      const onSettings = document.getElementById('tab-settings')?.classList.contains('active')
+        || document.getElementById('tab-export')?.classList.contains('active');
+      if (!onSettings) switchTab('settings');
+    });
   }
 
   function getHeaderRow() {
@@ -1196,6 +1240,9 @@
     try {
       setBusy(true);
       $('btnSave').disabled = true;
+
+      // Ensure latest config (order/names/export checkboxes) is saved before conversion.
+      await flushConfigSave({ silent: true });
 
       const payload = {
         source_token: state.sourceToken,
@@ -1363,9 +1410,9 @@
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
     const btnSaveLoadSettings = document.getElementById('btnSaveLoadSettings');
-    if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => saveConfig({ silent: false }));
+    if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
     const btnSaveExportSettings = document.getElementById('btnSaveExportSettings');
-    if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => saveConfig({ silent: false }));
+    if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
     $('btnShutdown').addEventListener('click', shutdown);
     window.addEventListener('resize', () => { syncHeaderStickyTops(); });
 

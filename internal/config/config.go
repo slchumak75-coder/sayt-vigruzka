@@ -183,6 +183,8 @@ func (c *Config) Validate() error {
 }
 
 // Normalize cleans up the config in-place (trims fields, removes empty aliases).
+// It also normalizes column order to a stable sequential 1..N sequence so that
+// manual "enter a number" reordering cannot produce duplicate/conflicting orders.
 func (c *Config) Normalize() {
 	if c.Settings.HeaderRow < 1 {
 		c.Settings.HeaderRow = 1
@@ -208,6 +210,19 @@ func (c *Config) Normalize() {
 			clean = append(clean, a)
 		}
 		c.Columns[i].Aliases = clean
+		if c.Columns[i].Order < 1 {
+			c.Columns[i].Order = 1
+		}
+	}
+	// Stable sort by order, then normalize to sequential 1..N.
+	sort.SliceStable(c.Columns, func(i, j int) bool {
+		if c.Columns[i].Order != c.Columns[j].Order {
+			return c.Columns[i].Order < c.Columns[j].Order
+		}
+		return strings.ToLower(c.Columns[i].Key) < strings.ToLower(c.Columns[j].Key)
+	})
+	for i := range c.Columns {
+		c.Columns[i].Order = i + 1
 	}
 }
 
@@ -237,7 +252,9 @@ func Load(path string) (Config, bool, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return DefaultConfig(), false, nil
+			cfg := DefaultConfig()
+			cfg.Normalize()
+			return cfg, false, nil
 		}
 		return Config{}, false, fmt.Errorf("read config: %w", err)
 	}
