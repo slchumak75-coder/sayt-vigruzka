@@ -72,10 +72,6 @@
                   <div class="settings-title">Настройка загрузки</div>
                   <div class="muted">Настройте порядок (число №), названия и синонимы столбцов для загрузки/отображения. Изменения сохраняются автоматически.</div>
                 </div>
-                <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings">Сохранить поля таблицы</button>
-                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings2" data-save-config="1">Сохранить настройки</button>
-                </div>
               </div>
 
               <div class="card card-table">
@@ -108,10 +104,6 @@
                   <div class="settings-title">Настройка выгрузки</div>
                   <div class="muted">Отметьте столбцы, которые нужно выгружать. Порядок и названия берутся из таблицы (настройка загрузки). Изменения сохраняются автоматически.</div>
                 </div>
-                <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings2" data-save-config="1">Сохранить поля таблицы</button>
-                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings">Сохранить настройки</button>
-                </div>
               </div>
 
               <div class="card card-table">
@@ -141,32 +133,11 @@
     </footer>
   </div>
 
-  <!-- Category filter/replace popover -->
-  <div id="categoryPopover" class="dropdown-popover hidden" role="dialog" aria-label="Категория">
-    <div class="popover-header">
-      <div>
-        <div class="popover-title">Название категории — фильтр / замена</div>
-        <div class="popover-subtitle">Выберите исходную категорию. Без замены — фильтр; для замены выберите ниже существующую категорию.</div>
-      </div>
-      <button class="btn btn-ghost btn-small" id="categoryPopoverClose">✕</button>
-    </div>
-    <div class="popover-body">
-      <div class="cat-filter-row">
-        <input type="text" id="categorySearchInput" class="input" placeholder="Поиск категории...">
-      </div>
-      <div class="alias-list cat-list" id="categoryList"></div>
-      <div class="cat-replace-row">
-        <label class="cat-replace-label">Заменить выбранную категорию на существующую:</label>
-        <div class="alias-list cat-replace-list" id="categoryReplaceList" aria-label="Категории для замены"></div>
-        <div class="cat-replace-hint">Нажмите на целевую категорию и подтвердите «Ок» или дважды щёлкните по ней.</div>
-      </div>
-    </div>
-    <div class="popover-footer cat-footer">
-      <button class="btn btn-secondary btn-small" id="categoryResetBtn">Сбросить</button>
-      <div class="cat-footer-right">
-        <button class="btn btn-secondary btn-small" id="categoryFilterBtn">Фильтр</button>
-        <button class="btn btn-primary btn-small" id="categoryOkBtn">Ок</button>
-      </div>
+  <!-- Category dropdown -->
+  <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Название категории">
+    <div class="category-options" id="categoryList" role="listbox" aria-label="Все категории"></div>
+    <div class="category-action">
+      <button class="btn btn-secondary btn-small" id="categoryOkBtn">Ок</button>
     </div>
   </div>
 

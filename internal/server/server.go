@@ -70,6 +70,7 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/config/reset", s.handleConfigReset)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
+	mux.HandleFunc("/api/categories", s.handleCategories)
 	mux.HandleFunc("/api/convert", s.handleConvert)
 	mux.HandleFunc("/api/download/", s.handleDownload)
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
@@ -274,6 +275,50 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 		"source_token": token,
 		"result":       result,
 	})
+}
+
+func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	query := r.URL.Query()
+	token := strings.TrimSpace(query.Get("source_token"))
+	if token == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не указан исходный файл"})
+		return
+	}
+	columnIndex, err := strconv.Atoi(query.Get("column_index"))
+	if err != nil || columnIndex < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный индекс столбца"})
+		return
+	}
+
+	s.mu.Lock()
+	cfg := s.cfg
+	entry, ok := s.uploads[token]
+	s.mu.Unlock()
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Исходный файл не найден. Загрузите файл заново."})
+		return
+	}
+	if _, err := os.Stat(entry.Path); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Исходный файл недоступен. Загрузите файл заново."})
+		return
+	}
+
+	headerRow := cfg.Settings.HeaderRow
+	if value := strings.TrimSpace(query.Get("header_row")); value != "" {
+		if parsed, parseErr := strconv.Atoi(value); parseErr == nil && parsed > 0 {
+			headerRow = parsed
+		}
+	}
+	categories, err := converter.UniqueColumnValues(entry.Path, headerRow, query.Get("sheet_name"), columnIndex)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось прочитать категории: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"categories": categories})
 }
 
 type convertRequest struct {

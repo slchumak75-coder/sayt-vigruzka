@@ -9,10 +9,12 @@
     lastFile: null,
     busy: false,
     aliasEditorTargetKey: null,
-    categoryFilter: '',      // filter value for parentid_name1 (empty = all)
-    categoryReplacements: {}, // original value -> replacement
-    categorySelected: '',     // source category selected in popover
-    categoryReplacementSelected: '', // existing target category selected in replacement list
+    categoryFilter: '',       // selected category filter for parentid_name1
+    categorySelected: '',     // pending category selected in the dropdown
+    categoryOptions: [],      // complete category list returned for the mapped source column
+    categoryOptionsKey: '',
+    categoryOptionsLoading: false,
+    categoryRequest: 0,
   };
 
   // ---------- Utilities ----------
@@ -329,6 +331,31 @@
     return saveConfig(opts);
   }
 
+  function initSettingsSaveWindowBridge() {
+    window.addEventListener('message', async (event) => {
+      if (event.origin !== window.location.origin) return;
+      const request = event.data;
+      if (!request || request.type !== 'sayt-vigruzka:save-config' || typeof request.requestId !== 'string') return;
+      if (!event.source || typeof event.source.postMessage !== 'function') return;
+
+      let result;
+      try {
+        if (!state.config) await loadConfig();
+        result = await flushConfigSave({ silent: true });
+      } catch (error) {
+        result = { ok: false, message: 'Не удалось сохранить настройки: ' + error.message };
+      }
+      try {
+        event.source.postMessage({
+          type: 'sayt-vigruzka:save-config-result',
+          requestId: request.requestId,
+          ok: !!(result && result.ok),
+          message: (result && result.message) || 'Не удалось сохранить настройки',
+        }, event.origin);
+      } catch (_) {}
+    });
+  }
+
   function saveConfig(opts = {}) {
     const next = _saveChain.then(() => _saveConfigNow(opts), () => _saveConfigNow(opts));
     _saveChain = next.catch(() => {});
@@ -353,22 +380,25 @@
       if (res.warning) {
         if (statusEl) { statusEl.textContent = 'Применено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
         showToast(res.warning, 'error');
-      } else {
-        if (statusEl) { statusEl.textContent = 'Сохранено'; statusEl.style.color = '#2e8b5e'; }
-        if (!silent) {
-          if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
-            const n = Object.keys(res.alias_conflicts).length;
-            showToast('Настройки сохранены, но есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
-          } else {
-            showToast('Настройки сохранены', 'success');
-          }
-        } else if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
-          const n = Object.keys(res.alias_conflicts).length;
-          showToast('Есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
-        }
+        return { ok: false, message: res.warning };
       }
+      if (statusEl) { statusEl.textContent = 'Сохранено'; statusEl.style.color = '#2e8b5e'; }
+      if (!silent) {
+        if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+          const n = Object.keys(res.alias_conflicts).length;
+          showToast('Настройки сохранены, но есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
+        } else {
+          showToast('Настройки сохранены', 'success');
+        }
+      } else if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+        const n = Object.keys(res.alias_conflicts).length;
+        showToast('Есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
+      }
+      return { ok: true, message: 'Настройки сохранены' };
     } catch (err) {
-      showToast('Не удалось сохранить настройки: ' + err.message, 'error');
+      const message = 'Не удалось сохранить настройки: ' + err.message;
+      showToast(message, 'error');
+      return { ok: false, message };
     }
   }
 
@@ -523,52 +553,38 @@
     });
   }
 
-  // ---------- Category filter / replace ----------
+  // ---------- Category dropdown ----------
   function getCategorySourceIndex() {
     if (!state.inspect) return -1;
-    const v = state.mapping['parentid_name1'];
-    return (v !== undefined && v !== null && v >= 0) ? v : -1;
+    const value = state.mapping['parentid_name1'];
+    return (value !== undefined && value !== null && value >= 0) ? value : -1;
+  }
+
+  function getCategoryOptionsKey() {
+    return JSON.stringify([state.sourceToken || '', getCategorySourceIndex(), getHeaderRow(), getSelectedSheet()]);
   }
 
   function getRawCategoryValue(row) {
-    const idx = getCategorySourceIndex();
-    if (idx < 0 || idx >= row.length) return '';
-    return String(row[idx] ?? '');
-  }
-
-  function getCategoryValue(row) {
-    const raw = getRawCategoryValue(row);
-    if (raw === '') return '';
-    const repl = state.categoryReplacements || {};
-    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw]);
-    const trimmed = raw.trim();
-    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed]);
-    return raw;
-  }
-
-  function getEffectiveCategoryValue(row) {
-    const raw = getCategoryValue(row);
-    const repl = state.categoryReplacements || {};
-    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw] ?? '');
-    const trimmed = raw.trim();
-    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed] ?? '');
-    return raw;
+    const index = getCategorySourceIndex();
+    if (index < 0 || index >= row.length) return '';
+    return String(row[index] ?? '');
   }
 
   function getUniqueCategories() {
-    if (!state.inspect) return [];
-    const rows = state.inspect.source.preview_rows || [];
+    const key = getCategoryOptionsKey();
+    if (state.categoryOptionsKey === key) {
+      return state.categoryOptions.slice().sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
+    }
+
     const seen = new Set();
-    const out = [];
-    rows.forEach(row => {
-      const v = getEffectiveCategoryValue(row).trim();
-      if (!v) return;
-      if (seen.has(v)) return;
-      seen.add(v);
-      out.push(v);
+    const values = [];
+    (state.inspect?.source?.preview_rows || []).forEach((row) => {
+      const value = getRawCategoryValue(row).trim();
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      values.push(value);
     });
-    out.sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
-    return out;
+    return values.sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
   }
 
   function getFilteredPreviewRows() {
@@ -576,31 +592,26 @@
     const rows = state.inspect.source.preview_rows || [];
     const filter = (state.categoryFilter || '').trim();
     if (!filter) return rows;
-    return rows.filter(row => getEffectiveCategoryValue(row).trim() === filter);
+    return rows.filter((row) => getRawCategoryValue(row).trim() === filter);
   }
 
-  // ---------- Category popover ----------
+  // ---------- Category dropdown ----------
   function positionCategoryPopover(anchorEl) {
     const pop = document.getElementById('categoryPopover');
     if (!pop) return;
     const anchor = anchorEl || document.querySelector('[data-action="category-filter"]');
-    if (!anchor) {
-      pop.style.left = '20px';
-      pop.style.top = '80px';
-      return;
-    }
-    const r = anchor.getBoundingClientRect();
-    const pw = Math.min(420, window.innerWidth - 24);
-    let left = r.left;
-    let top = r.bottom + 6;
-    if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
-    if (left < 8) left = 8;
-    const maxH = Math.min(window.innerHeight * 0.7, 560);
-    if (top + 220 > window.innerHeight - 8 && r.top > window.innerHeight / 2) {
-      top = Math.max(8, r.top - maxH - 6);
-    }
+    const rect = anchor ? anchor.getBoundingClientRect() : { left: 8, bottom: 8 };
+    const width = Math.max(1, Math.min(320, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const top = rect.bottom + 2;
+    const availableHeight = Math.max(0, window.innerHeight - top - 8);
+
+    pop.style.width = width + 'px';
     pop.style.left = left + 'px';
     pop.style.top = top + 'px';
+    pop.style.maxHeight = availableHeight + 'px';
+    const list = document.getElementById('categoryList');
+    if (list) list.style.maxHeight = Math.max(0, availableHeight - 42) + 'px';
   }
 
   function openCategoryPopover(anchorEl) {
@@ -608,156 +619,108 @@
       showToast('Сначала загрузите файл', 'error');
       return;
     }
-    state.categorySelected = state.categoryFilter || '';
-    state.categoryReplacementSelected = '';
-    const search = document.getElementById('categorySearchInput');
-    if (search) search.value = '';
-    renderCategoryList();
+    state.categorySelected = '';
     const pop = document.getElementById('categoryPopover');
     pop.classList.remove('hidden');
     pop.dataset.open = '1';
     positionCategoryPopover(anchorEl);
-    if (search) setTimeout(() => search.focus(), 30);
+    renderCategoryList();
+    void loadCategoryOptions();
   }
 
   function closeCategoryPopover() {
     const pop = document.getElementById('categoryPopover');
-    if (pop) { pop.classList.add('hidden'); pop.dataset.open = '0'; }
+    if (pop) {
+      pop.classList.add('hidden');
+      pop.dataset.open = '0';
+    }
+  }
+
+  async function loadCategoryOptions() {
+    const columnIndex = getCategorySourceIndex();
+    const key = getCategoryOptionsKey();
+    if (state.categoryOptionsKey === key) return;
+
+    state.categoryOptionsKey = key;
+    state.categoryOptions = [];
+    if (columnIndex < 0 || !state.sourceToken) {
+      state.categoryOptionsLoading = false;
+      renderCategoryList();
+      return;
+    }
+
+    const requestId = ++state.categoryRequest;
+    state.categoryOptionsLoading = true;
+    renderCategoryList();
+
+    const query = new URLSearchParams({
+      source_token: state.sourceToken,
+      column_index: String(columnIndex),
+      header_row: String(getHeaderRow()),
+      sheet_name: getSelectedSheet(),
+    });
+    try {
+      const result = await api('/api/categories?' + query.toString());
+      if (requestId !== state.categoryRequest || key !== getCategoryOptionsKey()) return;
+      state.categoryOptions = Array.isArray(result.categories) ? result.categories : [];
+      state.categoryOptionsLoading = false;
+    } catch (err) {
+      if (requestId !== state.categoryRequest || key !== getCategoryOptionsKey()) return;
+      state.categoryOptionsKey = '';
+      state.categoryOptionsLoading = false;
+      showToast(err.message, 'error');
+    }
+    renderCategoryList();
   }
 
   function renderCategoryList() {
     const list = document.getElementById('categoryList');
+    const okButton = document.getElementById('categoryOkBtn');
     if (!list) return;
-    const q = (document.getElementById('categorySearchInput')?.value || '').trim().toLowerCase();
-    const cats = getUniqueCategories();
-    const filtered = q ? cats.filter(c => c.toLowerCase().includes(q)) : cats;
-    if (filtered.length === 0) {
-      list.innerHTML = '<div class="alias-empty">Категории не найдены</div>';
-    } else {
-      list.innerHTML = filtered.map((cat) => {
-        const selected = (state.categorySelected || '') === cat ? ' selected' : '';
-        const active = (state.categoryFilter || '') === cat ? ' active-filter' : '';
-        return `
-          <div class="alias-item cat-item${selected}${active}" data-cat-value="${escapeHtml(cat)}" title="Нажмите, затем Ок; двойной щелчок применяет фильтр">
-            <div class="cat-item-label">${escapeHtml(cat)}</div>
-            <div class="cat-item-mark">${(state.categoryFilter || '') === cat ? 'фильтр' : ''}</div>
-          </div>
-        `;
-      }).join('');
-    }
-    renderCategoryReplacementList();
-  }
 
-  function renderCategoryReplacementList() {
-    const list = document.getElementById('categoryReplaceList');
-    if (!list) return;
-    const source = (state.categorySelected || '').trim();
-    if (!source) {
-      list.innerHTML = '<div class="alias-empty">Сначала выберите исходную категорию выше</div>';
+    if (state.categoryOptionsLoading && state.categoryOptionsKey === getCategoryOptionsKey()) {
+      list.innerHTML = '<div class="category-empty">Загрузка категорий…</div>';
+      if (okButton) okButton.disabled = true;
       return;
     }
-    const q = (document.getElementById('categorySearchInput')?.value || '').trim().toLowerCase();
-    const options = getUniqueCategories().filter(cat => cat !== source && (!q || cat.toLowerCase().includes(q)));
-    if (options.length === 0) {
-      list.innerHTML = '<div class="alias-empty">Других категорий не найдено</div>';
+    if (okButton) okButton.disabled = false;
+
+    const categories = getUniqueCategories();
+    if (categories.length === 0) {
+      list.innerHTML = '<div class="category-empty">Категории не найдены</div>';
       return;
     }
-    list.innerHTML = options.map((cat) => {
-      const selected = state.categoryReplacementSelected === cat ? ' selected' : '';
-      return `
-        <div class="alias-item cat-item cat-replace-item${selected}" data-category-replacement="${escapeHtml(cat)}" title="Нажмите, затем Ок; двойной щелчок применяет замену">
-          <div class="cat-item-label">${escapeHtml(cat)}</div>
-          <div class="cat-item-mark">${state.categoryReplacementSelected === cat ? 'выбрано' : ''}</div>
-        </div>
-      `;
+    list.innerHTML = categories.map((category) => {
+      const selected = state.categorySelected === category;
+      return `<div class="category-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-cat-value="${escapeHtml(category)}">${escapeHtml(category)}</div>`;
     }).join('');
   }
 
   function selectCategoryForFilter(value) {
     state.categorySelected = value || '';
-    state.categoryReplacementSelected = '';
-    document.querySelectorAll('#categoryList [data-cat-value]').forEach(item => {
-      item.classList.toggle('selected', item.getAttribute('data-cat-value') === state.categorySelected);
-    });
-    renderCategoryReplacementList();
-  }
-
-  function selectCategoryReplacement(value) {
-    state.categoryReplacementSelected = value || '';
-    document.querySelectorAll('#categoryReplaceList [data-category-replacement]').forEach(item => {
-      const selected = item.getAttribute('data-category-replacement') === state.categoryReplacementSelected;
+    document.querySelectorAll('#categoryList [data-cat-value]').forEach((item) => {
+      const selected = item.getAttribute('data-cat-value') === state.categorySelected;
       item.classList.toggle('selected', selected);
-      const mark = item.querySelector('.cat-item-mark');
-      if (mark) mark.textContent = selected ? 'выбрано' : '';
+      item.setAttribute('aria-selected', String(selected));
     });
-  }
-
-  function applyCategoryFilter() {
-    if (!state.categorySelected) {
-      showToast('Выберите категорию из списка', 'error');
-      return;
-    }
-    state.categoryFilter = state.categorySelected;
-    closeCategoryPopover();
-    renderDataTable();
   }
 
   function applyCategoryOk() {
-    const selected = (state.categorySelected || '').trim();
-    const replacement = (state.categoryReplacementSelected || '').trim();
-    if (!selected) {
-      showToast('Выберите категорию из списка', 'error');
-      return;
-    }
-    if (replacement && replacement !== selected) {
-      // Apply a replacement to all rows with this source category. Both values
-      // come from the dropdown lists, so category spelling stays consistent.
-      if (!state.categoryReplacements) state.categoryReplacements = {};
-      Object.keys(state.categoryReplacements).forEach(k => {
-        if (state.categoryReplacements[k] === selected) state.categoryReplacements[k] = replacement;
-      });
-      state.categoryReplacements[selected] = replacement;
-      if (state.categoryFilter === selected) state.categoryFilter = replacement;
-      state.categorySelected = replacement;
-      state.categoryReplacementSelected = '';
-      closeCategoryPopover();
-      renderDataTable();
-      showToast('Категория заменена: "' + selected + '" → "' + replacement + '"', 'success');
-      return;
-    }
-    state.categoryFilter = selected;
-    closeCategoryPopover();
-    renderDataTable();
-  }
-
-  function resetCategoryFilter() {
-    state.categoryFilter = '';
-    state.categorySelected = '';
-    state.categoryReplacementSelected = '';
+    state.categoryFilter = (state.categorySelected || '').trim();
     closeCategoryPopover();
     renderDataTable();
   }
 
   function initCategoryPopover() {
-    const closeBtn = document.getElementById('categoryPopoverClose');
-    const okBtn = document.getElementById('categoryOkBtn');
-    const filterBtn = document.getElementById('categoryFilterBtn');
-    const resetBtn = document.getElementById('categoryResetBtn');
-    const search = document.getElementById('categorySearchInput');
-    if (closeBtn) closeBtn.addEventListener('click', closeCategoryPopover);
-    if (okBtn) okBtn.addEventListener('click', applyCategoryOk);
-    if (filterBtn) filterBtn.addEventListener('click', applyCategoryFilter);
-    if (resetBtn) resetBtn.addEventListener('click', resetCategoryFilter);
-    if (search) search.addEventListener('input', renderCategoryList);
-
-    const categoryList = document.getElementById('categoryList');
-    if (categoryList) {
-      categoryList.addEventListener('click', (event) => {
+    const okButton = document.getElementById('categoryOkBtn');
+    const list = document.getElementById('categoryList');
+    if (okButton) okButton.addEventListener('click', applyCategoryOk);
+    if (list) {
+      list.addEventListener('click', (event) => {
         const item = event.target.closest('[data-cat-value]');
-        if (!item) return;
-        selectCategoryForFilter(item.getAttribute('data-cat-value'));
+        if (item) selectCategoryForFilter(item.getAttribute('data-cat-value'));
       });
-      categoryList.addEventListener('dblclick', (event) => {
+      list.addEventListener('dblclick', (event) => {
         const item = event.target.closest('[data-cat-value]');
         if (!item) return;
         selectCategoryForFilter(item.getAttribute('data-cat-value'));
@@ -765,47 +728,29 @@
       });
     }
 
-    const replacementList = document.getElementById('categoryReplaceList');
-    if (replacementList) {
-      replacementList.addEventListener('click', (event) => {
-        const item = event.target.closest('[data-category-replacement]');
-        if (!item) return;
-        selectCategoryReplacement(item.getAttribute('data-category-replacement'));
-      });
-      replacementList.addEventListener('dblclick', (event) => {
-        const item = event.target.closest('[data-category-replacement]');
-        if (!item) return;
-        selectCategoryReplacement(item.getAttribute('data-category-replacement'));
-        applyCategoryOk();
-      });
-    }
-
-    // Backdrop closes alias popover (category dropdown closes via outside click).
+    // The category list closes when clicking elsewhere; the alias editor keeps its own backdrop.
     const backdrop = document.getElementById('popoverBackdrop');
     if (backdrop) {
       backdrop.addEventListener('click', () => {
-        const aliasOpen = !document.getElementById('aliasPopover').classList.contains('hidden');
-        if (aliasOpen) closeAliasEditor();
+        const aliasPopover = document.getElementById('aliasPopover');
+        if (aliasPopover && !aliasPopover.classList.contains('hidden')) closeAliasEditor();
       });
     }
 
-    // Outside click closes category dropdown.
-    document.addEventListener('mousedown', (e) => {
+    document.addEventListener('mousedown', (event) => {
       const pop = document.getElementById('categoryPopover');
-      if (!pop || pop.dataset.open !== '1') return;
-      if (pop.contains(e.target)) return;
-      const catTrigger = e.target.closest && (
-        e.target.closest('[data-action="category-filter"]') ||
-        e.target.closest('#headNamesRow th[data-col-key="parentid_name1"]')
+      if (!pop || pop.dataset.open !== '1' || pop.contains(event.target)) return;
+      const target = event.target.closest && (
+        event.target.closest('[data-action="category-filter"]') ||
+        event.target.closest('#headNamesRow th[data-col-key="parentid_name1"]')
       );
-      if (catTrigger) return;
-      closeCategoryPopover();
+      if (!target) closeCategoryPopover();
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
-        if (catOpen) { closeCategoryPopover(); e.stopPropagation(); }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && document.getElementById('categoryPopover')?.dataset.open === '1') {
+        closeCategoryPopover();
+        event.stopPropagation();
       }
     });
   }
@@ -838,7 +783,7 @@
       const isCategory = col.key === 'parentid_name1';
       const filterActive = isCategory && state.categoryFilter ? ' active' : '';
       const filterBtn = isCategory
-        ? `<button class="th-filter-btn${filterActive}" data-action="category-filter" title="Фильтр / замена категории">▾</button>`
+        ? `<button class="th-filter-btn${filterActive}" data-action="category-filter" title="Выбрать категорию">▾</button>`
         : '';
       hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
@@ -873,7 +818,7 @@
     if (rows.length === 0) {
       const msg = allRows.length === 0
         ? { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' }
-        : { title: 'Нет строк по выбранному фильтру', text: 'Измените или сбросьте фильтр категории.' };
+        : { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
       tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">${msg.title}</div><div class="empty-text">${msg.text}</div></div></td></tr>`;
       updateStatusBar();
       return;
@@ -886,12 +831,6 @@
         let val = '';
         if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
           val = row[srcIdx] ?? '';
-        }
-        // Apply category replacement for display in the category column.
-        if (col.key === 'parentid_name1' && val !== '') {
-          const repl = state.categoryReplacements || {};
-          if (Object.prototype.hasOwnProperty.call(repl, val)) val = repl[val];
-          else if (Object.prototype.hasOwnProperty.call(repl, String(val).trim())) val = repl[String(val).trim()];
         }
         tds += `<td><div class="cell-content">${renderCellValue(val, col.key)}</div></td>`;
       });
@@ -1240,14 +1179,9 @@
 
     $('btnSave').addEventListener('click', doConvert);
     $('btnSettings').addEventListener('click', () => {
-      const onLoad = document.getElementById('tab-settings')?.classList.contains('active');
-      const onExport = document.getElementById('tab-export')?.classList.contains('active');
-      if (onLoad) {
-        switchTab('export');
-      } else if (!onExport) {
-        switchTab('settings');
-      }
-      // If already on export settings, stay there (do not yank back to load settings).
+      const settingsWindow = window.open('/settings.html', 'sayt-vigruzka-settings', 'popup=yes,width=380,height=220,resizable=yes');
+      if (settingsWindow) settingsWindow.focus();
+      else showToast('Разрешите открытие окна настройки в браузере', 'error');
     });
   }
 
@@ -1290,6 +1224,12 @@
       const res = await api('/api/inspect', { method: 'POST', body: form });
       state.sourceToken = res.source_token;
       state.inspect = res.result;
+      state.categoryFilter = '';
+      state.categorySelected = '';
+      state.categoryOptions = [];
+      state.categoryOptionsKey = '';
+      state.categoryOptionsLoading = false;
+      state.categoryRequest++;
       applyInspectResult(res.result);
       switchTab('table');
       showToast('Файл загружен. Столбцы сопоставлены по правилам.', 'success');
@@ -1351,7 +1291,6 @@
         header_row: getHeaderRow(),
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
-        category_replacements: state.categoryReplacements || {},
       };
 
       const res = await api('/api/convert', {
@@ -1500,6 +1439,7 @@
     initAliasPopover();
     initCategoryPopover();
     initSettingsMenu();
+    initSettingsSaveWindowBridge();
 
     const btnSaveConfig = document.getElementById('btnSaveConfig');
     if (btnSaveConfig) btnSaveConfig.addEventListener('click', () => saveConfig({ silent: false }));
@@ -1511,13 +1451,6 @@
     if (rememberBtn) rememberBtn.addEventListener('click', rememberCurrentMappingsAsRules);
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
-    const btnSaveLoadSettings = document.getElementById('btnSaveLoadSettings');
-    if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
-    const btnSaveExportSettings = document.getElementById('btnSaveExportSettings');
-    if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
-    document.querySelectorAll('[data-save-config]').forEach(btn => {
-      btn.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
-    });
     $('btnShutdown').addEventListener('click', shutdown);
     window.addEventListener('resize', () => { syncHeaderStickyTops(); });
 

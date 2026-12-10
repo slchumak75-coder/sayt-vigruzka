@@ -9,6 +9,41 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+func TestUniqueColumnValuesReadsAllRows(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "categories.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	_ = f.SetCellStr(sheet, "A1", "Категория")
+	_ = f.SetCellStr(sheet, "A2", "Одежда")
+	_ = f.SetCellStr(sheet, "A3", "Обувь")
+	_ = f.SetCellStr(sheet, "A4", "Одежда")
+	_ = f.SetCellStr(sheet, "A5", "  Аксессуары  ")
+	for row := 6; row <= 305; row++ {
+		cell, _ := excelize.CoordinatesToCellName(1, row)
+		_ = f.SetCellStr(sheet, cell, "Одежда")
+	}
+	_ = f.SetCellStr(sheet, "A306", "Категория после первых 300 строк")
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	_ = f.Close()
+
+	values, err := UniqueColumnValues(sourcePath, 1, sheet, 0)
+	if err != nil {
+		t.Fatalf("read categories: %v", err)
+	}
+	want := []string{"Одежда", "Обувь", "Аксессуары", "Категория после первых 300 строк"}
+	if len(values) != len(want) {
+		t.Fatalf("expected %v, got %v", want, values)
+	}
+	for i := range want {
+		if values[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, values)
+		}
+	}
+}
+
 func TestInspectAndConvert(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "source.xlsx")

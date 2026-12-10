@@ -323,6 +323,63 @@ func rowHasContent(row []string) bool {
 	return false
 }
 
+// UniqueColumnValues returns distinct non-empty values from a source worksheet column,
+// excluding the header row. ColumnIndex is zero-based.
+func UniqueColumnValues(sourcePath string, headerRow int, sheetName string, columnIndex int) ([]string, error) {
+	if columnIndex < 0 {
+		return nil, fmt.Errorf("column index must be non-negative")
+	}
+	if headerRow < 1 {
+		headerRow = 1
+	}
+
+	f, err := excelize.OpenFile(sourcePath)
+	if err != nil {
+		return nil, fmt.Errorf("open xlsx: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sheets := f.GetSheetList()
+	if len(sheets) == 0 {
+		return nil, fmt.Errorf("file has no sheets")
+	}
+	if sheetName == "" {
+		sheetName = sheets[0]
+	}
+	found := false
+	for _, name := range sheets {
+		if name == sheetName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("sheet %q not found", sheetName)
+	}
+
+	rows, err := f.GetRows(sheetName)
+	if err != nil {
+		return nil, fmt.Errorf("read rows: %w", err)
+	}
+	seen := make(map[string]struct{})
+	values := make([]string, 0)
+	for i := headerRow; i < len(rows); i++ {
+		if columnIndex >= len(rows[i]) {
+			continue
+		}
+		value := strings.TrimSpace(rows[i][columnIndex])
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		values = append(values, value)
+	}
+	return values, nil
+}
+
 // splitDimension splits "A1:Z100" into "A1", "Z100"
 func splitDimension(dim string) (string, string, error) {
 	parts := strings.Split(dim, ":")
