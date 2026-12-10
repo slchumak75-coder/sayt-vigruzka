@@ -650,9 +650,9 @@
       });
       item.addEventListener('dblclick', () => {
         state.categorySelected = item.getAttribute('data-cat-value') || '';
-        renderCategoryList();
-        // Double click = OK action (filter, or replace if replacement value is filled).
-        applyCategoryOk();
+        state.categoryFilter = state.categorySelected;
+        closeCategoryPopover();
+        renderDataTable();
       });
     });
   }
@@ -975,23 +975,40 @@
     document.body.appendChild(modal);
 
     const place = () => {
-      const imgEl = modal.querySelector('img');
       if (!anchorEl || !anchorEl.getBoundingClientRect) {
         modal.style.left = '20px';
         modal.style.top = '20px';
         return;
       }
       const r = anchorEl.getBoundingClientRect();
-      const mw = modal.offsetWidth || 360;
-      const mh = modal.offsetHeight || 300;
-      // Prefer left of the thumbnail (per UX request).
-      let left = r.left - mw - 12;
-      let top = r.top - 8;
-      // Keep it on the left side; clamp to viewport instead of jumping to the right.
+      const img = modal.querySelector('img');
+      // Reset sizing so measurements are fresh on each placement.
+      modal.style.transform = '';
+      modal.style.maxWidth = '';
+      if (img) {
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+      }
+
+      const gap = 10;
+      const availableLeft = r.left - gap - 8;
+      // Prefer showing the preview to the LEFT of the thumbnail.
+      // Shrink to fit on the left when space is limited.
+      const maxW = Math.max(180, Math.min(420, availableLeft > 140 ? availableLeft : 180));
+      modal.style.maxWidth = maxW + 'px';
+      if (img) {
+        img.style.maxWidth = Math.max(140, maxW - 12) + 'px';
+        img.style.maxHeight = 'calc(78vh - 12px)';
+      }
+
+      const mw = modal.offsetWidth || Math.min(320, maxW);
+      const mh = modal.offsetHeight || 280;
+      let left = r.left - mw - gap;
       if (left < 8) left = 8;
-      if (left + mw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mw - 8);
+      let top = r.top - 8;
       if (top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mh - 8);
       if (top < 8) top = 8;
+
       modal.style.left = left + 'px';
       modal.style.top = top + 'px';
     };
@@ -1143,9 +1160,14 @@
 
     $('btnSave').addEventListener('click', doConvert);
     $('btnSettings').addEventListener('click', () => {
-      const onSettings = document.getElementById('tab-settings')?.classList.contains('active')
-        || document.getElementById('tab-export')?.classList.contains('active');
-      if (!onSettings) switchTab('settings');
+      const onLoad = document.getElementById('tab-settings')?.classList.contains('active');
+      const onExport = document.getElementById('tab-export')?.classList.contains('active');
+      if (onLoad) {
+        switchTab('export');
+      } else if (!onExport) {
+        switchTab('settings');
+      }
+      // If already on export settings, stay there (do not yank back to load settings).
     });
   }
 
@@ -1413,6 +1435,9 @@
     if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
     const btnSaveExportSettings = document.getElementById('btnSaveExportSettings');
     if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
+    document.querySelectorAll('[data-save-config]').forEach(btn => {
+      btn.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
+    });
     $('btnShutdown').addEventListener('click', shutdown);
     window.addEventListener('resize', () => { syncHeaderStickyTops(); });
 
