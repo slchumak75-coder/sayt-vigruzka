@@ -174,11 +174,11 @@
       const checked = isExportEnabled(col) ? 'checked' : '';
       return `
         <tr data-key="${escapeHtml(col.key)}">
+          <td style="text-align:center;">${escapeHtml(col.order)}</td>
+          <td>${escapeHtml(col.name || col.key)}</td>
           <td style="text-align:center;">
             <input type="checkbox" data-export-field="export" ${checked}>
           </td>
-          <td style="text-align:center;">${escapeHtml(col.order)}</td>
-          <td>${escapeHtml(col.name || col.key)}</td>
         </tr>
       `;
     }).join('');
@@ -233,6 +233,11 @@
     // keep preview header in sync
     renderDataTable();
     renderExportSettings();
+    if (field === 'order' || field === 'name') {
+      // Re-render settings so rows reflect new order/name.
+      // Safe here because this runs on "change" (blur/enter), not on every keystroke.
+      renderConfig();
+    }
   }
 
   function onDeleteColumn(e) {
@@ -539,7 +544,30 @@
   }
 
   // ---------- Category popover ----------
-  function openCategoryPopover() {
+  function positionCategoryPopover(anchorEl) {
+    const pop = document.getElementById('categoryPopover');
+    if (!pop) return;
+    const anchor = anchorEl || document.querySelector('[data-action="category-filter"]');
+    if (!anchor) {
+      pop.style.left = '20px';
+      pop.style.top = '80px';
+      return;
+    }
+    const r = anchor.getBoundingClientRect();
+    const pw = Math.min(420, window.innerWidth - 24);
+    let left = r.left;
+    let top = r.bottom + 6;
+    if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+    if (left < 8) left = 8;
+    const maxH = Math.min(window.innerHeight * 0.7, 560);
+    if (top + 220 > window.innerHeight - 8 && r.top > window.innerHeight / 2) {
+      top = Math.max(8, r.top - maxH - 6);
+    }
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+
+  function openCategoryPopover(anchorEl) {
     if (!state.inspect) {
       showToast('Сначала загрузите файл', 'error');
       return;
@@ -547,15 +575,11 @@
     state.categorySelected = state.categoryFilter || '';
     renderCategoryList();
     const pop = document.getElementById('categoryPopover');
-    const bd = document.getElementById('popoverBackdrop');
     pop.classList.remove('hidden');
-    // reuse same backdrop but only for alias popover? we need separate handling
-    // show backdrop
-    bd.classList.remove('hidden');
-    // mark which popover is open
     pop.dataset.open = '1';
+    positionCategoryPopover(anchorEl);
     const search = document.getElementById('categorySearchInput');
-    if (search) { search.value = ''; search.focus(); }
+    if (search) { search.value = ''; setTimeout(() => search.focus(), 30); }
     const repl = document.getElementById('categoryReplaceInput');
     if (repl) repl.value = '';
   }
@@ -563,9 +587,6 @@
   function closeCategoryPopover() {
     const pop = document.getElementById('categoryPopover');
     if (pop) { pop.classList.add('hidden'); pop.dataset.open = '0'; }
-    const aliasOpen = !(document.getElementById('aliasPopover').classList.contains('hidden'));
-    const bd = document.getElementById('popoverBackdrop');
-    if (!aliasOpen && bd) bd.classList.add('hidden');
   }
 
   function renderCategoryList() {
@@ -665,16 +686,24 @@
     if (resetBtn) resetBtn.addEventListener('click', resetCategoryFilter);
     if (search) search.addEventListener('input', renderCategoryList);
 
-    // Backdrop closes whichever popover is open
+    // Backdrop closes alias popover (category dropdown closes via outside click).
     const backdrop = document.getElementById('popoverBackdrop');
     if (backdrop) {
       backdrop.addEventListener('click', () => {
-        const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
         const aliasOpen = !document.getElementById('aliasPopover').classList.contains('hidden');
-        if (catOpen) closeCategoryPopover();
         if (aliasOpen) closeAliasEditor();
       });
     }
+
+    // Outside click closes category dropdown.
+    document.addEventListener('mousedown', (e) => {
+      const pop = document.getElementById('categoryPopover');
+      if (!pop || pop.dataset.open !== '1') return;
+      if (pop.contains(e.target)) return;
+      const btn = e.target.closest && e.target.closest('[data-action="category-filter"]');
+      if (btn) return;
+      closeCategoryPopover();
+    });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -723,7 +752,13 @@
 
     // Category filter button
     const catBtn = headNames.querySelector('[data-action="category-filter"]');
-    if (catBtn) catBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openCategoryPopover(); });
+    if (catBtn) catBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const pop = document.getElementById('categoryPopover');
+      if (pop && pop.dataset.open === '1') { closeCategoryPopover(); return; }
+      openCategoryPopover(catBtn);
+    });
 
     // Body
     if (!state.inspect) {
@@ -911,11 +946,9 @@
       const mh = modal.offsetHeight || 300;
       // Prefer left of the thumbnail (per UX request).
       let left = r.left - mw - 12;
-      let top = r.top;
-      if (left < 8) {
-        // Fallback to right if not enough space on the left.
-        left = r.right + 12;
-      }
+      let top = r.top - 8;
+      // Keep it on the left side; clamp to viewport instead of jumping to the right.
+      if (left < 8) left = 8;
       if (left + mw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - mw - 8);
       if (top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mh - 8);
       if (top < 8) top = 8;

@@ -73,7 +73,7 @@
                   <div class="muted">Настройте порядок, названия и синонимы столбцов для загрузки/отображения. Изменения сохраняются автоматически.</div>
                 </div>
                 <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings">Сохранить</button>
+                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings">Сохранить поля таблицы</button>
                 </div>
               </div>
 
@@ -108,7 +108,7 @@
                   <div class="muted">Отметьте столбцы, которые нужно выгружать. Порядок и названия берутся из таблицы (настройка загрузки).</div>
                 </div>
                 <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings">Сохранить</button>
+                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings">Сохранить настройки</button>
                 </div>
               </div>
 
@@ -117,9 +117,9 @@
                   <table class="data-table settings-table" id="exportSettingsTable">
                     <thead>
                     <tr>
-                      <th class="col-export-check">Выгружать</th>
                       <th class="col-num">№</th>
                       <th class="col-name">Название столбца</th>
+                      <th class="col-export-check">Выгружать</th>
                     </tr>
                     </thead>
                     <tbody id="exportSettingsBody">
@@ -140,7 +140,7 @@
   </div>
 
   <!-- Category filter/replace popover -->
-  <div id="categoryPopover" class="popover hidden" role="dialog" aria-label="Категория">
+  <div id="categoryPopover" class="dropdown-popover hidden" role="dialog" aria-label="Категория">
     <div class="popover-header">
       <div>
         <div class="popover-title">Название категории — фильтр / замена</div>

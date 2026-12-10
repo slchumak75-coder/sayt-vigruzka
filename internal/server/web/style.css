@@ -779,13 +779,13 @@ code {
   border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.22);
   padding: 6px;
-  max-width: min(520px, 72vw);
-  max-height: 80vh;
+  max-width: min(420px, 55vw);
+  max-height: 78vh;
 }
 .img-float img {
   display: block;
-  max-width: min(500px, calc(72vw - 12px));
-  max-height: calc(80vh - 12px);
+  max-width: min(400px, calc(55vw - 12px));
+  max-height: calc(78vh - 12px);
   width: auto;
   height: auto;
   border-radius: 4px;
@@ -921,3 +921,19 @@ code {
   align-items: center;
   gap: 8px;
 }
+
+/* Dropdown popover (category filter) */
+.dropdown-popover {
+  position: fixed;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  background: #fff;
+  border: 1px solid #cfd8e6;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(20,30,50,0.18);
+  z-index: 101;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dropdown-popover.hidden { display: none !important; }
