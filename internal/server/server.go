@@ -192,6 +192,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg.Normalize()
+		cfg.Migrate()
 		if err := cfg.Validate(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ошибка в конфиге: " + err.Error()})
 			return

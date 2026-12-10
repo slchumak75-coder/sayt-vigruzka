@@ -923,7 +923,8 @@
           : renderCellValue(val, col.key);
         tds += `<td><div class="cell-content">${rendered}</div></td>`;
       });
-      return `<tr data-source-row="${rowNumber}">${tds}</tr>`;
+      const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' class="is-new-item"' : '';
+      return `<tr data-source-row="${rowNumber}"${rowClass}>${tds}</tr>`;
     }).join('');
 
     tbody.querySelectorAll('[data-action="category-edit"]').forEach(button => {

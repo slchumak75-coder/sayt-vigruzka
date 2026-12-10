@@ -20,9 +20,9 @@ func TestIdentifyRunningApp(t *testing.T) {
 	}{
 		{
 			name:        "current versioned instance",
-			health:      healthResponse{OK: true, App: "sayt-vigruzka", Version: "v0.12.8"},
+			health:      healthResponse{OK: true, App: "sayt-vigruzka", Version: "v0.12.9"},
 			wantIsApp:   true,
-			wantVersion: "v0.12.8",
+			wantVersion: "v0.12.9",
 		},
 		{
 			name:         "legacy embedded app",

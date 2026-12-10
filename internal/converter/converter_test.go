@@ -184,6 +184,114 @@ func TestInspectAndConvert(t *testing.T) {
 	}
 }
 
+func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "novelty.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	headers := []string{"Наименование", "prop_new", "Дата ближайшей поставки"}
+	for i, header := range headers {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		if err := f.SetCellStr(sheet, cell, header); err != nil {
+			t.Fatalf("set source header: %v", err)
+		}
+	}
+	data := [][]string{
+		{"Новая номенклатура", "1", "2027-06-01"},
+		{"Обычная номенклатура", "0", "2027-06-02"},
+	}
+	for rowIndex, row := range data {
+		for colIndex, value := range row {
+			cell, _ := excelize.CoordinatesToCellName(colIndex+1, rowIndex+2)
+			if err := f.SetCellStr(sheet, cell, value); err != nil {
+				t.Fatalf("set source data: %v", err)
+			}
+		}
+	}
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	_ = f.Close()
+
+	cfg := config.DefaultConfig()
+	inspect, err := Inspect(sourcePath, cfg, 1, sheet)
+	if err != nil {
+		t.Fatalf("inspect source: %v", err)
+	}
+	mapping := map[string]int{}
+	for _, item := range inspect.Mapping {
+		mapping[item.TargetKey] = item.SourceIndex
+	}
+	if mapping["prop_new"] != 1 {
+		t.Fatalf("expected prop_new to auto-map to source column B, got %d", mapping["prop_new"])
+	}
+
+	includeLegend := false
+	outputPath := filepath.Join(dir, "novelty-output.xlsx")
+	_, err = Convert(cfg, ConvertRequest{
+		SourcePath:    sourcePath,
+		HeaderRow:     1,
+		SheetName:     sheet,
+		OutputPath:    outputPath,
+		IncludeLegend: &includeLegend,
+	})
+	if err != nil {
+		t.Fatalf("convert source: %v", err)
+	}
+
+	out, err := excelize.OpenFile(outputPath)
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer out.Close()
+	outSheet := out.GetSheetName(0)
+	rows, err := out.GetRows(outSheet)
+	if err != nil {
+		t.Fatalf("read output: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected header and two product rows, got %d: %v", len(rows), rows)
+	}
+	if len(rows[0]) != 27 {
+		t.Fatalf("expected 27 output columns, got %d", len(rows[0]))
+	}
+	if rows[0][13] != "Новинка" || rows[0][14] != "Дата ближайшей поставки" {
+		t.Fatalf("expected Новинка at position 14 and delivery shifted to position 15, got N:O=%q:%q", rows[0][13], rows[0][14])
+	}
+	if got, _ := out.GetCellValue(outSheet, "N2"); got != "1" {
+		t.Fatalf("expected new-item flag in N2, got %q", got)
+	}
+	if got, _ := out.GetCellValue(outSheet, "O2"); got != "2027-06-01" {
+		t.Fatalf("expected delivery date shifted to O2, got %q", got)
+	}
+
+	rowStyle, err := out.GetCellStyle(outSheet, "A2")
+	if err != nil {
+		t.Fatalf("get highlighted row style: %v", err)
+	}
+	if rowStyle == 0 {
+		t.Fatal("expected the row with Новинка=1 to have a fill style")
+	}
+	for _, cell := range []string{"N2", "AA2"} {
+		got, err := out.GetCellStyle(outSheet, cell)
+		if err != nil {
+			t.Fatalf("get style for %s: %v", cell, err)
+		}
+		if got != rowStyle {
+			t.Fatalf("expected %s to share the highlighted row style %d, got %d", cell, rowStyle, got)
+		}
+	}
+	for _, cell := range []string{"A3", "N3", "AA3"} {
+		got, err := out.GetCellStyle(outSheet, cell)
+		if err != nil {
+			t.Fatalf("get style for normal row %s: %v", cell, err)
+		}
+		if got != 0 {
+			t.Fatalf("expected row with Новинка=0 to remain unhighlighted at %s, got style %d", cell, got)
+		}
+	}
+}
+
 func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "categories.xlsx")

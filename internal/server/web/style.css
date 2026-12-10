@@ -450,6 +450,12 @@ code {
   z-index: 3;
   border-right: 1px solid #cfd7e3;
 }
+.data-table tbody tr.is-new-item td {
+  background-color: #fff2cc;
+}
+.data-table tbody tr.is-new-item:hover td {
+  background-color: #ffedb5;
+}
 .data-table thead th.row-num-head {
   width: 46px;
   min-width: 46px;

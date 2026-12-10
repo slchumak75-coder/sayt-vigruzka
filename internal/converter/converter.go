@@ -317,6 +317,34 @@ func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	return false
 }
 
+const noveltyColumnKey = "prop_new"
+
+func sourceColumnForTarget(key string, cfg config.Config, sourceCols []SourceColumn, mapping map[string]int) int {
+	if mapping != nil {
+		if index, ok := mapping[key]; ok {
+			return index
+		}
+	}
+	for _, target := range cfg.Columns {
+		if !strings.EqualFold(strings.TrimSpace(target.Key), key) {
+			continue
+		}
+		for _, source := range sourceCols {
+			if strings.TrimSpace(source.Header) == "" {
+				continue
+			}
+			if targetMatches(target, config.NormalizeHeader(source.Header)) {
+				return source.Index
+			}
+		}
+	}
+	return -1
+}
+
+func isNoveltyRow(row []string, sourceIndex int) bool {
+	return sourceIndex >= 0 && sourceIndex < len(row) && strings.TrimSpace(row[sourceIndex]) == "1"
+}
+
 func rowHasContent(row []string) bool {
 	for _, c := range row {
 		if strings.TrimSpace(c) != "" {
@@ -516,6 +544,10 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			finalMapping[t.Key] = -1
 		}
 	}
+	noveltySourceIndex, noveltyMapped := finalMapping[noveltyColumnKey]
+	if !noveltyMapped {
+		noveltySourceIndex = sourceColumnForTarget(noveltyColumnKey, cfg, sourceCols, req.Mapping)
+	}
 
 	// Build output
 	out := excelize.NewFile()
@@ -535,6 +567,12 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	legendNameStyle, _ := out.NewStyle(&excelize.Style{
 		Font: &excelize.Font{Italic: true, Color: "#444444"},
 	})
+	noveltyRowStyle, err := out.NewStyle(&excelize.Style{
+		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"#FFF2CC"}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create novelty row style: %w", err)
+	}
 
 	// Header row
 	for i, t := range targets {
@@ -587,6 +625,13 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			cell, _ := excelize.CoordinatesToCellName(colIdx+1, outRow)
 			// Use SetCellStr to preserve values exactly (barcodes, dates, decimals with comma).
 			_ = out.SetCellStr(outSheetName, cell, val)
+		}
+		if isNoveltyRow(srcRow, noveltySourceIndex) {
+			startCell, _ := excelize.CoordinatesToCellName(1, outRow)
+			endCell, _ := excelize.CoordinatesToCellName(len(targets), outRow)
+			if err := out.SetCellStyle(outSheetName, startCell, endCell, noveltyRowStyle); err != nil {
+				return nil, fmt.Errorf("highlight novelty row %d: %w", i+1, err)
+			}
 		}
 		outRow++
 		rowsConverted++

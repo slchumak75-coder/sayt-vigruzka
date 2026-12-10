@@ -2,6 +2,8 @@ package config
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -28,5 +30,84 @@ func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
 	}
 	if _, ok := roundTrip.Settings["column_widths"]; !ok {
 		t.Fatalf("column widths were not saved: %s", encoded)
+	}
+}
+
+func TestDefaultConfigPlacesNoveltyAtPosition14(t *testing.T) {
+	cfg := DefaultConfig()
+	columns := cfg.AllColumnsSorted()
+	if len(columns) != 27 {
+		t.Fatalf("expected 27 default columns, got %d", len(columns))
+	}
+	if columns[13].Key != noveltyColumnKey || columns[13].Name != "Новинка" || columns[13].Order != 14 {
+		t.Fatalf("expected Новинка at position 14, got %+v", columns[13])
+	}
+	if columns[14].Key != "delivery" || columns[14].Order != 15 {
+		t.Fatalf("expected delivery immediately after novelty at position 15, got %+v", columns[14])
+	}
+	if columns[len(columns)-1].Key != "media_video" || columns[len(columns)-1].Order != 27 {
+		t.Fatalf("expected media_video shifted to position 27, got %+v", columns[len(columns)-1])
+	}
+}
+
+func TestEnsureExistsMigratesLegacyConfigWithNoveltyAtPosition14(t *testing.T) {
+	legacy := DefaultConfig()
+	legacy.Columns = make([]Column, 0, len(legacy.Columns)-1)
+	for _, col := range DefaultConfig().Columns {
+		if col.Key == noveltyColumnKey {
+			continue
+		}
+		if col.Order > noveltyColumnOrder {
+			col.Order--
+		}
+		if col.Key == "delivery" {
+			col.Name = "Дата поставки пользователя"
+		}
+		legacy.Columns = append(legacy.Columns, col)
+	}
+	legacy.Settings.ColumnWidths = map[string]int{"name": 245}
+	legacy.Normalize()
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	legacyData, err := json.MarshalIndent(legacy, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal legacy config: %v", err)
+	}
+	if err := os.WriteFile(path, legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy config: %v", err)
+	}
+
+	cfg, err := EnsureExists(path)
+	if err != nil {
+		t.Fatalf("ensure config: %v", err)
+	}
+	columns := cfg.AllColumnsSorted()
+	if len(columns) != 27 {
+		t.Fatalf("expected migrated config to have 27 columns, got %d", len(columns))
+	}
+	if columns[13].Key != noveltyColumnKey || columns[13].Order != 14 {
+		t.Fatalf("expected migrated Новинка at position 14, got %+v", columns[13])
+	}
+	if columns[14].Key != "delivery" || columns[14].Order != 15 || columns[14].Name != "Дата поставки пользователя" {
+		t.Fatalf("expected user's delivery column to shift to position 15 without resetting its name, got %+v", columns[14])
+	}
+	if cfg.Settings.ColumnWidths["name"] != 245 {
+		t.Fatalf("column width preference was lost: %+v", cfg.Settings.ColumnWidths)
+	}
+
+	storedData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read migrated config: %v", err)
+	}
+	var stored Config
+	if err := json.Unmarshal(storedData, &stored); err != nil {
+		t.Fatalf("unmarshal migrated config: %v", err)
+	}
+	storedColumns := stored.AllColumnsSorted()
+	if len(storedColumns) != 27 {
+		t.Fatalf("migrated config was not persisted with 27 columns: got %d", len(storedColumns))
+	}
+	if storedColumns[13].Key != noveltyColumnKey {
+		t.Fatalf("migrated config was not persisted with prop_new at position 14: %+v", storedColumns[13])
 	}
 }

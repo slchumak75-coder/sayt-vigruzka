@@ -223,6 +223,21 @@
     },
     {
       "order": 14,
+      "key": "prop_new",
+      "name": "Новинка",
+      "enabled": true,
+      "aliases": [
+        "prop_new",
+        "новинка",
+        "новый товар",
+        "new",
+        "new_item",
+        "new_product",
+        "is_new"
+      ]
+    },
+    {
+      "order": 15,
       "key": "delivery",
       "name": "Дата ближайшей поставки",
       "enabled": true,
@@ -237,7 +252,7 @@
       ]
     },
     {
-      "order": 15,
+      "order": 16,
       "key": "brand",
       "name": "Бренд",
       "enabled": true,
@@ -252,7 +267,7 @@
       ]
     },
     {
-      "order": 16,
+      "order": 17,
       "key": "country",
       "name": "Страна изготовитель",
       "enabled": true,
@@ -268,7 +283,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 18,
       "key": "prop_manufacturer",
       "name": "Производитель",
       "enabled": true,
@@ -281,7 +296,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 19,
       "key": "prop_importer",
       "name": "Импортер",
       "enabled": true,
@@ -294,7 +309,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 20,
       "key": "description_short",
       "name": "Краткая характеристика",
       "enabled": true,
@@ -309,7 +324,7 @@
       ]
     },
     {
-      "order": 20,
+      "order": 21,
       "key": "description",
       "name": "Полная характеристика",
       "enabled": true,
@@ -324,7 +339,7 @@
       ]
     },
     {
-      "order": 21,
+      "order": 22,
       "key": "prop_warranty",
       "name": "Срок гарантии в месяцах",
       "enabled": true,
@@ -339,7 +354,7 @@
       ]
     },
     {
-      "order": 22,
+      "order": 23,
       "key": "prop_length",
       "name": "Длина товара в метрах",
       "enabled": true,
@@ -353,7 +368,7 @@
       ]
     },
     {
-      "order": 23,
+      "order": 24,
       "key": "prop_width",
       "name": "Ширина товара в метрах",
       "enabled": true,
@@ -367,7 +382,7 @@
       ]
     },
     {
-      "order": 24,
+      "order": 25,
       "key": "prop_height",
       "name": "Высота товара в метрах",
       "enabled": true,
@@ -381,7 +396,7 @@
       ]
     },
     {
-      "order": 25,
+      "order": 26,
       "key": "prop_weight_gross",
       "name": "Вес брутто в кг",
       "enabled": true,
@@ -397,7 +412,7 @@
       ]
     },
     {
-      "order": 26,
+      "order": 27,
       "key": "media_video",
       "name": "Ссылка на видео",
       "enabled": true,
