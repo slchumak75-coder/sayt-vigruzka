@@ -133,6 +133,28 @@ code {
   background: var(--border-light);
   margin: 0 4px;
 }
+.template-mode-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid #c8d3e2;
+  border-radius: 6px;
+  background: #f4f7fb;
+  color: #2f4463;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.template-mode-control input {
+  margin: 0;
+  accent-color: var(--primary);
+}
+.template-mode-control small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
 
 /* Main */
 .main {
@@ -468,6 +490,34 @@ code {
 }
 .data-table tbody tr.is-new-item:hover td {
   background-color: #ffedb5;
+}
+.data-table tbody td.template-barcode-selected,
+.data-table tbody tr:hover td.template-barcode-selected,
+.data-table tbody tr.is-new-item td.template-barcode-selected,
+.data-table tbody tr.is-new-item:hover td.template-barcode-selected {
+  background-color: #e6e6e6;
+}
+.template-name-toggle {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.template-name-toggle:hover,
+.template-name-toggle.is-selected {
+  color: #1f5fbf;
+  text-decoration: underline;
+}
+.template-name-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .data-table thead th.row-num-head {
   width: 46px;

@@ -7,8 +7,9 @@
 *.so
 *.dylib
 
-# Local runtime config (created next to exe)
+# Local runtime config and saved product template (created next to exe)
 /config.json
+/template.json
 
 # OS / editor
 .DS_Store

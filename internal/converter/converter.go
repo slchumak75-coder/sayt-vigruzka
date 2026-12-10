@@ -60,6 +60,8 @@ type ConvertRequest struct {
 	IncludeLegend        *bool             `json:"include_legend"`        // nil = use config default
 	CategoryReplacements map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
 	CategoryOverrides    map[int]string    `json:"category_overrides"`    // worksheet row number -> category (applied to one product)
+	TemplateMode         bool              `json:"template_mode"`
+	TemplateCategories   map[string]string `json:"template_categories,omitempty"` // barcode -> category; also filters rows when TemplateMode is enabled
 }
 
 // ConvertResult is the outcome of conversion.
@@ -540,6 +542,21 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		noveltySourceIndex = sourceColumnForTarget(noveltyColumnKey, cfg, sourceCols, req.Mapping)
 	}
 
+	barcodeSourceIndex := -1
+	if req.TemplateMode {
+		if len(req.TemplateCategories) == 0 {
+			return nil, fmt.Errorf("template mode is enabled but the template is empty")
+		}
+		if index, ok := finalMapping["barcode"]; ok && index >= 0 {
+			barcodeSourceIndex = index
+		} else {
+			barcodeSourceIndex = sourceColumnForTarget("barcode", cfg, sourceCols, req.Mapping)
+		}
+		if barcodeSourceIndex < 0 {
+			return nil, fmt.Errorf("barcode column is not mapped; template matching requires a barcode column")
+		}
+	}
+
 	// Build output
 	out := excelize.NewFile()
 	defer func() { _ = out.Close() }()
@@ -589,19 +606,33 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		if !rowHasContent(srcRow) {
 			continue
 		}
+		templateCategory := ""
+		if req.TemplateMode {
+			barcode := ""
+			if barcodeSourceIndex >= 0 && barcodeSourceIndex < len(srcRow) {
+				barcode = strings.TrimSpace(srcRow[barcodeSourceIndex])
+			}
+			var matched bool
+			templateCategory, matched = req.TemplateCategories[barcode]
+			if barcode == "" || !matched {
+				continue
+			}
+		}
 		for colIdx, t := range targets {
 			srcIdx, ok := finalMapping[t.Key]
-			if !ok || srcIdx < 0 {
+			val := ""
+			if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
+				val = srcRow[srcIdx]
+			} else if t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "" {
 				continue
 			}
-			if srcIdx >= len(srcRow) {
-				continue
-			}
-			val := srcRow[srcIdx]
-			// Apply a one-row override first; keep the legacy value-wide replacement as fallback.
+			// A manual per-row edit is explicit; otherwise the template category
+			// takes precedence over the category in the source workbook.
 			if t.Key == "parentid_name1" {
 				if replacement, ok := req.CategoryOverrides[i+1]; ok {
 					val = replacement
+				} else if req.TemplateMode && templateCategory != "" {
+					val = templateCategory
 				} else if len(req.CategoryReplacements) > 0 {
 					if repl, ok := req.CategoryReplacements[val]; ok {
 						val = repl

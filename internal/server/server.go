@@ -34,6 +34,7 @@ type Server struct {
 	cfgPath    string
 	cfg        config.Config
 	mu         sync.Mutex
+	templateMu sync.Mutex
 	uploads    map[string]uploadEntry
 	outputs    map[string]outputEntry
 	workDir    string
@@ -76,6 +77,8 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/config/reset", s.handleConfigReset)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
+	mux.HandleFunc("/api/template", s.handleTemplate)
+	mux.HandleFunc("/api/template/import", s.handleTemplateImport)
 	mux.HandleFunc("/api/categories", s.handleCategories)
 	mux.HandleFunc("/api/convert", s.handleConvert)
 	mux.HandleFunc("/api/download/", s.handleDownload)
@@ -345,6 +348,7 @@ type convertRequest struct {
 	IncludeLegend        *bool             `json:"include_legend"`
 	CategoryReplacements map[string]string `json:"category_replacements"`
 	CategoryOverrides    map[int]string    `json:"category_overrides"`
+	TemplateMode         bool              `json:"template_mode"`
 }
 
 func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
@@ -375,6 +379,23 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var templateCategories map[string]string
+	if req.TemplateMode {
+		items, err := s.readTemplate()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось загрузить шаблон: " + err.Error()})
+			return
+		}
+		if len(items) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Режим шаблона включён, но шаблон пуст. Сначала загрузите или заполните шаблон."})
+			return
+		}
+		templateCategories = make(map[string]string, len(items))
+		for _, item := range items {
+			templateCategories[item.Barcode] = item.Category
+		}
+	}
+
 	outName := converter.DefaultOutputName(entry.Name)
 	outID := randomID()
 	outPath := filepath.Join(s.workDir, "out_"+outID+"_"+sanitizeName(outName))
@@ -388,6 +409,8 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		IncludeLegend:        req.IncludeLegend,
 		CategoryReplacements: req.CategoryReplacements,
 		CategoryOverrides:    req.CategoryOverrides,
+		TemplateMode:         req.TemplateMode,
+		TemplateCategories:   templateCategories,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка конвертации: " + err.Error()})

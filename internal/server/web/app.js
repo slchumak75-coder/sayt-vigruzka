@@ -18,6 +18,13 @@
     categoryOptionsKey: '',
     categoryOptionsLoading: false,
     categoryRequest: 0,
+    templateItems: [],
+    templateByBarcode: new Map(),
+    templateMode: false,
+    templateEditingSourceToken: null,
+    templateDirty: false,
+    templateRevision: 0,
+    templateSavePromise: null,
     tableRows: [],
     tableColumns: [],
     renderedTableRange: null,
@@ -61,6 +68,100 @@
       throw new Error(msg);
     }
     return data;
+  }
+
+  function normalizeBarcode(value) {
+    return String(value ?? '').trim();
+  }
+
+  function rebuildTemplateIndex() {
+    const byBarcode = new Map();
+    state.templateItems.forEach((item) => {
+      const barcode = normalizeBarcode(item.barcode);
+      if (!barcode) return;
+      byBarcode.set(barcode, {
+        category: String(item.category ?? ''),
+        barcode,
+        article: String(item.article ?? ''),
+      });
+    });
+    state.templateByBarcode = byBarcode;
+  }
+
+  function setTemplateItems(items, dirty = false) {
+    state.templateItems = (Array.isArray(items) ? items : [])
+      .map(item => ({
+        category: String(item.category ?? '').trim(),
+        barcode: normalizeBarcode(item.barcode),
+        article: String(item.article ?? '').trim(),
+      }))
+      .filter(item => item.barcode !== '');
+    rebuildTemplateIndex();
+    state.templateDirty = dirty;
+    state.templateRevision++;
+    updateTemplateToolbar();
+  }
+
+  function getTemplateItem(barcode) {
+    return state.templateByBarcode.get(normalizeBarcode(barcode)) || null;
+  }
+
+  function shouldFilterByTemplate() {
+    return state.templateMode
+      && state.templateItems.length > 0
+      && state.templateEditingSourceToken !== state.sourceToken;
+  }
+
+  function updateTemplateToolbar() {
+    const count = $('templateCount');
+    if (count) {
+      const base = state.templateItems.length + ' поз.';
+      count.textContent = state.templateDirty ? base + ' · не сохранено' : base;
+      count.title = 'Позиции в шаблоне: ' + state.templateItems.length;
+    }
+    const toggle = $('templateModeToggle');
+    if (toggle && toggle.checked !== state.templateMode) toggle.checked = state.templateMode;
+  }
+
+  async function loadTemplate() {
+    const result = await api('/api/template');
+    setTemplateItems(result.items || [], false);
+  }
+
+  async function saveTemplate(silent = false) {
+    if (state.templateSavePromise) {
+      try {
+        await state.templateSavePromise;
+      } catch (err) {
+        if (!silent) throw err;
+        return false;
+      }
+      if (state.templateDirty) return saveTemplate(silent);
+      return true;
+    }
+    if (!state.templateDirty) return true;
+
+    const revision = state.templateRevision;
+    const payload = JSON.stringify({ version: 1, items: state.templateItems });
+    const request = api('/api/template', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+    }).then(() => {
+      if (state.templateRevision === revision) state.templateDirty = false;
+      updateTemplateToolbar();
+    }).finally(() => {
+      if (state.templateSavePromise === request) state.templateSavePromise = null;
+    });
+    state.templateSavePromise = request;
+    try {
+      await request;
+    } catch (err) {
+      if (!silent) throw err;
+      return false;
+    }
+    if (state.templateDirty) return saveTemplate(silent);
+    return true;
   }
 
   function setBusy(v) {
@@ -599,6 +700,10 @@
     if (Object.prototype.hasOwnProperty.call(state.categoryOverrides, key)) {
       return String(state.categoryOverrides[key] ?? '');
     }
+    if (state.templateMode) {
+      const templateItem = getTemplateItem(getMappedRowValue(row, 'barcode'));
+      if (templateItem && templateItem.category) return templateItem.category;
+    }
     return getRawCategoryValue(row);
   }
 
@@ -610,14 +715,17 @@
 
   function getUniqueCategories() {
     const key = getCategoryOptionsKey();
-    if (state.categoryOptionsKey === key) {
+    if (!state.templateMode && state.categoryOptionsKey === key) {
       return state.categoryOptions.slice().sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
     }
 
     const seen = new Set();
     const values = [];
-    (state.inspect?.source?.preview_rows || []).forEach((row) => {
-      const value = getRawCategoryValue(row).trim();
+    (state.inspect?.source?.preview_rows || []).forEach((row, previewIndex) => {
+      const rowNumber = getSourceRowNumber(previewIndex);
+      const value = (state.templateMode
+        ? getEffectiveCategoryValue(row, rowNumber)
+        : getRawCategoryValue(row)).trim();
       if (!value || seen.has(value)) return;
       seen.add(value);
       values.push(value);
@@ -633,6 +741,7 @@
     for (let previewIndex = 0; previewIndex < rows.length; previewIndex++) {
       const row = rows[previewIndex];
       const rowNumber = getSourceRowNumber(previewIndex);
+      if (shouldFilterByTemplate() && !getTemplateItem(getMappedRowValue(row, 'barcode'))) continue;
       const category = getEffectiveCategoryValue(row, rowNumber);
       if (filter && category.trim() !== filter) continue;
       filtered.push({ row, previewIndex, rowNumber, category });
@@ -932,9 +1041,18 @@
     const allRows = state.inspect.source.preview_rows || [];
     state.tableRows = getFilteredPreviewRows();
     if (state.tableRows.length === 0) {
-      const msg = allRows.length === 0
-        ? { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' }
-        : { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
+      let msg;
+      if (allRows.length === 0) {
+        msg = { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' };
+      } else if (state.categoryFilter) {
+        msg = { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
+      } else if (shouldFilterByTemplate()) {
+        msg = state.mapping.barcode === undefined || state.mapping.barcode < 0
+          ? { title: 'Не сопоставлен столбец штрихкода', text: 'Укажите в сопоставлении столбец со штрихкодами, чтобы применить шаблон.' }
+          : { title: 'Нет совпадений по штрихкоду шаблона', text: 'В загруженном файле не найдены товары из текущего шаблона.' };
+      } else {
+        msg = { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
+      }
       tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">${msg.title}</div><div class="empty-text">${msg.text}</div></div></td></tr>`;
       updateStatusBar();
       return;
@@ -990,15 +1108,60 @@
     // Use the filtered display index for numbering; keep previewIndex for source-row edits.
     const { row, rowNumber, previewIndex } = entry;
     let tds = `<td class="row-num-cell">${displayIndex + 1}</td>`;
+    const barcode = normalizeBarcode(getMappedRowValue(row, 'barcode'));
+    const templateSelected = !!getTemplateItem(barcode);
     targets.forEach((col) => {
       const val = getMappedRowValue(row, col.key);
-      const rendered = col.key === 'parentid_name1'
-        ? renderCategoryCell(val, row, rowNumber, previewIndex)
-        : renderCellValue(val, col.key);
-      tds += `<td><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
+      let rendered;
+      if (col.key === 'parentid_name1') {
+        rendered = renderCategoryCell(val, row, rowNumber, previewIndex);
+      } else if (col.key === 'name' && state.templateMode && val.trim()) {
+        const selectedClass = templateSelected ? ' is-selected' : '';
+        const actionTitle = templateSelected ? 'Убрать товар из шаблона' : 'Добавить товар в шаблон';
+        rendered = `<button type="button" class="template-name-toggle${selectedClass}" data-action="template-toggle" data-preview-index="${previewIndex}" data-source-row="${rowNumber}" aria-pressed="${templateSelected}" title="${actionTitle}">${escapeHtml(val)}</button>`;
+      } else {
+        rendered = renderCellValue(val, col.key);
+      }
+      const cellClass = col.key === 'barcode' && templateSelected ? ' class="template-barcode-selected"' : '';
+      tds += `<td${cellClass}><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
     });
     const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' is-new-item' : '';
     return `<tr class="data-row${rowClass}" data-source-row="${rowNumber}">${tds}</tr>`;
+  }
+
+  function toggleTemplateRow(previewIndex) {
+    if (!state.templateMode) return;
+    const row = state.inspect?.source?.preview_rows?.[previewIndex];
+    if (!row) return;
+    const rowNumber = getSourceRowNumber(previewIndex);
+    const barcode = normalizeBarcode(getMappedRowValue(row, 'barcode'));
+    if (!barcode) {
+      showToast('Нельзя добавить товар без штрихкода. Сопоставьте столбец «Штрихкод».', 'error');
+      return;
+    }
+
+    if (state.templateByBarcode.has(barcode)) {
+      state.templateItems = state.templateItems.filter(item => normalizeBarcode(item.barcode) !== barcode);
+      rebuildTemplateIndex();
+      state.templateDirty = true;
+      state.templateRevision++;
+      updateTemplateToolbar();
+      renderDataTable();
+      showToast('Товар удалён из шаблона', 'success');
+      return;
+    }
+
+    state.templateItems.push({
+      category: getEffectiveCategoryValue(row, rowNumber).trim(),
+      barcode,
+      article: getMappedRowValue(row, 'vendor_code').trim(),
+    });
+    rebuildTemplateIndex();
+    state.templateDirty = true;
+    state.templateRevision++;
+    updateTemplateToolbar();
+    renderDataTable();
+    showToast('Товар добавлен в шаблон', 'success');
   }
 
   function initDataTableInteractions() {
@@ -1019,6 +1182,14 @@
     tbody.addEventListener('click', (event) => {
       const target = event.target;
       if (!target || typeof target.closest !== 'function') return;
+      const templateButton = target.closest('[data-action="template-toggle"]');
+      if (templateButton && tbody.contains(templateButton)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const previewIndex = Number(templateButton.getAttribute('data-preview-index'));
+        if (Number.isInteger(previewIndex)) toggleTemplateRow(previewIndex);
+        return;
+      }
       const button = target.closest('[data-action="category-edit"]');
       if (button && tbody.contains(button)) {
         event.preventDefault();
@@ -1046,11 +1217,15 @@
   }
 
   function renderCategoryCell(value, row, rowNumber, previewIndex) {
-    if (getCategorySourceIndex() < 0) return renderCellValue(value, 'parentid_name1');
+    const templateItem = state.templateMode ? getTemplateItem(getMappedRowValue(row, 'barcode')) : null;
+    const templateCategory = templateItem && templateItem.category ? templateItem.category : '';
+    if (getCategorySourceIndex() < 0) return renderCellValue(templateCategory || value, 'parentid_name1');
     const key = String(rowNumber);
     const hasOverride = Object.prototype.hasOwnProperty.call(state.categoryOverrides, key);
     const original = String(value ?? '').trim();
-    const category = hasOverride ? String(state.categoryOverrides[key] ?? '') : String(value ?? '');
+    const category = hasOverride
+      ? String(state.categoryOverrides[key] ?? '')
+      : (templateCategory || String(value ?? ''));
     const productName = getMappedRowValue(row, 'name').trim();
     const article = getMappedRowValue(row, 'vendor_code').trim();
     const itemLabel = [productName, article ? 'Артикул: ' + article : ''].filter(Boolean).join(' · ')
@@ -1109,7 +1284,10 @@
 
     const src = state.inspect.source;
     if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
-    if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(String(src.total_rows)); rowsBadge.className = 'status-item'; }
+    const rowCountLabel = shouldFilterByTemplate()
+      ? state.tableRows.length + ' / ' + src.total_rows
+      : String(src.total_rows);
+    if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(rowCountLabel); rowsBadge.className = 'status-item'; }
 
     const targets = getTargetColumnsForTable();
     let mapped = 0;
@@ -1379,6 +1557,66 @@
   }
 
   // ---------- File upload / inspect / convert ----------
+  async function handleTemplateFile(file) {
+    if (!file.name || !file.name.toLowerCase().endsWith('.xlsx')) {
+      showToast('Поддерживаются только файлы шаблона .xlsx', 'error');
+      return;
+    }
+    try {
+      setBusy(true);
+      await saveTemplate(false);
+      const form = new FormData();
+      form.append('file', file);
+      const result = await api('/api/template/import', { method: 'POST', body: form });
+      setTemplateItems(result.items || [], false);
+      state.templateEditingSourceToken = null;
+      renderDataTable();
+      showToast('Шаблон загружен и сохранён', 'success');
+    } catch (err) {
+      showToast('Не удалось загрузить шаблон: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+      $('templateFileInput').value = '';
+    }
+  }
+
+  function persistTemplateOnPageHide() {
+    if (!state.templateDirty) return;
+    const body = JSON.stringify({ version: 1, items: state.templateItems });
+    const blob = new Blob([body], { type: 'application/json' });
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon('/api/template', blob);
+    } else {
+      void fetch('/api/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true,
+      });
+    }
+  }
+
+  function initTemplateControls() {
+    $('btnLoadTemplate').addEventListener('click', () => $('templateFileInput').click());
+    $('templateFileInput').addEventListener('change', () => {
+      const file = $('templateFileInput').files && $('templateFileInput').files[0];
+      if (file) void handleTemplateFile(file);
+    });
+    $('templateModeToggle').addEventListener('change', (event) => {
+      state.templateMode = !!event.target.checked;
+      state.templateEditingSourceToken = state.templateMode && state.templateItems.length === 0
+        ? state.sourceToken
+        : null;
+      updateTemplateToolbar();
+      renderDataTable();
+    });
+    updateTemplateToolbar();
+    window.setInterval(() => {
+      if (state.templateDirty) void saveTemplate(true);
+    }, 60_000);
+    window.addEventListener('pagehide', persistTemplateOnPageHide);
+  }
+
   function initUpload() {
     $('btnLoad').addEventListener('click', () => $('fileInput').click());
     $('fileInput').addEventListener('change', () => {
@@ -1417,6 +1655,10 @@
       showToast('Поддерживаются только файлы .xlsx', 'error');
       return;
     }
+    const wasTemplateEditingThisSource = isReinspect
+      && state.templateMode
+      && state.sourceToken !== null
+      && state.templateEditingSourceToken === state.sourceToken;
     state.lastFile = file;
 
     try {
@@ -1433,6 +1675,10 @@
       const res = await api('/api/inspect', { method: 'POST', body: form });
       state.sourceToken = res.source_token;
       state.inspect = res.result;
+      state.templateEditingSourceToken = state.templateMode
+        && (state.templateItems.length === 0 || wasTemplateEditingThisSource)
+        ? state.sourceToken
+        : null;
       state.categoryFilter = '';
       state.categorySelected = '';
       state.categoryPopoverMode = 'filter';
@@ -1497,8 +1743,9 @@
       setBusy(true);
       $('btnSave').disabled = true;
 
-      // Ensure latest config (order/names/export checkboxes) is saved before conversion.
+      // Ensure current edits are saved before conversion.
       await flushConfigSave({ silent: true });
+      if (state.templateMode) await saveTemplate(false);
 
       const payload = {
         source_token: state.sourceToken,
@@ -1506,6 +1753,7 @@
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
         category_overrides: state.categoryOverrides,
+        template_mode: state.templateMode,
       };
 
       const res = await api('/api/convert', {
@@ -1624,6 +1872,12 @@
   async function shutdown() {
     if (!confirm('Остановить программу?')) return;
     try {
+      await saveTemplate(false);
+    } catch (err) {
+      showToast('Не удалось сохранить шаблон. Программа не остановлена: ' + err.message, 'error');
+      return;
+    }
+    try {
       await api('/api/shutdown', { method: 'POST' });
     } catch (e) {
       // server may already be down
@@ -1651,6 +1905,7 @@
   async function init() {
     initTabs();
     initUpload();
+    initTemplateControls();
     initAliasPopover();
     initCategoryPopover();
     initDataTableInteractions();
@@ -1684,6 +1939,11 @@
       await loadConfig();
     } catch (err) {
       showToast('Не удалось загрузить конфиг: ' + err.message, 'error');
+    }
+    try {
+      await loadTemplate();
+    } catch (err) {
+      showToast('Не удалось загрузить сохранённый шаблон: ' + err.message, 'error');
     }
 
     // default header row from config

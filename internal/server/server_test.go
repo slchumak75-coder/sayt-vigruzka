@@ -13,7 +13,7 @@ import (
 )
 
 func TestRouterReportsVersionAndDisablesStaticCaching(t *testing.T) {
-	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "v0.12.11")
+	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "v0.12.12")
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestRouterReportsVersionAndDisablesStaticCaching(t *testing.T) {
 	if err := json.Unmarshal(healthResponse.Body.Bytes(), &health); err != nil {
 		t.Fatalf("decode health response: %v", err)
 	}
-	if health["app"] != "sayt-vigruzka" || health["version"] != "v0.12.11" {
+	if health["app"] != "sayt-vigruzka" || health["version"] != "v0.12.12" {
 		t.Fatalf("unexpected health response: %v", health)
 	}
 
@@ -62,7 +62,7 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 		t.Fatalf("marshal legacy config: %v", err)
 	}
 
-	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "v0.12.11")
+	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "v0.12.12")
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}

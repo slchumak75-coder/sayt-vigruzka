@@ -1,0 +1,127 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
+	"github.com/xuri/excelize/v2"
+)
+
+func TestTemplateImportAndSaveEndpoints(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	srv, err := New(cfgPath, config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	handler := srv.Router()
+
+	workbook := excelize.NewFile()
+	sheet := workbook.GetSheetName(0)
+	for column, value := range []string{"Название категории", "Штрихкод", "Артикул"} {
+		cell, _ := excelize.CoordinatesToCellName(column+1, 1)
+		if err := workbook.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatalf("set header: %v", err)
+		}
+	}
+	for column, value := range []string{"Освещение", "000123", "LAMP-1"} {
+		cell, _ := excelize.CoordinatesToCellName(column+1, 2)
+		if err := workbook.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatalf("set data: %v", err)
+		}
+	}
+	workbookPath := filepath.Join(dir, "template.xlsx")
+	if err := workbook.SaveAs(workbookPath); err != nil {
+		t.Fatalf("save workbook: %v", err)
+	}
+	if err := workbook.Close(); err != nil {
+		t.Fatalf("close workbook: %v", err)
+	}
+	workbookBytes, err := os.ReadFile(workbookPath)
+	if err != nil {
+		t.Fatalf("read workbook: %v", err)
+	}
+
+	var requestBody bytes.Buffer
+	multipartWriter := multipart.NewWriter(&requestBody)
+	filePart, err := multipartWriter.CreateFormFile("file", "template.xlsx")
+	if err != nil {
+		t.Fatalf("create file part: %v", err)
+	}
+	if _, err := io.Copy(filePart, bytes.NewReader(workbookBytes)); err != nil {
+		t.Fatalf("write upload: %v", err)
+	}
+	if err := multipartWriter.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+
+	importResponse := httptest.NewRecorder()
+	handler.ServeHTTP(importResponse, httptest.NewRequest(http.MethodPost, "/api/template/import", &requestBody))
+	if importResponse.Code != http.StatusOK {
+		t.Fatalf("template import status = %d, body=%s", importResponse.Code, importResponse.Body.String())
+	}
+	var imported struct {
+		Items []templateItem `json:"items"`
+	}
+	if err := json.Unmarshal(importResponse.Body.Bytes(), &imported); err != nil {
+		t.Fatalf("decode import response: %v", err)
+	}
+	if len(imported.Items) != 1 || imported.Items[0] != (templateItem{Category: "Освещение", Barcode: "000123", Article: "LAMP-1"}) {
+		t.Fatalf("unexpected imported template: %+v", imported.Items)
+	}
+
+	savedBytes, err := os.ReadFile(filepath.Join(dir, "template.json"))
+	if err != nil {
+		t.Fatalf("read persisted template: %v", err)
+	}
+	var persisted templateFile
+	if err := json.Unmarshal(savedBytes, &persisted); err != nil {
+		t.Fatalf("decode persisted template: %v", err)
+	}
+	if len(persisted.Items) != 1 || persisted.Items[0].Barcode != "000123" {
+		t.Fatalf("unexpected persisted template: %+v", persisted.Items)
+	}
+
+	updated, err := json.Marshal(templateFile{Version: 1, Items: []templateItem{{Category: "Новая категория", Barcode: "000999", Article: "NEW-1"}}})
+	if err != nil {
+		t.Fatalf("marshal updated template: %v", err)
+	}
+	updateResponse := httptest.NewRecorder()
+	handler.ServeHTTP(updateResponse, httptest.NewRequest(http.MethodPost, "/api/template", bytes.NewReader(updated)))
+	if updateResponse.Code != http.StatusOK {
+		t.Fatalf("template save status = %d, body=%s", updateResponse.Code, updateResponse.Body.String())
+	}
+
+	getResponse := httptest.NewRecorder()
+	handler.ServeHTTP(getResponse, httptest.NewRequest(http.MethodGet, "/api/template", nil))
+	if getResponse.Code != http.StatusOK {
+		t.Fatalf("template load status = %d, body=%s", getResponse.Code, getResponse.Body.String())
+	}
+	var loaded struct {
+		Items []templateItem `json:"items"`
+	}
+	if err := json.Unmarshal(getResponse.Body.Bytes(), &loaded); err != nil {
+		t.Fatalf("decode saved template: %v", err)
+	}
+	if len(loaded.Items) != 1 || loaded.Items[0] != (templateItem{Category: "Новая категория", Barcode: "000999", Article: "NEW-1"}) {
+		t.Fatalf("template endpoint did not return the latest saved items: %+v", loaded.Items)
+	}
+}
+
+func TestNormalizeTemplateRejectsConflictingBarcodes(t *testing.T) {
+	_, err := normalizeTemplateItems([]templateItem{
+		{Category: "Категория 1", Barcode: "123", Article: "A"},
+		{Category: "Категория 2", Barcode: "123", Article: "A"},
+	})
+	if err == nil {
+		t.Fatal("expected conflicting duplicate barcode to be rejected")
+	}
+}
