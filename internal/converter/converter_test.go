@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,6 +42,44 @@ func TestUniqueColumnValuesReadsAllRows(t *testing.T) {
 		if values[i] != want[i] {
 			t.Fatalf("expected %v, got %v", want, values)
 		}
+	}
+}
+
+func TestInspectIncludesAllSourceRows(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "all-rows.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	if err := f.SetCellStr(sheet, "A1", "Наименование"); err != nil {
+		t.Fatalf("set header: %v", err)
+	}
+	const dataRows = 50_000
+	for rowNumber := 2; rowNumber <= dataRows+1; rowNumber++ {
+		cell, _ := excelize.CoordinatesToCellName(1, rowNumber)
+		if err := f.SetCellStr(sheet, cell, fmt.Sprintf("Товар %d", rowNumber-1)); err != nil {
+			t.Fatalf("set data row %d: %v", rowNumber, err)
+		}
+	}
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	_ = f.Close()
+
+	result, err := Inspect(sourcePath, config.DefaultConfig(), 1, sheet)
+	if err != nil {
+		t.Fatalf("inspect source: %v", err)
+	}
+	if result.Source.TotalRows != dataRows {
+		t.Fatalf("expected %d source rows, got %d", dataRows, result.Source.TotalRows)
+	}
+	if len(result.Source.PreviewRows) != dataRows {
+		t.Fatalf("expected all %d rows in the table data, got %d", dataRows, len(result.Source.PreviewRows))
+	}
+	if len(result.Source.PreviewRowNumbers) != dataRows {
+		t.Fatalf("expected a source row number for each item, got %d", len(result.Source.PreviewRowNumbers))
+	}
+	if result.Source.PreviewRowNumbers[0] != 2 || result.Source.PreviewRowNumbers[dataRows-1] != dataRows+1 {
+		t.Fatalf("expected source row numbers 2 through %d, got first=%d last=%d", dataRows+1, result.Source.PreviewRowNumbers[0], result.Source.PreviewRowNumbers[dataRows-1])
 	}
 }
 

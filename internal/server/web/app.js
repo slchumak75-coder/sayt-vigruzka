@@ -18,7 +18,15 @@
     categoryOptionsKey: '',
     categoryOptionsLoading: false,
     categoryRequest: 0,
+    tableRows: [],
+    tableColumns: [],
+    renderedTableRange: null,
+    tableScrollPending: false,
   };
+
+  // Render only the visible table window; keep every source row available to scroll through.
+  const TABLE_ROW_HEIGHT = 72;
+  const TABLE_OVERSCAN_ROWS = 8;
 
   // ---------- Utilities ----------
   function $(id) { return document.getElementById(id); }
@@ -120,6 +128,12 @@
     document.querySelectorAll('.tab-panel').forEach(p => {
       p.classList.toggle('active', p.id === 'tab-' + name);
     });
+    if (name === 'table') {
+      window.requestAnimationFrame(() => {
+        renderVisibleTableRows(true);
+        syncHeaderStickyTops();
+      });
+    }
   }
 
   // ---------- Config ----------
@@ -615,10 +629,15 @@
     if (!state.inspect) return [];
     const rows = state.inspect.source.preview_rows || [];
     const filter = (state.categoryFilter || '').trim();
-    return rows.map((row, previewIndex) => {
+    const filtered = [];
+    for (let previewIndex = 0; previewIndex < rows.length; previewIndex++) {
+      const row = rows[previewIndex];
       const rowNumber = getSourceRowNumber(previewIndex);
-      return { row, previewIndex, rowNumber, category: getEffectiveCategoryValue(row, rowNumber) };
-    }).filter((entry) => !filter || entry.category.trim() === filter);
+      const category = getEffectiveCategoryValue(row, rowNumber);
+      if (filter && category.trim() !== filter) continue;
+      filtered.push({ row, previewIndex, rowNumber, category });
+    }
+    return filtered;
   }
 
   // ---------- Category dropdown ----------
@@ -797,6 +816,8 @@
     }
 
     state.categoryFilter = selected;
+    const tableWrap = $('dataTableWrap');
+    if (tableWrap) tableWrap.scrollTop = 0;
     closeCategoryPopover();
     renderDataTable();
   }
@@ -849,6 +870,9 @@
 
     const targets = getTargetColumnsForTable();
     if (targets.length === 0) {
+      state.tableRows = [];
+      state.tableColumns = [];
+      state.renderedTableRange = null;
       headNumbers.innerHTML = '';
       headNames.innerHTML = '';
       tbody.innerHTML = '<tr class="empty-row"><td class="empty-cell"><div class="empty-state"><div class="empty-title">Нет настроенных столбцов</div><div class="empty-text">Добавьте столбцы во вкладке «Настройка столбцов».</div></div></td></tr>';
@@ -863,7 +887,7 @@
     headNumbers.innerHTML = hn;
 
     // Header row 2: names
-    let hname = '<th class="row-num-head">Строка</th>';
+    let hname = '<th class="row-num-head">Позиция</th>';
     targets.forEach((col) => {
       const title = col.name || col.key;
       const isCategory = col.key === 'parentid_name1';
@@ -896,15 +920,18 @@
     }
 
     // Body
+    state.tableColumns = targets;
+    state.renderedTableRange = null;
     if (!state.inspect) {
+      state.tableRows = [];
       tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Нет данных</div><div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div></div></td></tr>`;
       updateStatusBar();
       return;
     }
 
     const allRows = state.inspect.source.preview_rows || [];
-    const rows = getFilteredPreviewRows();
-    if (rows.length === 0) {
+    state.tableRows = getFilteredPreviewRows();
+    if (state.tableRows.length === 0) {
       const msg = allRows.length === 0
         ? { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' }
         : { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
@@ -913,22 +940,87 @@
       return;
     }
 
-    tbody.innerHTML = rows.map((entry) => {
-      const { row, rowNumber, previewIndex } = entry;
-      let tds = `<td class="row-num-cell">${rowNumber}</td>`;
-      targets.forEach((col) => {
-        const val = getMappedRowValue(row, col.key);
-        const rendered = col.key === 'parentid_name1'
-          ? renderCategoryCell(val, row, rowNumber, previewIndex)
-          : renderCellValue(val, col.key);
-        tds += `<td><div class="cell-content">${rendered}</div></td>`;
-      });
-      const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' class="is-new-item"' : '';
-      return `<tr data-source-row="${rowNumber}"${rowClass}>${tds}</tr>`;
-    }).join('');
+    renderVisibleTableRows(true);
+    applyAllColumnWidths();
+    syncHeaderStickyTops();
+    updateStatusBar();
+  }
 
-    tbody.querySelectorAll('[data-action="category-edit"]').forEach(button => {
-      button.addEventListener('click', (event) => {
+  function renderVisibleTableRows(force = false) {
+    const tbody = $('dataBody');
+    const wrap = $('dataTableWrap');
+    const rows = state.tableRows;
+    if (!tbody || !rows || rows.length === 0) return;
+
+    const headerHeight = $('dataHead')?.offsetHeight || 0;
+    const viewportHeight = wrap && wrap.clientHeight > 0 ? wrap.clientHeight : 600;
+    let scrollTop = wrap ? wrap.scrollTop : 0;
+    const maxScrollTop = Math.max(0, headerHeight + rows.length * TABLE_ROW_HEIGHT - viewportHeight);
+    if (wrap && scrollTop > maxScrollTop) {
+      wrap.scrollTop = maxScrollTop;
+      scrollTop = wrap.scrollTop;
+    }
+    const bodyScrollTop = Math.max(0, scrollTop - headerHeight);
+    const firstVisible = Math.floor(bodyScrollTop / TABLE_ROW_HEIGHT);
+    const lastVisibleExclusive = Math.ceil(Math.max(0, scrollTop + viewportHeight - headerHeight) / TABLE_ROW_HEIGHT);
+    const start = Math.max(0, firstVisible - TABLE_OVERSCAN_ROWS);
+    const end = Math.min(rows.length, Math.max(start + 1, lastVisibleExclusive + TABLE_OVERSCAN_ROWS));
+    const previous = state.renderedTableRange;
+    if (!force && previous && previous.start === start && previous.end === end && previous.count === rows.length) return;
+    state.renderedTableRange = { start, end, count: rows.length };
+
+    const targets = state.tableColumns || getTargetColumnsForTable();
+    const colspan = targets.length + 1;
+    const html = [];
+    const topSpacerHeight = start * TABLE_ROW_HEIGHT;
+    const bottomSpacerHeight = (rows.length - end) * TABLE_ROW_HEIGHT;
+    if (topSpacerHeight > 0) {
+      html.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${colspan}" style="height:${topSpacerHeight}px"></td></tr>`);
+    }
+    for (let i = start; i < end; i++) {
+      html.push(renderDataRow(rows[i], i, targets));
+    }
+    if (bottomSpacerHeight > 0) {
+      html.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${colspan}" style="height:${bottomSpacerHeight}px"></td></tr>`);
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderDataRow(entry, displayIndex, targets) {
+    // Use the filtered display index for numbering; keep previewIndex for source-row edits.
+    const { row, rowNumber, previewIndex } = entry;
+    let tds = `<td class="row-num-cell">${displayIndex + 1}</td>`;
+    targets.forEach((col) => {
+      const val = getMappedRowValue(row, col.key);
+      const rendered = col.key === 'parentid_name1'
+        ? renderCategoryCell(val, row, rowNumber, previewIndex)
+        : renderCellValue(val, col.key);
+      tds += `<td><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
+    });
+    const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' is-new-item' : '';
+    return `<tr class="data-row${rowClass}" data-source-row="${rowNumber}">${tds}</tr>`;
+  }
+
+  function initDataTableInteractions() {
+    const wrap = $('dataTableWrap');
+    const tbody = $('dataBody');
+    if (wrap) {
+      wrap.addEventListener('scroll', () => {
+        if (state.tableScrollPending) return;
+        state.tableScrollPending = true;
+        window.requestAnimationFrame(() => {
+          state.tableScrollPending = false;
+          renderVisibleTableRows();
+        });
+      }, { passive: true });
+    }
+    if (!tbody) return;
+
+    tbody.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const button = target.closest('[data-action="category-edit"]');
+      if (button && tbody.contains(button)) {
         event.preventDefault();
         event.stopPropagation();
         const previewIndex = Number(button.getAttribute('data-preview-index'));
@@ -942,20 +1034,15 @@
           return;
         }
         openCategoryPopover(button, 'row', { row, rowNumber, previewIndex });
-      });
-    });
+        return;
+      }
 
-    // image click handlers
-    tbody.querySelectorAll('[data-img-src]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        openImageModal(el.getAttribute('data-img-src'), el);
-      });
+      const image = target.closest('[data-img-src]');
+      if (image && tbody.contains(image)) {
+        event.preventDefault();
+        openImageModal(image.getAttribute('data-img-src'), image);
+      }
     });
-
-    applyAllColumnWidths();
-    syncHeaderStickyTops();
-    updateStatusBar();
   }
 
   function renderCategoryCell(value, row, rowNumber, previewIndex) {
@@ -976,12 +1063,12 @@
     const v = String(value ?? '');
     if (!v.trim()) return '';
 
-    // Image column: show image preview immediately after file load
+    // Image thumbnails load lazily as virtualized rows enter the viewport.
     if (colKey === 'media_img' && isImageUrl(v)) {
       const safe = escapeHtml(v);
       return `
         <div class="cell-img-wrap">
-          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="eager" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
+          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="lazy" decoding="async" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
           <a class="cell-img-link cell-img-link-fallback" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}" style="display:none">открыть ссылку</a>
         </div>
       `;
@@ -1368,6 +1455,8 @@
 
   function applyInspectResult(result) {
     const src = result.source;
+    const tableWrap = $('dataTableWrap');
+    if (tableWrap) tableWrap.scrollTop = 0;
 
     // Optional sheet selector (hidden in current UI, but keep logic safe)
     const sel = $('sheetSelect');
@@ -1564,6 +1653,7 @@
     initUpload();
     initAliasPopover();
     initCategoryPopover();
+    initDataTableInteractions();
     initSettingsMenu();
     initSettingsSaveWindowBridge();
 
@@ -1578,7 +1668,10 @@
     const fullscreenBtn = document.getElementById('btnFullscreen');
     if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
     $('btnShutdown').addEventListener('click', shutdown);
-    window.addEventListener('resize', () => { syncHeaderStickyTops(); });
+    window.addEventListener('resize', () => {
+      syncHeaderStickyTops();
+      renderVisibleTableRows(true);
+    });
 
     const settingHeaderRow = document.getElementById('settingHeaderRow');
     if (settingHeaderRow) settingHeaderRow.addEventListener('change', markConfigDirty);

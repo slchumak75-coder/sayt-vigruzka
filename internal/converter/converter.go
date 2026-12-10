@@ -20,14 +20,14 @@ type SourceColumn struct {
 
 // SourceInfo is the result of inspecting a source file.
 type SourceInfo struct {
-	FileName    string         `json:"file_name"`
-	SheetName   string         `json:"sheet_name"`
-	Sheets      []string       `json:"sheets"`
-	HeaderRow   int            `json:"header_row"`
-	Columns     []SourceColumn `json:"columns"`
-	TotalRows   int            `json:"total_rows"`   // data rows count (excluding header)
-	PreviewRows      [][]string `json:"preview_rows"`       // first few data rows
-	PreviewRowNumbers []int      `json:"preview_row_numbers"` // original 1-based worksheet row numbers
+	FileName          string         `json:"file_name"`
+	SheetName         string         `json:"sheet_name"`
+	Sheets            []string       `json:"sheets"`
+	HeaderRow         int            `json:"header_row"`
+	Columns           []SourceColumn `json:"columns"`
+	TotalRows         int            `json:"total_rows"`          // non-empty data rows, excluding the header
+	PreviewRows       [][]string     `json:"preview_rows"`        // all non-empty data rows for the main table
+	PreviewRowNumbers []int          `json:"preview_row_numbers"` // original 1-based worksheet row numbers
 }
 
 // Mapping describes how one target column is mapped.
@@ -170,18 +170,8 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 		})
 	}
 
-	// Data rows count
-	dataCount := 0
+	// Include every non-empty data row so the main table shows the full source file.
 	for i := headerRow; i < len(rows); i++ {
-		if rowHasContent(rows[i]) {
-			dataCount++
-		}
-	}
-	info.TotalRows = dataCount
-
-	// Preview: first N non-empty data rows (for UI table)
-	previewLimit := 300
-	for i := headerRow; i < len(rows) && len(info.PreviewRows) < previewLimit; i++ {
 		if !rowHasContent(rows[i]) {
 			continue
 		}
@@ -189,6 +179,7 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 		for j := 0; j < maxCols && j < len(rows[i]); j++ {
 			row[j] = rows[i][j]
 		}
+		info.TotalRows++
 		info.PreviewRows = append(info.PreviewRows, row)
 		info.PreviewRowNumbers = append(info.PreviewRowNumbers, i+1)
 	}

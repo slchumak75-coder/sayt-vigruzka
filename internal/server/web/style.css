@@ -355,8 +355,21 @@ code {
   line-height: 1.35;
 }
 .data-table td .cell-content {
-  max-height: 100px;
+  max-height: 56px;
   overflow: hidden;
+}
+/* Keep virtualized rows at a predictable height so the full 50k+ list scrolls accurately. */
+.data-table tbody tr.data-row,
+.data-table tbody tr.data-row > td {
+  height: 72px;
+}
+.data-table tbody tr.virtual-spacer {
+  pointer-events: none;
+}
+.data-table tbody tr.virtual-spacer > td {
+  padding: 0;
+  border: 0;
+  line-height: 0;
 }
 .category-cell-edit {
   appearance: none;
@@ -383,7 +396,10 @@ code {
   font-size: 10px;
 }
 .data-table td .cell-content .cell-img-wrap {
-  max-height: 100px;
+  max-height: 56px;
+}
+.data-table tbody tr.data-row .cell-img-thumb {
+  max-height: 52px;
 }
 .data-table th {
   position: relative;
