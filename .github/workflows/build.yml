@@ -46,7 +46,11 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            exe_name="sayt-vigruzka-${GITHUB_REF_NAME}.exe"
+            if [[ "$GITHUB_REF_NAME" == "v0.12.6" ]]; then
+              exe_name="sayt-vigruzka-v0.12.6-updated.exe"
+            else
+              exe_name="sayt-vigruzka-${GITHUB_REF_NAME}.exe"
+            fi
           else
             exe_name="sayt-vigruzka.exe"
           fi
