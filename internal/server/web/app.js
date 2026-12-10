@@ -25,7 +25,7 @@
   };
 
   // Render only the visible table window; keep every source row available to scroll through.
-  const TABLE_ROW_HEIGHT = 72;
+  const TABLE_ROW_HEIGHT = 120;
   const TABLE_OVERSCAN_ROWS = 8;
 
   // ---------- Utilities ----------
@@ -1063,12 +1063,12 @@
     const v = String(value ?? '');
     if (!v.trim()) return '';
 
-    // Image thumbnails load lazily as virtualized rows enter the viewport.
+    // Image column: retain the existing thumbnail size and loading behavior.
     if (colKey === 'media_img' && isImageUrl(v)) {
       const safe = escapeHtml(v);
       return `
         <div class="cell-img-wrap">
-          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="lazy" decoding="async" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
+          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="eager" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
           <a class="cell-img-link cell-img-link-fallback" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}" style="display:none">открыть ссылку</a>
         </div>
       `;
