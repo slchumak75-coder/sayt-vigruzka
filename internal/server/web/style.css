@@ -84,12 +84,23 @@ code {
   box-shadow: 0 2px 6px rgba(47,111,218,0.25);
   flex-shrink: 0;
 }
+.brand-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .brand h1 {
   margin: 0;
   font-size: 20px;
   line-height: 1.2;
   font-weight: 700;
   color: #1c2b42;
+}
+.release-number {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .subtitle {
   margin: 3px 0 0;
