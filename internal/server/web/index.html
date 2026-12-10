@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конвертер выгрузки для сайта — ТД Комплект</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-mark">XLSX</div>
+          <div>
+            <h1>Конвертер выгрузки для сайта</h1>
+          </div>
+        </div>
+        <div class="header-status" id="headerStatus">
+          <span id="fileBadge" class="status-item muted">Файл не загружен</span>
+        </div>
+        <div class="toolbar">
+          <input type="file" id="fileInput" accept=".xlsx" hidden>
+          <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
+          <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
+          <button class="btn btn-secondary" id="btnSettings">Настройка</button>
+          <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <nav class="tabs">
+        <button class="tab active" data-tab="table">Таблица</button>
+        <button class="tab" data-tab="settings">Настройка загрузки</button>
+        <button class="tab" data-tab="export">Настройка выгрузки</button>
+      </nav>
+
+      <!-- TABLE TAB -->
+      <section class="tab-panel active" id="tab-table">
+        <div id="tableNotice" class="notice hidden"></div>
+
+        <div class="card card-table">
+          <div class="table-wrap table-wrap-main" id="dataTableWrap">
+            <table class="data-table" id="dataTable">
+              <thead id="dataHead">
+                <tr class="head-numbers" id="headNumbersRow"></tr>
+                <tr class="head-names" id="headNamesRow"></tr>
+              </thead>
+              <tbody id="dataBody">
+                <tr class="empty-row">
+                  <td colspan="26" class="empty-cell">
+                    <div class="empty-state">
+                      <div class="empty-title">Нет данных</div>
+                      <div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS TAB (загрузка) -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-columns">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка загрузки</div>
+                  <div class="muted">Настройте порядок (число №), названия и синонимы столбцов для загрузки/отображения. Изменения сохраняются автоматически.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings">Сохранить поля таблицы</button>
+                  <button class="btn btn-secondary btn-small" id="btnSaveLoadSettings2" data-save-config="1">Сохранить настройки</button>
+                </div>
+              </div>
+
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="settingsTable">
+                    <thead>
+                    <tr>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название столбца</th>
+                      <th class="col-aliases">Синонимы (варианты названий во входном файле)</th>
+                    </tr>
+                    </thead>
+                    <tbody id="settingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXPORT SETTINGS TAB -->
+      <section class="tab-panel" id="tab-export">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-export">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка выгрузки</div>
+                  <div class="muted">Отметьте столбцы, которые нужно выгружать. Порядок и названия берутся из таблицы (настройка загрузки). Изменения сохраняются автоматически.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings2" data-save-config="1">Сохранить поля таблицы</button>
+                  <button class="btn btn-secondary btn-small" id="btnSaveExportSettings">Сохранить настройки</button>
+                </div>
+              </div>
+
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="exportSettingsTable">
+                    <thead>
+                    <tr>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название столбца</th>
+                      <th class="col-export-check">Выгружать</th>
+                    </tr>
+                    </thead>
+                    <tbody id="exportSettingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>sayt-vigruzka • локальный конвертер .xlsx</span>
+      <span class="muted" id="footerVersion"></span>
+    </footer>
+  </div>
+
+  <!-- Category filter/replace popover -->
+  <div id="categoryPopover" class="dropdown-popover hidden" role="dialog" aria-label="Категория">
+    <div class="popover-header">
+      <div>
+        <div class="popover-title">Название категории — фильтр / замена</div>
+        <div class="popover-subtitle">Выберите исходную категорию. Без замены — фильтр; для замены выберите ниже существующую категорию.</div>
+      </div>
+      <button class="btn btn-ghost btn-small" id="categoryPopoverClose">✕</button>
+    </div>
+    <div class="popover-body">
+      <div class="cat-filter-row">
+        <input type="text" id="categorySearchInput" class="input" placeholder="Поиск категории...">
+      </div>
+      <div class="alias-list cat-list" id="categoryList"></div>
+      <div class="cat-replace-row">
+        <label class="cat-replace-label">Заменить выбранную категорию на существующую:</label>
+        <div class="alias-list cat-replace-list" id="categoryReplaceList" aria-label="Категории для замены"></div>
+        <div class="cat-replace-hint">Нажмите на целевую категорию и подтвердите «Ок» или дважды щёлкните по ней.</div>
+      </div>
+    </div>
+    <div class="popover-footer cat-footer">
+      <button class="btn btn-secondary btn-small" id="categoryResetBtn">Сбросить</button>
+      <div class="cat-footer-right">
+        <button class="btn btn-secondary btn-small" id="categoryFilterBtn">Фильтр</button>
+        <button class="btn btn-primary btn-small" id="categoryOkBtn">Ок</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aliases editor popover -->
+  <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Синонимы">
+    <div class="popover-header">
+      <div>
+        <div class="popover-title">Синонимы (правила)</div>
+        <div class="popover-subtitle" id="aliasPopoverSubtitle"></div>
+      </div>
+      <button class="btn btn-ghost btn-small" id="aliasPopoverClose">✕</button>
+    </div>
+    <div class="popover-body">
+      <div class="alias-list" id="aliasList"></div>
+      <div class="alias-add-row">
+        <input type="text" id="aliasNewInput" class="input" placeholder="Новый синоним (название колонки во входном файле)">
+        <button class="btn btn-secondary btn-small" id="aliasAddBtn">Добавить</button>
+      </div>
+    </div>
+    <div class="popover-footer">
+      <span class="muted">Каждый синоним — с новой строки. Удалите лишние крестиком.</span>
+    </div>
+  </div>
+  <div id="popoverBackdrop" class="popover-backdrop hidden"></div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1547 @@
+(() => {
+  'use strict';
+
+  const state = {
+    config: null,
+    sourceToken: null,
+    inspect: null,        // InspectResult
+    mapping: {},          // target_key -> source index (int, -1 = none)
+    lastFile: null,
+    busy: false,
+    aliasEditorTargetKey: null,
+    categoryFilter: '',      // filter value for parentid_name1 (empty = all)
+    categoryReplacements: {}, // original value -> replacement
+    categorySelected: '',     // source category selected in popover
+    categoryReplacementSelected: '', // existing target category selected in replacement list
+  };
+
+  // ---------- Utilities ----------
+  function $(id) { return document.getElementById(id); }
+
+  function showToast(message, type = '') {
+    const el = $('toast');
+    el.textContent = message;
+    el.className = 'toast ' + (type || '');
+    el.classList.remove('hidden');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => el.classList.add('hidden'), 3400);
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, opts);
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) {
+      throw new Error('Некорректный ответ сервера: ' + text.slice(0, 200));
+    }
+    if (!res.ok) {
+      const msg = (data && data.error) ? data.error : ('Ошибка HTTP ' + res.status);
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  function setBusy(v) {
+    state.busy = v;
+    document.body.style.cursor = v ? 'progress' : '';
+  }
+
+  function normalizeForCompare(s) {
+    return String(s || '')
+      .trim()
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/\s+/g, ' ');
+  }
+
+  function getColumnsSorted() {
+    const cols = (state.config && state.config.columns ? state.config.columns : []).slice();
+    cols.sort((a, b) => (a.order - b.order) || String(a.key).localeCompare(String(b.key)));
+    return cols;
+  }
+
+  function isExportEnabled(col) {
+    if (col.export === undefined || col.export === null) return true;
+    return !!col.export;
+  }
+
+  function getTargetColumnsForTable() {
+    // Show all columns in configured order.
+    return getColumnsSorted();
+  }
+
+  function getExportColumns() {
+    return getColumnsSorted().filter(c => isExportEnabled(c));
+  }
+
+  function isImageUrl(value) {
+    const s = String(value || '').trim();
+    if (!/^https?:\/\/\S+/i.test(s)) return false;
+    if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)(\?|#|$)/i.test(s)) return true;
+    // common image CDNs/paths without extension
+    if (/\/images?\//i.test(s)) return true;
+    return false;
+  }
+
+  function isHttpUrl(value) {
+    return /^https?:\/\/\S+/i.test(String(value || '').trim());
+  }
+
+  // ---------- Tabs ----------
+  function initTabs() {
+    const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const name = tab.getAttribute('data-tab');
+        switchTab(name);
+      });
+    });
+  }
+
+  function switchTab(name) {
+    // Close floating popovers when switching tabs.
+    if (typeof closeCategoryPopover === 'function') closeCategoryPopover();
+    const tabs = Array.from(document.querySelectorAll('.tab[data-tab]'));
+    tabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === name));
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.classList.toggle('active', p.id === 'tab-' + name);
+    });
+  }
+
+  // ---------- Config ----------
+  async function loadConfig() {
+    const cfg = await api('/api/config');
+    state.config = cfg;
+    restoreColumnWidths(cfg);
+    renderConfig();
+    renderDataTable();
+  }
+
+  function renderConfig() {
+    const cfg = state.config;
+    if (!cfg) return;
+    const tbody = $('settingsBody');
+    const cols = getColumnsSorted();
+    tbody.innerHTML = cols.map((col) => {
+      return `
+        <tr data-key="${escapeHtml(col.key)}">
+          <td style="text-align:center;">
+            <input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order">
+          </td>
+          <td>
+            <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
+          </td>
+          <td>
+            <div class="alias-cell">
+              <button class="btn btn-secondary btn-small alias-edit-btn" data-action="edit-aliases">Синонимы…</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('tr[data-key]').forEach(tr => {
+      tr.querySelectorAll('[data-field]').forEach(input => {
+        input.addEventListener('change', onColumnFieldChange);
+      });
+      const editBtn = tr.querySelector('[data-action="edit-aliases"]');
+      if (editBtn) editBtn.addEventListener('click', () => openAliasEditor(tr.getAttribute('data-key')));
+      const delBtn = tr.querySelector('[data-action="delete-col"]');
+      if (delBtn) delBtn.addEventListener('click', onDeleteColumn);
+    });
+
+    const hr = document.getElementById('settingHeaderRow');
+    const il = document.getElementById('settingIncludeLegend');
+    const lg = document.getElementById('settingLegendGap');
+    if (hr) hr.value = cfg.settings?.header_row || 1;
+    if (il) il.checked = !!cfg.settings?.include_legend;
+    if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
+    renderExportSettings();
+  }
+
+  function renderExportSettings() {
+    const tbody = document.getElementById('exportSettingsBody');
+    if (!tbody) return;
+    const cfg = state.config;
+    if (!cfg) { tbody.innerHTML = ''; return; }
+    const cols = getColumnsSorted();
+    tbody.innerHTML = cols.map((col) => {
+      const checked = isExportEnabled(col) ? 'checked' : '';
+      return `
+        <tr data-key="${escapeHtml(col.key)}">
+          <td style="text-align:center;">${escapeHtml(col.order)}</td>
+          <td>${escapeHtml(col.name || col.key)}</td>
+          <td style="text-align:center;">
+            <input type="checkbox" data-export-field="export" ${checked}>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('[data-export-field="export"]').forEach(inp => {
+      inp.addEventListener('change', (e) => {
+        const tr = e.target.closest('tr[data-key]');
+        if (!tr) return;
+        const key = tr.getAttribute('data-key');
+        const idx = findColumnIndexByKey(key);
+        if (idx < 0) return;
+        state.config.columns[idx].export = !!e.target.checked;
+        markConfigDirty();
+      });
+    });
+  }
+
+  function findColumnIndexByKey(key) {
+    if (!state.config) return -1;
+    return state.config.columns.findIndex(c => c.key === key);
+  }
+
+  function onColumnFieldChange(e) {
+    const input = e.target;
+    const tr = input.closest('tr[data-key]');
+    if (!tr) return;
+    const key = tr.getAttribute('data-key');
+    const idx = findColumnIndexByKey(key);
+    if (idx < 0) return;
+    const field = input.getAttribute('data-field');
+    const col = state.config.columns[idx];
+
+    if (field === 'order') {
+      const newOrder = parseInt(input.value, 10);
+      if (isNaN(newOrder) || newOrder < 1) {
+        input.value = col.order;
+        return;
+      }
+      // "Enter a number" ordering: move this column to desired position, then renumber 1..N.
+      const cols = state.config.columns.slice().sort((a, b) => (a.order - b.order) || String(a.key).localeCompare(String(b.key), 'ru'));
+      const from = cols.findIndex(c => c.key === col.key);
+      if (from >= 0) {
+        const [moved] = cols.splice(from, 1);
+        const to = Math.max(0, Math.min(cols.length, newOrder - 1));
+        cols.splice(to, 0, moved);
+        cols.forEach((c, i) => { c.order = i + 1; });
+        state.config.columns = cols;
+      } else {
+        col.order = newOrder;
+      }
+      markConfigDirty();
+      renderDataTable();
+      renderExportSettings();
+      renderConfig();
+      return;
+    } else if (field === 'key') {
+      const newKey = input.value.trim();
+      if (!newKey) { showToast('Ключ не может быть пустым', 'error'); input.value = col.key; return; }
+      const dup = state.config.columns.findIndex((c, i) => i !== idx && c.key.toLowerCase() === newKey.toLowerCase());
+      if (dup >= 0) { showToast('Ключ уже используется: ' + newKey, 'error'); input.value = col.key; return; }
+      if (state.mapping[col.key] !== undefined) {
+        state.mapping[newKey] = state.mapping[col.key];
+        delete state.mapping[col.key];
+      }
+      col.key = newKey;
+      tr.setAttribute('data-key', newKey);
+    } else if (field === 'name') {
+      col.name = input.value.trim();
+    } else if (field === 'enabled') {
+      col.enabled = !!input.checked;
+    }
+    markConfigDirty();
+    // keep preview header in sync
+    renderDataTable();
+    renderExportSettings();
+    if (field === 'name') {
+      // Name changed: table header + export list already refreshed; no need to rebuild settings form.
+    }
+  }
+
+  function onDeleteColumn(e) {
+    const tr = e.target.closest('tr[data-key]');
+    if (!tr) return;
+    const key = tr.getAttribute('data-key');
+    if (!confirm('Удалить столбец "' + key + '" из настроек?')) return;
+    state.config.columns = state.config.columns.filter(c => c.key !== key);
+    delete state.mapping[key];
+    renderConfig();
+    renderDataTable();
+    markConfigDirty();
+  }
+
+  function addColumn() {
+    if (!state.config) return;
+    const cols = state.config.columns;
+    let maxOrder = 0;
+    cols.forEach(c => { if (c.order > maxOrder) maxOrder = c.order; });
+    let n = cols.length + 1;
+    let key = 'new_column_' + n;
+    while (cols.some(c => c.key === key)) { n++; key = 'new_column_' + n; }
+    cols.push({
+      order: maxOrder + 1,
+      key: key,
+      name: 'Новый столбец',
+      aliases: [],
+      enabled: true,
+    });
+    renderConfig();
+    renderDataTable();
+    markConfigDirty();
+  }
+
+  let _saveTimer = null;
+  let _saveChain = Promise.resolve();
+
+  function markConfigDirty() {
+    scheduleAutoSave();
+  }
+
+  function scheduleAutoSave(delay = 700) {
+    clearTimeout(_saveTimer);
+    _saveTimer = setTimeout(() => { void saveConfig({ silent: true }); }, delay);
+  }
+
+  function collectConfigFromUI() {
+    const cfg = JSON.parse(JSON.stringify(state.config));
+    cfg.settings = cfg.settings || {};
+    const hr = document.getElementById('settingHeaderRow');
+    const il = document.getElementById('settingIncludeLegend');
+    const lg = document.getElementById('settingLegendGap');
+    if (hr) cfg.settings.header_row = parseInt(hr.value, 10) || 1;
+    if (il) cfg.settings.include_legend = !!il.checked;
+    if (lg) {
+      const v = parseInt(lg.value, 10);
+      cfg.settings.legend_gap_rows = (isNaN(v) || v < 0) ? 3 : v;
+    }
+    cfg.columns = state.config.columns;
+    return cfg;
+  }
+
+  async function flushConfigSave(opts = {}) {
+    clearTimeout(_saveTimer);
+    _saveTimer = null;
+    return saveConfig(opts);
+  }
+
+  function saveConfig(opts = {}) {
+    const next = _saveChain.then(() => _saveConfigNow(opts), () => _saveConfigNow(opts));
+    _saveChain = next.catch(() => {});
+    return next;
+  }
+
+  async function _saveConfigNow(opts = {}) {
+    const silent = !!opts.silent;
+    try {
+      const cfg = collectConfigFromUI();
+      const res = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      state.config = res.config;
+      // Do not re-render the whole settings form on every autosave (it would disrupt typing).
+      // Just keep the data table header and export settings in sync.
+      renderDataTable();
+      renderExportSettings();
+      const statusEl = document.getElementById('configSaveStatus');
+      if (res.warning) {
+        if (statusEl) { statusEl.textContent = 'Применено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
+        showToast(res.warning, 'error');
+      } else {
+        if (statusEl) { statusEl.textContent = 'Сохранено'; statusEl.style.color = '#2e8b5e'; }
+        if (!silent) {
+          if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+            const n = Object.keys(res.alias_conflicts).length;
+            showToast('Настройки сохранены, но есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
+          } else {
+            showToast('Настройки сохранены', 'success');
+          }
+        } else if (res.alias_conflicts && Object.keys(res.alias_conflicts).length > 0) {
+          const n = Object.keys(res.alias_conflicts).length;
+          showToast('Есть конфликты синонимов (' + n + '). Проверьте синонимы.', 'error');
+        }
+      }
+    } catch (err) {
+      showToast('Не удалось сохранить настройки: ' + err.message, 'error');
+    }
+  }
+
+  async function resetConfig() {
+    if (!confirm('Сбросить настройки столбцов к шаблону по умолчанию? Текущие изменения будут потеряны.')) return;
+    try {
+      setBusy(true);
+      const res = await api('/api/config/reset', { method: 'POST' });
+      state.config = res.config;
+      restoreColumnWidths(res.config);
+      renderConfig();
+      renderDataTable();
+      const statusEl = document.getElementById('configSaveStatus');
+      if (res.warning) {
+        if (statusEl) { statusEl.textContent = 'Сброшено (не сохранено на диск)'; statusEl.style.color = '#b07a00'; }
+        showToast(res.warning, 'error');
+      } else {
+        if (statusEl) { statusEl.textContent = 'Сброшено к шаблону'; statusEl.style.color = '#2e8b5e'; }
+        showToast('Настройки сброшены к шаблону', 'success');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // ---------- Aliases popover ----------
+  function openAliasEditor(targetKey) {
+    if (!state.config) return;
+    const col = state.config.columns.find(c => c.key === targetKey);
+    if (!col) return;
+    state.aliasEditorTargetKey = targetKey;
+    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key);
+    renderAliasList();
+    $('aliasPopover').classList.remove('hidden');
+    $('popoverBackdrop').classList.remove('hidden');
+    setTimeout(() => $('aliasNewInput').focus(), 50);
+  }
+
+  function commitAliasInputs() {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const list = document.getElementById('aliasList');
+    if (!list) return;
+    list.querySelectorAll('[data-alias-input]').forEach(inp => {
+      const idx = parseInt(inp.getAttribute('data-alias-input'), 10);
+      if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+      col.aliases[idx] = inp.value;
+    });
+  }
+
+  function closeAliasEditor() {
+    // Commit any in-progress alias edits before closing.
+    commitAliasInputs();
+    state.aliasEditorTargetKey = null;
+    $('aliasPopover').classList.add('hidden');
+    $('aliasNewInput').value = '';
+    const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
+    if (!catOpen) $('popoverBackdrop').classList.add('hidden');
+    // Flush any pending autosave so changes are persisted when the editor closes.
+    scheduleAutoSave(0);
+  }
+
+  function getAliasEditorColumn() {
+    if (!state.config || !state.aliasEditorTargetKey) return null;
+    return state.config.columns.find(c => c.key === state.aliasEditorTargetKey) || null;
+  }
+
+  function renderAliasList() {
+    const col = getAliasEditorColumn();
+    const list = $('aliasList');
+    if (!col) { list.innerHTML = '<div class="alias-empty">Столбец не найден</div>'; return; }
+    const aliases = Array.isArray(col.aliases) ? col.aliases : [];
+    if (aliases.length === 0) {
+      list.innerHTML = '<div class="alias-empty">Синонимов пока нет. Добавьте название, которое может встретиться во входном файле.</div>';
+      return;
+    }
+    list.innerHTML = aliases.map((a, i) => `
+      <div class="alias-item" data-alias-index="${i}">
+        <div class="alias-item-index">${i + 1}</div>
+        <input class="alias-item-input" type="text" value="${escapeHtml(a)}" data-alias-input="${i}" placeholder="Синоним">
+        <button class="alias-item-del" data-alias-del="${i}" title="Удалить">×</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('[data-alias-input]').forEach(inp => {
+      inp.addEventListener('change', onAliasInputChange);
+    });
+    list.querySelectorAll('[data-alias-del]').forEach(btn => {
+      btn.addEventListener('click', onAliasDelete);
+    });
+  }
+
+  function onAliasInputChange(e) {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const idx = parseInt(e.target.getAttribute('data-alias-input'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+    col.aliases[idx] = e.target.value; // keep as-is while editing; normalize on save
+    markConfigDirty();
+    renderConfig(); // refresh preview in table
+    // keep popover open; do not rerender alias list to avoid losing focus
+  }
+
+  function onAliasDelete(e) {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const idx = parseInt(e.target.getAttribute('data-alias-del'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
+    col.aliases.splice(idx, 1);
+    markConfigDirty();
+    renderAliasList();
+    renderConfig();
+  }
+
+  function addAliasFromInput() {
+    const col = getAliasEditorColumn();
+    if (!col) return;
+    const inp = $('aliasNewInput');
+    const val = inp.value.trim();
+    if (!val) return;
+    if (!Array.isArray(col.aliases)) col.aliases = [];
+    const norm = normalizeForCompare(val);
+    const exists = col.aliases.some(a => normalizeForCompare(a) === norm);
+    if (exists) {
+      showToast('Такой синоним уже есть', 'error');
+      inp.focus();
+      return;
+    }
+    col.aliases.push(val);
+    inp.value = '';
+    markConfigDirty();
+    renderAliasList();
+    renderConfig();
+    inp.focus();
+  }
+
+  function initAliasPopover() {
+    $('aliasPopoverClose').addEventListener('click', closeAliasEditor);
+    $('aliasAddBtn').addEventListener('click', addAliasFromInput);
+    $('aliasNewInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addAliasFromInput();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ! $('aliasPopover').classList.contains('hidden')) {
+        closeAliasEditor();
+      }
+    });
+  }
+
+  // ---------- Category filter / replace ----------
+  function getCategorySourceIndex() {
+    if (!state.inspect) return -1;
+    const v = state.mapping['parentid_name1'];
+    return (v !== undefined && v !== null && v >= 0) ? v : -1;
+  }
+
+  function getRawCategoryValue(row) {
+    const idx = getCategorySourceIndex();
+    if (idx < 0 || idx >= row.length) return '';
+    return String(row[idx] ?? '');
+  }
+
+  function getCategoryValue(row) {
+    const raw = getRawCategoryValue(row);
+    if (raw === '') return '';
+    const repl = state.categoryReplacements || {};
+    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw]);
+    const trimmed = raw.trim();
+    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed]);
+    return raw;
+  }
+
+  function getEffectiveCategoryValue(row) {
+    const raw = getCategoryValue(row);
+    const repl = state.categoryReplacements || {};
+    if (Object.prototype.hasOwnProperty.call(repl, raw)) return String(repl[raw] ?? '');
+    const trimmed = raw.trim();
+    if (Object.prototype.hasOwnProperty.call(repl, trimmed)) return String(repl[trimmed] ?? '');
+    return raw;
+  }
+
+  function getUniqueCategories() {
+    if (!state.inspect) return [];
+    const rows = state.inspect.source.preview_rows || [];
+    const seen = new Set();
+    const out = [];
+    rows.forEach(row => {
+      const v = getEffectiveCategoryValue(row).trim();
+      if (!v) return;
+      if (seen.has(v)) return;
+      seen.add(v);
+      out.push(v);
+    });
+    out.sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
+    return out;
+  }
+
+  function getFilteredPreviewRows() {
+    if (!state.inspect) return [];
+    const rows = state.inspect.source.preview_rows || [];
+    const filter = (state.categoryFilter || '').trim();
+    if (!filter) return rows;
+    return rows.filter(row => getEffectiveCategoryValue(row).trim() === filter);
+  }
+
+  // ---------- Category popover ----------
+  function positionCategoryPopover(anchorEl) {
+    const pop = document.getElementById('categoryPopover');
+    if (!pop) return;
+    const anchor = anchorEl || document.querySelector('[data-action="category-filter"]');
+    if (!anchor) {
+      pop.style.left = '20px';
+      pop.style.top = '80px';
+      return;
+    }
+    const r = anchor.getBoundingClientRect();
+    const pw = Math.min(420, window.innerWidth - 24);
+    let left = r.left;
+    let top = r.bottom + 6;
+    if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+    if (left < 8) left = 8;
+    const maxH = Math.min(window.innerHeight * 0.7, 560);
+    if (top + 220 > window.innerHeight - 8 && r.top > window.innerHeight / 2) {
+      top = Math.max(8, r.top - maxH - 6);
+    }
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+
+  function openCategoryPopover(anchorEl) {
+    if (!state.inspect) {
+      showToast('Сначала загрузите файл', 'error');
+      return;
+    }
+    state.categorySelected = state.categoryFilter || '';
+    state.categoryReplacementSelected = '';
+    const search = document.getElementById('categorySearchInput');
+    if (search) search.value = '';
+    renderCategoryList();
+    const pop = document.getElementById('categoryPopover');
+    pop.classList.remove('hidden');
+    pop.dataset.open = '1';
+    positionCategoryPopover(anchorEl);
+    if (search) setTimeout(() => search.focus(), 30);
+  }
+
+  function closeCategoryPopover() {
+    const pop = document.getElementById('categoryPopover');
+    if (pop) { pop.classList.add('hidden'); pop.dataset.open = '0'; }
+  }
+
+  function renderCategoryList() {
+    const list = document.getElementById('categoryList');
+    if (!list) return;
+    const q = (document.getElementById('categorySearchInput')?.value || '').trim().toLowerCase();
+    const cats = getUniqueCategories();
+    const filtered = q ? cats.filter(c => c.toLowerCase().includes(q)) : cats;
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="alias-empty">Категории не найдены</div>';
+    } else {
+      list.innerHTML = filtered.map((cat) => {
+        const selected = (state.categorySelected || '') === cat ? ' selected' : '';
+        const active = (state.categoryFilter || '') === cat ? ' active-filter' : '';
+        return `
+          <div class="alias-item cat-item${selected}${active}" data-cat-value="${escapeHtml(cat)}" title="Нажмите, затем Ок; двойной щелчок применяет фильтр">
+            <div class="cat-item-label">${escapeHtml(cat)}</div>
+            <div class="cat-item-mark">${(state.categoryFilter || '') === cat ? 'фильтр' : ''}</div>
+          </div>
+        `;
+      }).join('');
+    }
+    renderCategoryReplacementList();
+  }
+
+  function renderCategoryReplacementList() {
+    const list = document.getElementById('categoryReplaceList');
+    if (!list) return;
+    const source = (state.categorySelected || '').trim();
+    if (!source) {
+      list.innerHTML = '<div class="alias-empty">Сначала выберите исходную категорию выше</div>';
+      return;
+    }
+    const q = (document.getElementById('categorySearchInput')?.value || '').trim().toLowerCase();
+    const options = getUniqueCategories().filter(cat => cat !== source && (!q || cat.toLowerCase().includes(q)));
+    if (options.length === 0) {
+      list.innerHTML = '<div class="alias-empty">Других категорий не найдено</div>';
+      return;
+    }
+    list.innerHTML = options.map((cat) => {
+      const selected = state.categoryReplacementSelected === cat ? ' selected' : '';
+      return `
+        <div class="alias-item cat-item cat-replace-item${selected}" data-category-replacement="${escapeHtml(cat)}" title="Нажмите, затем Ок; двойной щелчок применяет замену">
+          <div class="cat-item-label">${escapeHtml(cat)}</div>
+          <div class="cat-item-mark">${state.categoryReplacementSelected === cat ? 'выбрано' : ''}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function selectCategoryForFilter(value) {
+    state.categorySelected = value || '';
+    state.categoryReplacementSelected = '';
+    document.querySelectorAll('#categoryList [data-cat-value]').forEach(item => {
+      item.classList.toggle('selected', item.getAttribute('data-cat-value') === state.categorySelected);
+    });
+    renderCategoryReplacementList();
+  }
+
+  function selectCategoryReplacement(value) {
+    state.categoryReplacementSelected = value || '';
+    document.querySelectorAll('#categoryReplaceList [data-category-replacement]').forEach(item => {
+      const selected = item.getAttribute('data-category-replacement') === state.categoryReplacementSelected;
+      item.classList.toggle('selected', selected);
+      const mark = item.querySelector('.cat-item-mark');
+      if (mark) mark.textContent = selected ? 'выбрано' : '';
+    });
+  }
+
+  function applyCategoryFilter() {
+    if (!state.categorySelected) {
+      showToast('Выберите категорию из списка', 'error');
+      return;
+    }
+    state.categoryFilter = state.categorySelected;
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function applyCategoryOk() {
+    const selected = (state.categorySelected || '').trim();
+    const replacement = (state.categoryReplacementSelected || '').trim();
+    if (!selected) {
+      showToast('Выберите категорию из списка', 'error');
+      return;
+    }
+    if (replacement && replacement !== selected) {
+      // Apply a replacement to all rows with this source category. Both values
+      // come from the dropdown lists, so category spelling stays consistent.
+      if (!state.categoryReplacements) state.categoryReplacements = {};
+      Object.keys(state.categoryReplacements).forEach(k => {
+        if (state.categoryReplacements[k] === selected) state.categoryReplacements[k] = replacement;
+      });
+      state.categoryReplacements[selected] = replacement;
+      if (state.categoryFilter === selected) state.categoryFilter = replacement;
+      state.categorySelected = replacement;
+      state.categoryReplacementSelected = '';
+      closeCategoryPopover();
+      renderDataTable();
+      showToast('Категория заменена: "' + selected + '" → "' + replacement + '"', 'success');
+      return;
+    }
+    state.categoryFilter = selected;
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function resetCategoryFilter() {
+    state.categoryFilter = '';
+    state.categorySelected = '';
+    state.categoryReplacementSelected = '';
+    closeCategoryPopover();
+    renderDataTable();
+  }
+
+  function initCategoryPopover() {
+    const closeBtn = document.getElementById('categoryPopoverClose');
+    const okBtn = document.getElementById('categoryOkBtn');
+    const filterBtn = document.getElementById('categoryFilterBtn');
+    const resetBtn = document.getElementById('categoryResetBtn');
+    const search = document.getElementById('categorySearchInput');
+    if (closeBtn) closeBtn.addEventListener('click', closeCategoryPopover);
+    if (okBtn) okBtn.addEventListener('click', applyCategoryOk);
+    if (filterBtn) filterBtn.addEventListener('click', applyCategoryFilter);
+    if (resetBtn) resetBtn.addEventListener('click', resetCategoryFilter);
+    if (search) search.addEventListener('input', renderCategoryList);
+
+    const categoryList = document.getElementById('categoryList');
+    if (categoryList) {
+      categoryList.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-cat-value]');
+        if (!item) return;
+        selectCategoryForFilter(item.getAttribute('data-cat-value'));
+      });
+      categoryList.addEventListener('dblclick', (event) => {
+        const item = event.target.closest('[data-cat-value]');
+        if (!item) return;
+        selectCategoryForFilter(item.getAttribute('data-cat-value'));
+        applyCategoryOk();
+      });
+    }
+
+    const replacementList = document.getElementById('categoryReplaceList');
+    if (replacementList) {
+      replacementList.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-category-replacement]');
+        if (!item) return;
+        selectCategoryReplacement(item.getAttribute('data-category-replacement'));
+      });
+      replacementList.addEventListener('dblclick', (event) => {
+        const item = event.target.closest('[data-category-replacement]');
+        if (!item) return;
+        selectCategoryReplacement(item.getAttribute('data-category-replacement'));
+        applyCategoryOk();
+      });
+    }
+
+    // Backdrop closes alias popover (category dropdown closes via outside click).
+    const backdrop = document.getElementById('popoverBackdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', () => {
+        const aliasOpen = !document.getElementById('aliasPopover').classList.contains('hidden');
+        if (aliasOpen) closeAliasEditor();
+      });
+    }
+
+    // Outside click closes category dropdown.
+    document.addEventListener('mousedown', (e) => {
+      const pop = document.getElementById('categoryPopover');
+      if (!pop || pop.dataset.open !== '1') return;
+      if (pop.contains(e.target)) return;
+      const catTrigger = e.target.closest && (
+        e.target.closest('[data-action="category-filter"]') ||
+        e.target.closest('#headNamesRow th[data-col-key="parentid_name1"]')
+      );
+      if (catTrigger) return;
+      closeCategoryPopover();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
+        if (catOpen) { closeCategoryPopover(); e.stopPropagation(); }
+      }
+    });
+  }
+
+  // ---------- Data table (main preview) ----------
+  function renderDataTable() {
+    const headNumbers = $('headNumbersRow');
+    const headNames = $('headNamesRow');
+    const tbody = $('dataBody');
+
+    const targets = getTargetColumnsForTable();
+    if (targets.length === 0) {
+      headNumbers.innerHTML = '';
+      headNames.innerHTML = '';
+      tbody.innerHTML = '<tr class="empty-row"><td class="empty-cell"><div class="empty-state"><div class="empty-title">Нет настроенных столбцов</div><div class="empty-text">Добавьте столбцы во вкладке «Настройка столбцов».</div></div></td></tr>';
+      return;
+    }
+
+    // Header row 1: numbers
+    let hn = '<th class="row-num-head">№</th>';
+    targets.forEach((col, i) => {
+      hn += `<th style="width:${getColWidth(col.key)}px" data-col-key="${escapeHtml(col.key)}"><div class="th-inner">${i + 1}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+    });
+    headNumbers.innerHTML = hn;
+
+    // Header row 2: names
+    let hname = '<th class="row-num-head">Строка</th>';
+    targets.forEach((col) => {
+      const title = col.name || col.key;
+      const isCategory = col.key === 'parentid_name1';
+      const filterActive = isCategory && state.categoryFilter ? ' active' : '';
+      const filterBtn = isCategory
+        ? `<button class="th-filter-btn${filterActive}" data-action="category-filter" title="Фильтр / замена категории">▾</button>`
+        : '';
+      hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+    });
+    headNames.innerHTML = hname;
+
+    // Wire resizers
+    wireColumnResizers($('dataTable'));
+
+    // Category filter button / header click
+    const catTh = headNames.querySelector('th[data-col-key="parentid_name1"]');
+    if (catTh) {
+      catTh.style.cursor = 'pointer';
+      catTh.addEventListener('click', (e) => {
+        if (e.target.closest('.col-resizer')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const pop = document.getElementById('categoryPopover');
+        if (pop && pop.dataset.open === '1') { closeCategoryPopover(); return; }
+        openCategoryPopover(catTh);
+      });
+    }
+
+    // Body
+    if (!state.inspect) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Нет данных</div><div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div></div></td></tr>`;
+      updateStatusBar();
+      return;
+    }
+
+    const allRows = state.inspect.source.preview_rows || [];
+    const rows = getFilteredPreviewRows();
+    if (rows.length === 0) {
+      const msg = allRows.length === 0
+        ? { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' }
+        : { title: 'Нет строк по выбранному фильтру', text: 'Измените или сбросьте фильтр категории.' };
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">${msg.title}</div><div class="empty-text">${msg.text}</div></div></td></tr>`;
+      updateStatusBar();
+      return;
+    }
+
+    tbody.innerHTML = rows.map((row, rowIdx) => {
+      let tds = `<td class="row-num-cell">${rowIdx + 1}</td>`;
+      targets.forEach((col) => {
+        const srcIdx = state.mapping[col.key];
+        let val = '';
+        if (srcIdx !== undefined && srcIdx !== null && srcIdx >= 0 && srcIdx < row.length) {
+          val = row[srcIdx] ?? '';
+        }
+        // Apply category replacement for display in the category column.
+        if (col.key === 'parentid_name1' && val !== '') {
+          const repl = state.categoryReplacements || {};
+          if (Object.prototype.hasOwnProperty.call(repl, val)) val = repl[val];
+          else if (Object.prototype.hasOwnProperty.call(repl, String(val).trim())) val = repl[String(val).trim()];
+        }
+        tds += `<td><div class="cell-content">${renderCellValue(val, col.key)}</div></td>`;
+      });
+      return `<tr>${tds}</tr>`;
+    }).join('');
+
+    // image click handlers
+    tbody.querySelectorAll('[data-img-src]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        openImageModal(el.getAttribute('data-img-src'), el);
+      });
+    });
+
+    applyAllColumnWidths();
+    syncHeaderStickyTops();
+    updateStatusBar();
+  }
+
+  function renderCellValue(value, colKey) {
+    const v = String(value ?? '');
+    if (!v.trim()) return '';
+
+    // Image column: show image preview immediately after file load
+    if (colKey === 'media_img' && isImageUrl(v)) {
+      const safe = escapeHtml(v);
+      return `
+        <div class="cell-img-wrap">
+          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="eager" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
+          <a class="cell-img-link cell-img-link-fallback" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}" style="display:none">открыть ссылку</a>
+        </div>
+      `;
+    }
+
+    // Other URL columns: clickable link (video included, but don't embed)
+    if (isHttpUrl(v)) {
+      const safe = escapeHtml(v);
+      return `<a class="cell-link" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}">${escapeHtml(shortenUrl(v))}</a>`;
+    }
+
+    return escapeHtml(v);
+  }
+
+  function shortenUrl(url) {
+    const s = String(url);
+    if (s.length <= 50) return s;
+    return s.slice(0, 47) + '…';
+  }
+
+
+
+  function updateStatusBar() {
+    const fileBadge = document.getElementById('fileBadge');
+    const rowsBadge = document.getElementById('rowsBadge');
+    const mapBadge = document.getElementById('mapBadge');
+    const notice = document.getElementById('tableNotice');
+    const statusBottom = document.getElementById('statusBottom');
+
+    if (!state.inspect) {
+      if (fileBadge) { fileBadge.textContent = 'Файл не загружен'; fileBadge.className = 'status-item muted'; }
+      if (rowsBadge) rowsBadge.textContent = '';
+      if (mapBadge) mapBadge.textContent = '';
+      if (notice) { notice.classList.add('hidden'); notice.innerHTML = ''; }
+      if (statusBottom) statusBottom.textContent = '';
+      return;
+    }
+
+    const src = state.inspect.source;
+    if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
+    if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(String(src.total_rows)); rowsBadge.className = 'status-item'; }
+
+    const targets = getTargetColumnsForTable();
+    let mapped = 0;
+    targets.forEach(col => {
+      const v = state.mapping[col.key];
+      if (v !== undefined && v !== null && v >= 0) mapped++;
+    });
+    if (mapBadge) { mapBadge.innerHTML = '<strong>Сопоставлено столбцов:</strong> ' + mapped + ' / ' + targets.length; mapBadge.className = 'status-item'; }
+
+    // warnings
+    const warnings = buildWarnings();
+    if (notice) {
+      if (warnings.length > 0) {
+        notice.classList.remove('hidden');
+        notice.innerHTML = '<strong>Проверьте сопоставление:</strong><ul>' + warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>';
+      } else {
+        notice.classList.add('hidden');
+        notice.innerHTML = '';
+      }
+    }
+
+    if (statusBottom) statusBottom.textContent = '';
+  }
+
+  function buildWarnings() {
+    if (!state.inspect) return [];
+    const result = state.inspect;
+    const warnings = [];
+
+    // conflicts from auto-mapping
+    (result.conflicts || []).forEach(c => warnings.push(c));
+
+    // duplicate assignments
+    const usedBy = {};
+    getTargetColumnsForTable().forEach(col => {
+      const v = state.mapping[col.key];
+      if (v === undefined || v === null || v < 0) return;
+      if (!usedBy[v]) usedBy[v] = [];
+      usedBy[v].push(col.name || col.key);
+    });
+    Object.keys(usedBy).forEach(k => {
+      const names = usedBy[k];
+      if (names.length > 1) {
+        const sc = (result.source.columns || []).find(c => c.index === parseInt(k, 10));
+        const colLabel = sc ? (sc.letter + ' "' + sc.header + '"') : ('индекс ' + k);
+        warnings.push('Одна колонка источника ' + colLabel + ' назначена в несколько полей: ' + names.join(', ') + '.');
+      }
+    });
+
+    // unmapped targets
+    const unmappedTargets = getTargetColumnsForTable().filter(col => {
+      const v = state.mapping[col.key];
+      return v === undefined || v === null || v < 0;
+    });
+    if (unmappedTargets.length > 0) {
+      const names = unmappedTargets.slice(0, 10).map(c => c.name || c.key);
+      const more = unmappedTargets.length > 10 ? ' (и ещё ' + (unmappedTargets.length - 10) + ')' : '';
+      warnings.push('Не сопоставлены: ' + names.join(', ') + more + '. Можно настроить правило/синоним или выбрать колонку в шапке таблицы.');
+    }
+
+    return warnings;
+  }
+
+  // ---------- Image modal / float preview ----------
+  function openImageModal(src, anchorEl) {
+    if (!src) return;
+    closeImageModal();
+    const modal = document.createElement('div');
+    modal.className = 'img-float';
+    modal.id = 'imgModal';
+    modal.innerHTML = `<img src="${escapeHtml(src)}" alt="preview">`;
+    document.body.appendChild(modal);
+
+    const place = () => {
+      if (!anchorEl || !anchorEl.getBoundingClientRect) {
+        modal.style.left = '20px';
+        modal.style.top = '20px';
+        return;
+      }
+      const r = anchorEl.getBoundingClientRect();
+      const img = modal.querySelector('img');
+      // Reset sizing so measurements are fresh on each placement.
+      modal.style.transform = '';
+      modal.style.maxWidth = '';
+      if (img) {
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+      }
+
+      const gap = 10;
+      const availableLeft = Math.max(0, r.left - gap - 8);
+      const desiredWidth = Math.min(420, Math.round(window.innerWidth * 0.55));
+      // Keep the full preview on the left whenever possible. If the thumbnail
+      // is near the viewport edge, shrink the preview instead of flipping it right.
+      const previewWidth = Math.max(80, Math.min(desiredWidth, availableLeft || 80));
+      modal.style.width = previewWidth + 'px';
+      modal.style.maxWidth = previewWidth + 'px';
+      if (img) {
+        img.style.maxWidth = Math.max(68, previewWidth - 12) + 'px';
+        img.style.maxHeight = 'calc(78vh - 12px)';
+      }
+
+      const mw = modal.offsetWidth || previewWidth;
+      const mh = modal.offsetHeight || 280;
+      // Do not clamp left to the thumbnail's right side; negative values are
+      // intentional on very narrow viewports so the preview never opens right.
+      const left = r.left - mw - gap;
+      let top = r.top - 8;
+      if (top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mh - 8);
+      if (top < 8) top = 8;
+
+      modal.style.left = left + 'px';
+      modal.style.top = top + 'px';
+    };
+
+    const img = modal.querySelector('img');
+    if (img) img.addEventListener('load', place);
+    requestAnimationFrame(place);
+    setTimeout(place, 30);
+
+    const onDocClick = (e) => {
+      if (modal.contains(e.target)) return;
+      if (anchorEl && anchorEl.contains && anchorEl.contains(e.target)) return;
+      closeImageModal();
+    };
+    const onScroll = () => closeImageModal();
+    modal._onDocClick = onDocClick;
+    modal._onScroll = onScroll;
+    setTimeout(() => document.addEventListener('mousedown', onDocClick), 0);
+    window.addEventListener('scroll', onScroll, true);
+    document.addEventListener('keydown', onImageModalKey);
+  }
+
+  function closeImageModal() {
+    const m = document.getElementById('imgModal');
+    if (m) {
+      if (m._onDocClick) document.removeEventListener('mousedown', m._onDocClick);
+      if (m._onScroll) window.removeEventListener('scroll', m._onScroll, true);
+      m.remove();
+    }
+    document.removeEventListener('keydown', onImageModalKey);
+  }
+
+  function onImageModalKey(e) {
+    if (e.key === 'Escape') closeImageModal();
+  }
+
+  // ---------- Column resizing ----------
+  const columnWidths = {}; // key -> px; persisted in config.settings.column_widths
+
+  function restoreColumnWidths(cfg) {
+    Object.keys(columnWidths).forEach(key => delete columnWidths[key]);
+    const saved = cfg?.settings?.column_widths || {};
+    Object.entries(saved).forEach(([key, rawWidth]) => {
+      const width = Number(rawWidth);
+      if (Number.isFinite(width) && width >= 60) columnWidths[key] = Math.min(1400, Math.round(width));
+    });
+  }
+
+  function getColWidth(key) {
+    if (columnWidths[key]) return columnWidths[key];
+    // defaults
+    const defaults = {
+      parentid_name1: 180,
+      name: 260,
+      vendor_code: 120,
+      brand: 140,
+      price: 110,
+      price_recommended: 130,
+      price_wholesale: 110,
+      warehouse_all: 120,
+      delivery: 130,
+      barcode: 140,
+      country: 140,
+      description_short: 220,
+      description: 320,
+      prop_warranty: 110,
+      prop_quantity_min: 120,
+      prop_length: 110,
+      prop_width: 110,
+      prop_height: 110,
+      prop_weight_gross: 110,
+      prop_unit: 90,
+      prop_manufacturer: 220,
+      prop_importer: 240,
+      prop_promo_price: 110,
+      prop_promo_date_finish: 140,
+      media_img: 180,
+      media_video: 180,
+    };
+    return defaults[key] || 140;
+  }
+
+  function wireColumnResizers(table) {
+    if (!table) return;
+    table.querySelectorAll('.col-resizer').forEach(handle => {
+      handle.addEventListener('mousedown', onResizerMouseDown);
+    });
+  }
+
+  function onResizerMouseDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    const key = handle.getAttribute('data-resize-col');
+    if (!key) return;
+    const th = handle.closest('th');
+    if (!th) return;
+    const startX = e.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    handle.classList.add('resizing');
+
+    function onMove(ev) {
+      const dx = ev.clientX - startX;
+      const newW = Math.max(60, Math.round(startWidth + dx));
+      columnWidths[key] = newW;
+      applyColumnWidth(key, newW);
+    }
+    function onUp() {
+      handle.classList.remove('resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      const width = columnWidths[key];
+      if (state.config && width) {
+        state.config.settings = state.config.settings || {};
+        state.config.settings.column_widths = state.config.settings.column_widths || {};
+        state.config.settings.column_widths[key] = width;
+        markConfigDirty();
+      }
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+
+  function applyColumnWidth(key, widthPx) {
+    const table = $('dataTable');
+    if (!table) return;
+    table.querySelectorAll(`th[data-col-key="${CSS.escape(key)}"]`).forEach(th => {
+      th.style.width = widthPx + 'px';
+      th.style.minWidth = widthPx + 'px';
+      th.style.maxWidth = widthPx + 'px';
+    });
+  }
+
+  function applyAllColumnWidths() {
+    const table = $('dataTable');
+    if (!table) return;
+    getTargetColumnsForTable().forEach(col => {
+      const w = getColWidth(col.key);
+      table.querySelectorAll(`th[data-col-key="${CSS.escape(col.key)}"]`).forEach(th => {
+        th.style.width = w + 'px';
+        th.style.minWidth = w + 'px';
+        th.style.maxWidth = w + 'px';
+      });
+    });
+  }
+
+  function syncHeaderStickyTops() {
+    const table = document.getElementById('dataTable');
+    if (!table) return;
+    const firstRow = table.querySelector('thead tr.head-numbers');
+    if (!firstRow) return;
+    const h = firstRow.getBoundingClientRect().height;
+    table.querySelectorAll('thead tr.head-names th').forEach(th => {
+      th.style.top = h + 'px';
+    });
+  }
+
+  // ---------- File upload / inspect / convert ----------
+  function initUpload() {
+    $('btnLoad').addEventListener('click', () => $('fileInput').click());
+    $('fileInput').addEventListener('change', () => {
+      const f = $('fileInput').files && $('fileInput').files[0];
+      if (f) handleFile(f);
+    });
+
+    $('btnSave').addEventListener('click', doConvert);
+    $('btnSettings').addEventListener('click', () => {
+      const onLoad = document.getElementById('tab-settings')?.classList.contains('active');
+      const onExport = document.getElementById('tab-export')?.classList.contains('active');
+      if (onLoad) {
+        switchTab('export');
+      } else if (!onExport) {
+        switchTab('settings');
+      }
+      // If already on export settings, stay there (do not yank back to load settings).
+    });
+  }
+
+  function getHeaderRow() {
+    const el = $('headerRowInput');
+    if (el) {
+      const v = parseInt(el.value, 10);
+      if (v > 0) return v;
+    }
+    if (state.config && state.config.settings && state.config.settings.header_row > 0) {
+      return state.config.settings.header_row;
+    }
+    return 1;
+  }
+
+  function getSelectedSheet() {
+    const el = $('sheetSelect');
+    return el ? (el.value || '') : '';
+  }
+
+  async function handleFile(file, isReinspect = false) {
+    const name = file.name || '';
+    if (!name.toLowerCase().endsWith('.xlsx')) {
+      showToast('Поддерживаются только файлы .xlsx', 'error');
+      return;
+    }
+    state.lastFile = file;
+
+    try {
+      setBusy(true);
+      $('fileBadge').innerHTML = '<strong>Файл:</strong> ' + escapeHtml(name) + ' <span class="muted">(загрузка...)</span>';
+
+      const form = new FormData();
+      form.append('file', file);
+      const headerRow = getHeaderRow();
+      form.append('header_row', String(headerRow));
+      const sheet = getSelectedSheet();
+      if (sheet && isReinspect) form.append('sheet_name', sheet);
+
+      const res = await api('/api/inspect', { method: 'POST', body: form });
+      state.sourceToken = res.source_token;
+      state.inspect = res.result;
+      applyInspectResult(res.result);
+      switchTab('table');
+      showToast('Файл загружен. Столбцы сопоставлены по правилам.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      $('fileBadge').innerHTML = '<strong>Ошибка:</strong> ' + escapeHtml(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applyInspectResult(result) {
+    const src = result.source;
+
+    // Optional sheet selector (hidden in current UI, but keep logic safe)
+    const sel = $('sheetSelect');
+    if (sel) {
+      sel.innerHTML = '';
+      (src.sheets || []).forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        if (name === src.sheet_name) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.disabled = (src.sheets || []).length <= 1;
+    }
+    const headerRowInput = $('headerRowInput');
+    if (headerRowInput) headerRowInput.value = src.header_row || 1;
+    const btnReinspect = $('btnReinspect');
+    if (btnReinspect) btnReinspect.disabled = false;
+
+    $('btnSave').disabled = false;
+    const rememberBtn = document.getElementById('btnRememberRules'); if (rememberBtn) rememberBtn.disabled = false;
+
+    // Mapping
+    state.mapping = {};
+    (result.mapping || []).forEach(m => {
+      state.mapping[m.target_key] = (m.source_index !== undefined && m.source_index !== null) ? m.source_index : -1;
+    });
+
+    renderDataTable();
+  }
+
+  async function doConvert() {
+    if (!state.sourceToken) {
+      showToast('Сначала загрузите исходный файл', 'error');
+      return;
+    }
+    try {
+      setBusy(true);
+      $('btnSave').disabled = true;
+
+      // Ensure latest config (order/names/export checkboxes) is saved before conversion.
+      await flushConfigSave({ silent: true });
+
+      const payload = {
+        source_token: state.sourceToken,
+        header_row: getHeaderRow(),
+        sheet_name: getSelectedSheet(),
+        mapping: state.mapping,
+        category_replacements: state.categoryReplacements || {},
+      };
+
+      const res = await api('/api/convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const downloadUrl = '/api/download/' + encodeURIComponent(res.download_id);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = res.file_name || 'result.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      const r = res.result;
+      showToast('Готово. Скачан файл: ' + (res.file_name || 'result.xlsx') + ' (строк: ' + r.rows_converted + ')', 'success');
+      const statusBottom = document.getElementById('statusBottom');
+      if (statusBottom) statusBottom.textContent = 'Файл сохранён: ' + (res.file_name || 'result.xlsx') + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setBusy(false);
+      $('btnSave').disabled = !state.sourceToken;
+    }
+  }
+
+  // ---------- Remember mappings as rules ----------
+  async function rememberCurrentMappingsAsRules() {
+    if (!state.inspect || !state.config) {
+      showToast('Сначала загрузите файл', 'error');
+      return;
+    }
+    const sourceCols = state.inspect.source.columns || [];
+    let added = 0;
+    let targetsTouched = 0;
+
+    (state.inspect.mapping || []).forEach(m => {
+      const srcIndex = state.mapping[m.target_key];
+      if (srcIndex === undefined || srcIndex === null || srcIndex < 0) return;
+      const srcCol = sourceCols.find(c => c.index === srcIndex);
+      if (!srcCol) return;
+      const header = String(srcCol.header || '').trim();
+      if (!header) return;
+
+      const col = state.config.columns.find(c => c.key === m.target_key);
+      if (!col) return;
+      if (!Array.isArray(col.aliases)) col.aliases = [];
+
+      const normHeader = normalizeForCompare(header);
+      const existing = new Set();
+      [col.key, col.name, ...(col.aliases || [])].forEach(v => existing.add(normalizeForCompare(v)));
+      if (existing.has(normHeader)) return;
+
+      col.aliases.push(header);
+      added++;
+      targetsTouched++;
+    });
+
+
+
+    if (added === 0) {
+      showToast('Новых правил нет — текущие соответствия уже есть в синонимах.', 'success');
+      return;
+    }
+
+    try {
+      setBusy(true);
+      const cfg = collectConfigFromUI();
+      const res = await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      state.config = res.config;
+      renderConfig();
+      renderDataTable();
+      if (res.warning) {
+        $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
+        $('configSaveStatus').style.color = '#b07a00';
+        showToast(res.warning, 'error');
+        return;
+      }
+      $('configSaveStatus').textContent = 'Сохранено';
+      $('configSaveStatus').style.color = '#2e8b5e';
+      showToast('Сохранено правил: ' + added + '. Теперь такие названия будут распознаваться автоматически.', 'success');
+    } catch (err) {
+      showToast('Не удалось сохранить правила: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // ---------- Fullscreen ----------
+  function toggleFullscreen() {
+    const doc = document;
+    const el = document.documentElement;
+    const isFull = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+    if (!isFull) {
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        Promise.resolve(req.call(el)).catch(() => {
+          showToast('Не удалось перейти в полноэкранный режим. Попробуйте F11.', 'warn');
+        });
+      } else {
+        showToast('Полноэкранный режим не поддерживается в этом браузере. Попробуйте F11.', 'warn');
+      }
+    } else {
+      const exit = doc.exitFullscreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
+      if (exit) Promise.resolve(exit.call(doc)).catch(() => {});
+    }
+  }
+
+  // ---------- Shutdown ----------
+  async function shutdown() {
+    if (!confirm('Остановить программу?')) return;
+    try {
+      await api('/api/shutdown', { method: 'POST' });
+    } catch (e) {
+      // server may already be down
+    }
+    try { window.close(); } catch (_) {}
+    try { window.open('', '_self'); window.close(); } catch (_) {}
+    // No extra "stopped" screen: if close is blocked, the server is already stopping.
+  }
+
+  // ---------- Init ----------
+  function initSettingsMenu() {
+    document.querySelectorAll('.settings-menu-item[data-settings-section]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-settings-section');
+        document.querySelectorAll('.settings-menu-item[data-settings-section]').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+        document.querySelectorAll('.settings-section').forEach(sec => {
+          sec.classList.toggle('active', sec.id === 'settings-section-' + name);
+        });
+      });
+    });
+  }
+
+  async function init() {
+    initTabs();
+    initUpload();
+    initAliasPopover();
+    initCategoryPopover();
+    initSettingsMenu();
+
+    const btnSaveConfig = document.getElementById('btnSaveConfig');
+    if (btnSaveConfig) btnSaveConfig.addEventListener('click', () => saveConfig({ silent: false }));
+    const btnResetConfig = document.getElementById('btnResetConfig');
+    if (btnResetConfig) btnResetConfig.addEventListener('click', resetConfig);
+    const btnAddColumn = document.getElementById('btnAddColumn');
+    if (btnAddColumn) btnAddColumn.addEventListener('click', addColumn);
+    const rememberBtn = document.getElementById('btnRememberRules');
+    if (rememberBtn) rememberBtn.addEventListener('click', rememberCurrentMappingsAsRules);
+    const fullscreenBtn = document.getElementById('btnFullscreen');
+    if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+    const btnSaveLoadSettings = document.getElementById('btnSaveLoadSettings');
+    if (btnSaveLoadSettings) btnSaveLoadSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
+    const btnSaveExportSettings = document.getElementById('btnSaveExportSettings');
+    if (btnSaveExportSettings) btnSaveExportSettings.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
+    document.querySelectorAll('[data-save-config]').forEach(btn => {
+      btn.addEventListener('click', () => { void flushConfigSave({ silent: false }); });
+    });
+    $('btnShutdown').addEventListener('click', shutdown);
+    window.addEventListener('resize', () => { syncHeaderStickyTops(); });
+
+    const settingHeaderRow = document.getElementById('settingHeaderRow');
+    if (settingHeaderRow) settingHeaderRow.addEventListener('change', markConfigDirty);
+    const settingIncludeLegend = document.getElementById('settingIncludeLegend');
+    if (settingIncludeLegend) settingIncludeLegend.addEventListener('change', markConfigDirty);
+    const settingLegendGap = document.getElementById('settingLegendGap');
+    if (settingLegendGap) settingLegendGap.addEventListener('change', markConfigDirty);
+
+    try {
+      await loadConfig();
+    } catch (err) {
+      showToast('Не удалось загрузить конфиг: ' + err.message, 'error');
+    }
+
+    // default header row from config
+    if (state.config && state.config.settings) {
+      const headerRowInput = $('headerRowInput');
+      if (headerRowInput) headerRowInput.value = state.config.settings.header_row || 1;
+    }
+
+    renderDataTable();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
