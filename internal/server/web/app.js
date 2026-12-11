@@ -34,6 +34,7 @@
     templateDirty: false,
     templateRevision: 0,
     templateSavePromise: null,
+    templateSaveTimer: null,
     tableRows: [],
     tableColumns: [],
     renderedTableRange: null,
@@ -174,7 +175,21 @@
     return request;
   }
 
+  function scheduleTemplateSave(delay = 300) {
+    clearTimeout(state.templateSaveTimer);
+    state.templateSaveTimer = setTimeout(() => {
+      state.templateSaveTimer = null;
+      void saveTemplate(true).then((saved) => {
+        if (!saved && state.templateDirty) scheduleTemplateSave(5000);
+      });
+    }, delay);
+  }
+
   async function saveTemplate(silent = false) {
+    if (state.templateSaveTimer) {
+      clearTimeout(state.templateSaveTimer);
+      state.templateSaveTimer = null;
+    }
     if (state.templateSavePromise) {
       try {
         await state.templateSavePromise;
@@ -1336,7 +1351,7 @@
       state.templateRevision++;
       updateTemplateToolbar();
       renderDataTable();
-      showToast('Товар удалён из шаблона', 'success');
+      scheduleTemplateSave();
       return;
     }
 
@@ -1350,7 +1365,7 @@
     state.templateRevision++;
     updateTemplateToolbar();
     renderDataTable();
-    showToast('Товар добавлен в шаблон', 'success');
+    scheduleTemplateSave();
   }
 
   function initDataTableInteractions() {

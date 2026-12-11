@@ -24,15 +24,32 @@ type templateFile struct {
 	Items   []templateItem `json:"items"`
 }
 
-func (s *Server) templatePath() string {
-	return filepath.Join(filepath.Dir(s.cfgPath), "template.json")
+func (s *Server) templatePaths() (string, string) {
+	legacyPath := filepath.Join(filepath.Dir(s.cfgPath), "template.json")
+	s.mu.Lock()
+	outputDirectory := strings.TrimSpace(s.cfg.Settings.OutputDirectory)
+	s.mu.Unlock()
+	if outputDirectory == "" {
+		return legacyPath, legacyPath
+	}
+	cleanDirectory := filepath.Clean(outputDirectory)
+	if absoluteDirectory, err := filepath.Abs(cleanDirectory); err == nil {
+		cleanDirectory = absoluteDirectory
+	}
+	return filepath.Join(cleanDirectory, "template.json"), legacyPath
 }
 
 func (s *Server) readTemplate() ([]templateItem, error) {
 	s.templateMu.Lock()
 	defer s.templateMu.Unlock()
 
-	data, err := os.ReadFile(s.templatePath())
+	path, legacyPath := s.templatePaths()
+	data, err := os.ReadFile(path)
+	migrateLegacy := false
+	if errors.Is(err, os.ErrNotExist) && path != legacyPath {
+		data, err = os.ReadFile(legacyPath)
+		migrateLegacy = err == nil
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return []templateItem{}, nil
 	}
@@ -47,6 +64,11 @@ func (s *Server) readTemplate() ([]templateItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	if migrateLegacy {
+		if err := writeTemplateFile(path, items); err != nil {
+			return nil, fmt.Errorf("move template to selected save folder: %w", err)
+		}
+	}
 	return items, nil
 }
 
@@ -58,12 +80,16 @@ func (s *Server) saveTemplate(items []templateItem) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(templateFile{Version: 1, Items: items}, "", "  ")
+	path, _ := s.templatePaths()
+	return writeTemplateFile(path, items)
+}
+
+func writeTemplateFile(path string, items []templateItem) error {
+	data, err := json.Marshal(templateFile{Version: 1, Items: items})
 	if err != nil {
 		return fmt.Errorf("encode template: %w", err)
 	}
 	data = append(data, '\n')
-	path := s.templatePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create template directory: %w", err)
 	}

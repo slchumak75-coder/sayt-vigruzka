@@ -118,6 +118,54 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 	}
 }
 
+func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
+	dir := t.TempDir()
+	outputDirectory := filepath.Join(dir, "Шаблон")
+	legacyPath := filepath.Join(dir, "template.json")
+	legacyData, err := json.Marshal(templateFile{Version: 1, Items: []templateItem{{Category: "Категория", Barcode: "00123", Article: "ART-1"}}})
+	if err != nil {
+		t.Fatalf("encode legacy template: %v", err)
+	}
+	if err := os.WriteFile(legacyPath, legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy template: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Settings.OutputDirectory = outputDirectory
+	srv, err := New(filepath.Join(dir, "config.json"), cfg, "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
+	items, err := srv.readTemplate()
+	if err != nil {
+		t.Fatalf("read and migrate template: %v", err)
+	}
+	if len(items) != 1 || items[0].Barcode != "00123" {
+		t.Fatalf("unexpected loaded items: %+v", items)
+	}
+	selectedPath := filepath.Join(outputDirectory, "template.json")
+	if _, err := os.Stat(selectedPath); err != nil {
+		t.Fatalf("expected template in selected folder: %v", err)
+	}
+
+	updated := []templateItem{{Category: "Обновлено", Barcode: "00999", Article: "ART-2"}}
+	if err := srv.saveTemplate(updated); err != nil {
+		t.Fatalf("save template to selected folder: %v", err)
+	}
+	data, err := os.ReadFile(selectedPath)
+	if err != nil {
+		t.Fatalf("read selected template: %v", err)
+	}
+	var saved templateFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("decode selected template: %v", err)
+	}
+	if len(saved.Items) != 1 || saved.Items[0] != updated[0] {
+		t.Fatalf("unexpected selected template contents: %+v", saved.Items)
+	}
+}
+
 func TestNormalizeTemplateRejectsConflictingBarcodes(t *testing.T) {
 	_, err := normalizeTemplateItems([]templateItem{
 		{Category: "Категория 1", Barcode: "123", Article: "A"},
