@@ -32,8 +32,9 @@ func TestBuildMailMessageIncludesXLSXAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse mail message: %v", err)
 	}
-	if message.Header.Get("To") != "recipient@example.com" {
-		t.Fatalf("To header = %q", message.Header.Get("To"))
+	toAddress, err := mail.ParseAddress(message.Header.Get("To"))
+	if err != nil || toAddress.Address != "recipient@example.com" {
+		t.Fatalf("To header = %q, parsed address = %+v, error = %v", message.Header.Get("To"), toAddress, err)
 	}
 	contentType, params, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
 	if err != nil || contentType != "multipart/mixed" {
