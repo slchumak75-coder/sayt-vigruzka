@@ -43,6 +43,7 @@
   // Render only the visible table window; keep every source row available to scroll through.
   const TABLE_ROW_HEIGHT = 150;
   const TABLE_OVERSCAN_ROWS = 8;
+  const ROW_NUMBER_COLUMN_KEY = '__row_number__';
   // The app canvas is deliberately 125% of the viewport and scaled to 80%.
   // Keep DOM geometry used for popovers and resizing in that canvas coordinate space.
   const APP_UI_SCALE = 0.8;
@@ -1164,14 +1165,14 @@
     }
 
     // Header row 1: numbers
-    let hn = '<th class="row-num-head">№</th>';
+    let hn = `<th class="row-num-head" data-col-key="${ROW_NUMBER_COLUMN_KEY}">№<span class="col-resizer" data-resize-col="${ROW_NUMBER_COLUMN_KEY}" title="Изменить ширину столбца"></span></th>`;
     targets.forEach((col, i) => {
       hn += `<th style="width:${getColWidth(col.key)}px" data-col-key="${escapeHtml(col.key)}"><div class="th-inner">${i + 1}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
     headNumbers.innerHTML = hn;
 
     // Header row 2: names
-    let hname = '<th class="row-num-head">Позиция</th>';
+    let hname = `<th class="row-num-head" data-col-key="${ROW_NUMBER_COLUMN_KEY}">Позиция<span class="col-resizer" data-resize-col="${ROW_NUMBER_COLUMN_KEY}" title="Изменить ширину столбца"></span></th>`;
     targets.forEach((col) => {
       const title = col.name || col.key;
       const isCategory = col.key === 'parentid_name1';
@@ -1193,6 +1194,7 @@
 
     // Wire resizers
     wireColumnResizers($('dataTable'));
+    applyColumnWidth(ROW_NUMBER_COLUMN_KEY, getColWidth(ROW_NUMBER_COLUMN_KEY));
 
     // Category, importer, novelty, and barcode filters share the value-list popover.
     ['parentid_name1', 'prop_importer', 'prop_new', 'barcode'].forEach((filterKey) => {
@@ -1699,6 +1701,7 @@
     if (savedWidth) return key === 'media_img' ? Math.round(savedWidth / APP_UI_SCALE) : savedWidth;
     // Defaults are expressed in the original, unscaled UI coordinates.
     const defaults = {
+      [ROW_NUMBER_COLUMN_KEY]: 46,
       parentid_name1: 180,
       name: 260,
       vendor_code: 120,
@@ -1775,6 +1778,7 @@
   function applyColumnWidth(key, widthPx) {
     const table = $('dataTable');
     if (!table) return;
+    if (key === ROW_NUMBER_COLUMN_KEY) table.style.setProperty('--row-number-width', widthPx + 'px');
     table.querySelectorAll(`th[data-col-key="${CSS.escape(key)}"]`).forEach(th => {
       th.style.width = widthPx + 'px';
       th.style.minWidth = widthPx + 'px';
@@ -1793,6 +1797,7 @@
         th.style.maxWidth = w + 'px';
       });
     });
+    applyColumnWidth(ROW_NUMBER_COLUMN_KEY, getColWidth(ROW_NUMBER_COLUMN_KEY));
   }
 
   function syncHeaderStickyTops() {

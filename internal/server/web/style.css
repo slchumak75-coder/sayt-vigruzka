@@ -396,6 +396,7 @@ code {
 
 /* Data table (Excel-like grid) */
 .data-table {
+  --row-number-width: 46px;
   width: max-content;
   min-width: 100%;
   border-collapse: separate;
@@ -522,9 +523,9 @@ code {
   color: #6b7a90;
   text-align: center;
   font-size: 11px;
-  width: 46px;
-  min-width: 46px;
-  max-width: 46px;
+  width: var(--row-number-width, 46px);
+  min-width: var(--row-number-width, 46px);
+  max-width: var(--row-number-width, 46px);
   position: sticky;
   left: 0;
   z-index: 3;
@@ -571,9 +572,9 @@ code {
   outline-offset: 2px;
 }
 .data-table thead th.row-num-head {
-  width: 46px;
-  min-width: 46px;
-  max-width: 46px;
+  width: var(--row-number-width, 46px);
+  min-width: var(--row-number-width, 46px);
+  max-width: var(--row-number-width, 46px);
   left: 0;
   z-index: 8;
   position: sticky;
