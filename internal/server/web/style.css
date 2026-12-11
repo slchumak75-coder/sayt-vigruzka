@@ -133,27 +133,25 @@ code {
   background: var(--border-light);
   margin: 0 4px;
 }
-.template-mode-control {
+.template-count {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 9px;
-  border: 1px solid #c8d3e2;
-  border-radius: 6px;
-  background: #f4f7fb;
-  color: #2f4463;
+  padding: 0 4px;
+  color: #40536c;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  cursor: pointer;
 }
-.template-mode-control input {
-  margin: 0;
-  accent-color: var(--primary);
+.btn.btn-template-mode.is-active,
+.btn.btn-template-mode.is-active:hover:not(:disabled),
+.btn.btn-template-preview.is-active,
+.btn.btn-template-preview.is-active:hover:not(:disabled) {
+  background: #e0ebe2;
+  border-color: #a9bbaa;
+  color: #4d654f;
 }
-.template-mode-control small {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
+.btn.btn-template-preview:disabled {
+  cursor: default;
 }
 
 /* Main */

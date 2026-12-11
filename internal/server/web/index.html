@@ -14,7 +14,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.12</span>
+            <span class="release-number">0.12.13</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -23,13 +23,11 @@
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <input type="file" id="templateFileInput" accept=".xlsx" hidden>
+          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
           <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
           <button class="btn btn-secondary" id="btnLoadTemplate">Загрузить шаблон</button>
-          <label class="template-mode-control" title="Нажмите на наименование товара в таблице, чтобы добавить его в шаблон или убрать">
-            <input type="checkbox" id="templateModeToggle">
-            <span>Режим шаблон</span>
-            <small id="templateCount">0 поз.</small>
-          </label>
+          <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
+          <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
           <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
           <button class="btn btn-secondary" id="btnSettings">Настройка</button>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
