@@ -1084,13 +1084,16 @@ code {
   border-color: #2f6fda;
   color: #fff;
 }
-.data-table th.template-name-filter-header {
+.data-table th.template-name-filter-header,
+.data-table th.novelty-toggle-header {
   cursor: pointer;
 }
-.data-table th.template-name-filter-header:hover {
+.data-table th.template-name-filter-header:hover,
+.data-table th.novelty-toggle-header:hover {
   background: #e8edf4;
 }
-.data-table th.template-name-filter-header.template-name-filter-active {
+.data-table th.template-name-filter-header.template-name-filter-active,
+.data-table th.novelty-toggle-header.novelty-toggle-active {
   background: #dfe5ec;
 }
 

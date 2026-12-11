@@ -11,6 +11,7 @@ import (
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/converter"
+	"github.com/xuri/excelize/v2"
 )
 
 type templateItem struct {
@@ -66,7 +67,16 @@ func (s *Server) readTemplate() ([]templateItem, error) {
 	}
 	if migrateLegacy {
 		if err := writeTemplateFile(path, items); err != nil {
-			return nil, fmt.Errorf("move template to selected save folder: %w", err)
+			return nil, fmt.Errorf("copy template to selected save folder: %w", err)
+		}
+	} else {
+		workbookPath := templateWorkbookPath(path)
+		if _, err := os.Stat(workbookPath); errors.Is(err, os.ErrNotExist) {
+			if err := writeTemplateWorkbook(workbookPath, items); err != nil {
+				return nil, fmt.Errorf("create Excel copy of template: %w", err)
+			}
+		} else if err != nil {
+			return nil, fmt.Errorf("check Excel copy of template: %w", err)
 		}
 	}
 	return items, nil
@@ -97,15 +107,78 @@ func writeTemplateFile(path string, items []templateItem) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return fmt.Errorf("write template: %w", err)
 	}
+	if err := replaceTemplateFile(tmp, path); err != nil {
+		return fmt.Errorf("replace template: %w", err)
+	}
+	if err := writeTemplateWorkbook(templateWorkbookPath(path), items); err != nil {
+		return fmt.Errorf("write Excel template: %w", err)
+	}
+	return nil
+}
+
+func templateWorkbookPath(jsonPath string) string {
+	return filepath.Join(filepath.Dir(jsonPath), "sayt-vigruzka-template.xlsx")
+}
+
+func writeTemplateWorkbook(path string, items []templateItem) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create template directory: %w", err)
+	}
+
+	workbook := excelize.NewFile()
+	sheet := workbook.GetSheetList()[0]
+	headers := []string{"Название категории", "Штрихкод", "Артикул"}
+	for col, value := range headers {
+		cell, err := excelize.CoordinatesToCellName(col+1, 1)
+		if err != nil {
+			_ = workbook.Close()
+			return fmt.Errorf("locate Excel template header cell: %w", err)
+		}
+		if err := workbook.SetCellStr(sheet, cell, value); err != nil {
+			_ = workbook.Close()
+			return fmt.Errorf("write Excel template header: %w", err)
+		}
+	}
+	for row, item := range items {
+		values := []string{item.Category, item.Barcode, item.Article}
+		for col, value := range values {
+			cell, err := excelize.CoordinatesToCellName(col+1, row+2)
+			if err != nil {
+				_ = workbook.Close()
+				return fmt.Errorf("locate Excel template cell: %w", err)
+			}
+			if err := workbook.SetCellStr(sheet, cell, value); err != nil {
+				_ = workbook.Close()
+				return fmt.Errorf("write Excel template cell: %w", err)
+			}
+		}
+	}
+
+	tmp := strings.TrimSuffix(path, filepath.Ext(path)) + "." + randomID() + ".tmp.xlsx"
+	if err := workbook.SaveAs(tmp); err != nil {
+		_ = workbook.Close()
+		return fmt.Errorf("save Excel template: %w", err)
+	}
+	if err := workbook.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("close Excel template: %w", err)
+	}
+	if err := replaceTemplateFile(tmp, path); err != nil {
+		return fmt.Errorf("replace Excel template: %w", err)
+	}
+	return nil
+}
+
+func replaceTemplateFile(tmp, path string) error {
 	if err := os.Rename(tmp, path); err != nil {
 		// Windows does not replace an existing file with Rename.
 		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			_ = os.Remove(tmp)
-			return fmt.Errorf("replace template: %w", err)
+			return err
 		}
 		if retryErr := os.Rename(tmp, path); retryErr != nil {
 			_ = os.Remove(tmp)
-			return fmt.Errorf("replace template: %w", retryErr)
+			return retryErr
 		}
 	}
 	return nil

@@ -14,7 +14,7 @@
     aliasEditorTargetKey: null,
     categoryFilter: '',       // selected category filter for parentid_name1
     importerFilter: '',       // selected importer filter for prop_importer
-    noveltyFilter: '',        // selected value filter for prop_new
+    noveltyOnly: false,       // toggle to show only rows marked as new
     categorySelected: '',     // pending value selected in the column-filter popover
     categoryPopoverMode: 'filter',
     categoryPopoverFilterKey: 'parentid_name1',
@@ -184,7 +184,7 @@
     }, delay);
   }
 
-  async function saveTemplate(silent = false) {
+  async function saveTemplate(silent = false, force = false) {
     if (state.templateSaveTimer) {
       clearTimeout(state.templateSaveTimer);
       state.templateSaveTimer = null;
@@ -196,10 +196,10 @@
         if (!silent) throw err;
         return false;
       }
-      if (state.templateDirty) return saveTemplate(silent);
+      if (state.templateDirty || force) return saveTemplate(silent, force);
       return true;
     }
-    if (!state.templateDirty) return true;
+    if (!state.templateDirty && !force) return true;
 
     const revision = state.templateRevision;
     const payload = JSON.stringify({ version: 1, items: state.templateItems });
@@ -819,7 +819,6 @@
     const rows = state.inspect.source.preview_rows || [];
     const categoryFilter = (state.categoryFilter || '').trim();
     const importerFilter = (state.importerFilter || '').trim();
-    const noveltyFilter = (state.noveltyFilter || '').trim();
     const filtered = [];
     for (let previewIndex = 0; previewIndex < rows.length; previewIndex++) {
       const row = rows[previewIndex];
@@ -828,7 +827,7 @@
       const category = getEffectiveCategoryValue(row, rowNumber);
       if (categoryFilter && category.trim() !== categoryFilter) continue;
       if (importerFilter && getRawFilterValue(row, 'prop_importer').trim() !== importerFilter) continue;
-      if (noveltyFilter && getRawFilterValue(row, 'prop_new').trim() !== noveltyFilter) continue;
+      if (state.noveltyOnly && getRawFilterValue(row, 'prop_new').trim() !== '1') continue;
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
@@ -898,9 +897,7 @@
     state.categoryEditingRow = null;
     state.categorySelected = mode === 'row'
       ? ''
-      : (selectedKey === 'prop_importer'
-        ? state.importerFilter
-        : (selectedKey === 'prop_new' ? state.noveltyFilter : state.categoryFilter));
+      : (selectedKey === 'prop_importer' ? state.importerFilter : state.categoryFilter);
     const prompt = document.getElementById('categoryPrompt');
     if (mode === 'row' && rowInfo) {
       const originalCategory = getRawCategoryValue(rowInfo.row).trim();
@@ -1040,8 +1037,6 @@
 
     if (state.categoryPopoverFilterKey === 'prop_importer') {
       state.importerFilter = selected;
-    } else if (state.categoryPopoverFilterKey === 'prop_new') {
-      state.noveltyFilter = selected;
     } else {
       state.categoryFilter = selected;
     }
@@ -1125,20 +1120,25 @@
       const isImporter = col.key === 'prop_importer';
       const isNovelty = col.key === 'prop_new';
       const isName = col.key === 'name';
-      const filterValue = isCategory
-        ? state.categoryFilter
-        : (isImporter ? state.importerFilter : (isNovelty ? state.noveltyFilter : ''));
+      const filterValue = isCategory ? state.categoryFilter : (isImporter ? state.importerFilter : '');
       const filterActive = filterValue ? ' active' : '';
-      const filterBtn = isName
-        ? `<span class="th-filter-btn${state.templatePreview ? ' active' : ''}" aria-hidden="true">▾</span>`
-        : ((isCategory || isImporter || isNovelty)
+      const isToggleFilter = isName || isNovelty;
+      const toggleActive = isName ? state.templatePreview : state.noveltyOnly;
+      const filterBtn = isToggleFilter
+        ? `<span class="th-filter-btn${toggleActive ? ' active' : ''}" aria-hidden="true">▾</span>`
+        : ((isCategory || isImporter)
           ? `<button class="th-filter-btn${filterActive}" data-action="column-filter" data-filter-key="${escapeHtml(col.key)}" title="Фильтр: ${escapeHtml(title)}">▾</button>`
           : '');
-      const templateFilterClass = isName && state.templatePreview ? ' template-name-filter-active' : '';
+      const toggleHeaderClass = isName ? ' template-name-filter-header' : (isNovelty ? ' novelty-toggle-header' : '');
+      const toggleActiveClass = toggleActive
+        ? (isName ? ' template-name-filter-active' : (isNovelty ? ' novelty-toggle-active' : ''))
+        : '';
       const headerTitle = isName
-        ? (state.templatePreview ? 'Показаны товары из шаблона — нажмите, чтобы показать все товары' : 'Нажмите, чтобы показать только товары из шаблона')
-        : title;
-      hname += `<th class="${isName ? 'template-name-filter-header' : ''}${templateFilterClass}" data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(headerTitle)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+        ? (toggleActive ? 'Показаны товары из шаблона — нажмите, чтобы показать все товары' : 'Нажмите, чтобы показать только товары из шаблона')
+        : (isNovelty
+          ? (toggleActive ? 'Показаны только новинки — нажмите, чтобы показать все товары' : 'Нажмите, чтобы показать только новинки')
+          : title);
+      hname += `<th class="${toggleHeaderClass}${toggleActiveClass}" data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(headerTitle)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
     headNames.innerHTML = hname;
 
@@ -1146,8 +1146,8 @@
     wireColumnResizers($('dataTable'));
     applyColumnWidth(ROW_NUMBER_COLUMN_KEY, getColWidth(ROW_NUMBER_COLUMN_KEY));
 
-    // Category, importer and novelty filters use the value-list popover.
-    ['parentid_name1', 'prop_importer', 'prop_new'].forEach((filterKey) => {
+    // Category and importer filters use the value-list popover.
+    ['parentid_name1', 'prop_importer'].forEach((filterKey) => {
       const filterTh = headNames.querySelector(`th[data-col-key="${filterKey}"]`);
       if (!filterTh) return;
       filterTh.style.cursor = 'pointer';
@@ -1182,6 +1182,21 @@
       });
     }
 
+    const noveltyHeader = headNames.querySelector('th[data-col-key="prop_new"]');
+    if (noveltyHeader) {
+      noveltyHeader.style.cursor = 'pointer';
+      noveltyHeader.setAttribute('aria-pressed', String(state.noveltyOnly));
+      noveltyHeader.addEventListener('click', (event) => {
+        if (event.target.closest('.col-resizer')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        state.noveltyOnly = !state.noveltyOnly;
+        const tableWrap = $('dataTableWrap');
+        if (tableWrap) tableWrap.scrollTop = 0;
+        renderDataTable();
+      });
+    }
+
     // Body
     state.tableColumns = targets;
     state.renderedTableRange = null;
@@ -1198,12 +1213,18 @@
       let msg;
       if (allRows.length === 0) {
         msg = { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' };
-      } else if (state.categoryFilter || state.importerFilter || state.noveltyFilter) {
-        msg = { title: 'Нет строк по выбранным фильтрам', text: 'Измените значение категории, импортёра или новинки либо снимите фильтр в заголовке столбца.' };
+      } else if (state.categoryFilter || state.importerFilter) {
+        msg = { title: 'Нет строк по выбранным фильтрам', text: 'Измените категорию или импортёра либо снимите соответствующий фильтр в заголовке столбца.' };
+      } else if (shouldFilterByTemplate() && state.noveltyOnly) {
+        msg = { title: 'Нет новинок в шаблоне', text: 'Нажмите заголовок «Новинка» или «Наименование», чтобы снять фильтр.' };
       } else if (shouldFilterByTemplate()) {
         msg = state.mapping.barcode === undefined || state.mapping.barcode < 0
           ? { title: 'Не сопоставлен столбец штрихкода', text: 'Укажите в сопоставлении столбец со штрихкодами, чтобы применить шаблон.' }
           : { title: 'Нет совпадений по штрихкоду шаблона', text: 'В загруженном файле не найдены товары из текущего шаблона.' };
+      } else if (state.noveltyOnly) {
+        msg = state.mapping.prop_new === undefined || state.mapping.prop_new < 0
+          ? { title: 'Не сопоставлен столбец «Новинка»', text: 'Укажите в сопоставлении столбец «Новинка», чтобы отфильтровать новинки.' }
+          : { title: 'Новинок не найдено', text: 'Нажмите заголовок «Новинка», чтобы показать весь товар.' };
       } else {
         msg = { title: 'Нет строк по выбранному фильтру', text: 'Выберите другую категорию или нажмите «Ок» без выбора, чтобы снять фильтр.' };
       }
@@ -1463,7 +1484,7 @@
     const src = state.inspect.source;
     if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
     if (loadedPositionCount) loadedPositionCount.textContent = 'Загружено: ' + (Number(src.total_rows) || 0) + ' поз.';
-    const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyFilter
+    const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyOnly
       ? state.tableRows.length + ' / ' + src.total_rows
       : String(src.total_rows);
     if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(rowCountLabel); rowsBadge.className = 'status-item'; }
@@ -1898,6 +1919,11 @@
     }
   }
 
+  async function persistTemplateToCurrentStorage() {
+    if (!state.templateLoaded || (!state.templateDirty && state.templateItems.length === 0)) return;
+    await saveTemplate(false, true);
+  }
+
   async function chooseOutputDirectory() {
     const button = $('btnStorageSettings');
     if (button) button.disabled = true;
@@ -1908,6 +1934,7 @@
       state.config.settings = state.config.settings || {};
       state.config.settings.output_directory = response.output_directory || '';
       updateOutputDirectoryControls(response.output_directory);
+      await persistTemplateToCurrentStorage();
       if (response.warning) {
         showToast(response.warning, 'error');
       } else {
@@ -1929,10 +1956,11 @@
       state.config.settings = state.config.settings || {};
       state.config.settings.output_directory = '';
       updateOutputDirectoryControls('');
+      await persistTemplateToCurrentStorage();
       if (response.warning) {
         showToast(response.warning, 'error');
       } else {
-        showToast('Папка сохранения сброшена — файл будет скачиваться браузером', 'success');
+        showToast('Папка сохранения убрана. Следующая выгрузка будет скачана браузером.', 'success');
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -2100,7 +2128,7 @@
     state.mapping = {};
     state.categoryFilter = '';
     state.importerFilter = '';
-    state.noveltyFilter = '';
+    state.noveltyOnly = false;
     state.categorySelected = '';
     state.categoryPopoverMode = 'filter';
     state.categoryPopoverFilterKey = 'parentid_name1';
@@ -2266,7 +2294,7 @@
       updateTemplateToolbar();
       state.categoryFilter = '';
       state.importerFilter = '';
-      state.noveltyFilter = '';
+      state.noveltyOnly = false;
       state.categorySelected = '';
       state.categoryPopoverMode = 'filter';
       state.categoryPopoverFilterKey = 'parentid_name1';

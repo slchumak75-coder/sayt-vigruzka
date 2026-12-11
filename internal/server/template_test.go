@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/xuri/excelize/v2"
@@ -148,7 +149,25 @@ func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
 	if _, err := os.Stat(selectedPath); err != nil {
 		t.Fatalf("expected template in selected folder: %v", err)
 	}
+	selectedWorkbookPath := filepath.Join(outputDirectory, "sayt-vigruzka-template.xlsx")
+	workbook, err := excelize.OpenFile(selectedWorkbookPath)
+	if err != nil {
+		t.Fatalf("open generated Excel template: %v", err)
+	}
+	sheet := workbook.GetSheetList()[0]
+	if value, err := workbook.GetCellValue(sheet, "B2"); err != nil || value != "00123" {
+		_ = workbook.Close()
+		t.Fatalf("Excel template barcode = %q, err=%v; want 00123", value, err)
+	}
+	if err := workbook.Close(); err != nil {
+		t.Fatalf("close generated Excel template: %v", err)
+	}
 
+	beforeSave, err := os.Stat(selectedWorkbookPath)
+	if err != nil {
+		t.Fatalf("stat Excel template before save: %v", err)
+	}
+	time.Sleep(20 * time.Millisecond)
 	updated := []templateItem{{Category: "Обновлено", Barcode: "00999", Article: "ART-2"}}
 	if err := srv.saveTemplate(updated); err != nil {
 		t.Fatalf("save template to selected folder: %v", err)
@@ -163,6 +182,26 @@ func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
 	}
 	if len(saved.Items) != 1 || saved.Items[0] != updated[0] {
 		t.Fatalf("unexpected selected template contents: %+v", saved.Items)
+	}
+
+	workbook, err = excelize.OpenFile(selectedWorkbookPath)
+	if err != nil {
+		t.Fatalf("open refreshed Excel template: %v", err)
+	}
+	sheet = workbook.GetSheetList()[0]
+	if value, err := workbook.GetCellValue(sheet, "B2"); err != nil || value != "00999" {
+		_ = workbook.Close()
+		t.Fatalf("refreshed Excel template barcode = %q, err=%v; want 00999", value, err)
+	}
+	if err := workbook.Close(); err != nil {
+		t.Fatalf("close refreshed Excel template: %v", err)
+	}
+	afterSave, err := os.Stat(selectedWorkbookPath)
+	if err != nil {
+		t.Fatalf("stat Excel template after save: %v", err)
+	}
+	if !afterSave.ModTime().After(beforeSave.ModTime()) {
+		t.Fatalf("Excel template modification time = %v, want later than %v", afterSave.ModTime(), beforeSave.ModTime())
 	}
 }
 
