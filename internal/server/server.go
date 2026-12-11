@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -52,6 +53,7 @@ type outputEntry struct {
 	Path      string
 	Name      string
 	CreatedAt time.Time
+	Temporary bool
 }
 
 func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
@@ -59,6 +61,7 @@ func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create work dir: %w", err)
 	}
+	cleanupStaleUpdateInstallers(workDir)
 	if strings.TrimSpace(version) == "" {
 		version = "dev"
 	}
@@ -76,6 +79,9 @@ func (s *Server) Router() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/config/reset", s.handleConfigReset)
+	mux.HandleFunc("/api/mail/settings", s.handleMailSettings)
+	mux.HandleFunc("/api/mail/send", s.handleMailSend)
+	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
 	mux.HandleFunc("/api/template", s.handleTemplate)
 	mux.HandleFunc("/api/template/import", s.handleTemplateImport)
@@ -166,8 +172,15 @@ func (s *Server) cleanupOldFiles() {
 		}
 	}
 	for id, e := range s.outputs {
-		if e.CreatedAt.Before(cutoff) {
+		if !e.CreatedAt.Before(cutoff) {
+			continue
+		}
+		if e.Temporary {
 			_ = os.Remove(e.Path)
+			delete(s.outputs, id)
+			continue
+		}
+		if _, err := os.Stat(e.Path); err != nil {
 			delete(s.outputs, id)
 		}
 	}
@@ -185,32 +198,48 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		s.mu.Lock()
-		cfg := s.cfg
+		cfg := publicConfig(s.cfg)
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, cfg)
 	case http.MethodPost:
+		if !isSameLocalOrigin(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Изменять настройки можно только из окна приложения"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		var cfg config.Config
 		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный JSON: " + err.Error()})
 			return
 		}
+		incomingPassword := strings.TrimSpace(cfg.Settings.Mail.Password)
+		cfg.Settings.Mail.Password = ""
 		cfg.Normalize()
 		cfg.Migrate()
 		if err := cfg.Validate(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ошибка в конфиге: " + err.Error()})
 			return
 		}
-		conflicts := cfg.AliasConflicts()
-		if len(conflicts) > 0 {
-			// Not fatal, but warn the user. We still save.
-			// The UI can also show conflicts.
-			_ = conflicts
-		}
-		saveErr := config.Save(s.cfgPath, cfg)
+
 		s.mu.Lock()
+		if incomingPassword == "" {
+			cfg.Settings.Mail.Password = s.cfg.Settings.Mail.Password
+		} else {
+			protectedPassword, err := protectSecret(incomingPassword)
+			if err != nil {
+				s.mu.Unlock()
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось безопасно сохранить пароль почты: " + err.Error()})
+				return
+			}
+			cfg.Settings.Mail.Password = protectedPassword
+		}
+		conflicts := cfg.AliasConflicts()
+		saveErr := config.Save(s.cfgPath, cfg)
 		s.cfg = cfg
+		responseConfig := publicConfig(cfg)
 		s.mu.Unlock()
-		resp := map[string]any{"ok": true, "config": cfg, "alias_conflicts": conflicts}
+
+		resp := map[string]any{"ok": true, "config": responseConfig, "alias_conflicts": conflicts}
 		if saveErr != nil {
 			resp["warning"] = "Настройки применены, но не сохранены на диск: " + saveErr.Error()
 		}
@@ -220,9 +249,18 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func publicConfig(cfg config.Config) config.Config {
+	cfg.Settings.Mail.Password = ""
+	return cfg
+}
+
 func (s *Server) handleConfigReset(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
+		return
+	}
+	if !isSameLocalOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Сбрасывать настройки можно только из окна приложения"})
 		return
 	}
 	cfg := config.DefaultConfig()
@@ -399,6 +437,26 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	outName := converter.DefaultOutputName(entry.Name)
 	outID := randomID()
 	outPath := filepath.Join(s.workDir, "out_"+outID+"_"+sanitizeName(outName))
+	temporaryOutput := true
+	savedPath := ""
+	if configuredDirectory := strings.TrimSpace(cfg.Settings.OutputDirectory); configuredDirectory != "" {
+		outputDirectory, err := filepath.Abs(filepath.Clean(configuredDirectory))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный путь сохранения: " + err.Error()})
+			return
+		}
+		if err := os.MkdirAll(outputDirectory, 0o755); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось открыть папку сохранения: " + err.Error()})
+			return
+		}
+		outPath, outName, err = reserveAvailableOutputPath(outputDirectory, outName)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось выбрать имя выходного файла: " + err.Error()})
+			return
+		}
+		temporaryOutput = false
+		savedPath = outPath
+	}
 
 	result, err := converter.Convert(cfg, converter.ConvertRequest{
 		SourcePath:           entry.Path,
@@ -413,20 +471,48 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		TemplateCategories:   templateCategories,
 	})
 	if err != nil {
+		_ = os.Remove(outPath)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка конвертации: " + err.Error()})
 		return
 	}
 
 	s.mu.Lock()
-	s.outputs[outID] = outputEntry{Path: outPath, Name: outName, CreatedAt: time.Now()}
+	s.outputs[outID] = outputEntry{Path: outPath, Name: outName, CreatedAt: time.Now(), Temporary: temporaryOutput}
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"download_id": outID,
 		"file_name":   outName,
+		"saved_path":  savedPath,
 		"result":      result,
 	})
+}
+
+func reserveAvailableOutputPath(directory, filename string) (string, string, error) {
+	filename = sanitizeName(filepath.Base(filename))
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	for suffix := 0; suffix < 10000; suffix++ {
+		candidate := filename
+		if suffix > 0 {
+			candidate = fmt.Sprintf("%s (%d)%s", base, suffix, ext)
+		}
+		path := filepath.Join(directory, candidate)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if err := file.Close(); err != nil {
+			_ = os.Remove(path)
+			return "", "", err
+		}
+		return path, candidate, nil
+	}
+	return "", "", fmt.Errorf("не удалось подобрать свободное имя после 9999 попыток")
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {

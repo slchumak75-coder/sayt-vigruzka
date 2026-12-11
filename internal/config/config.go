@@ -40,8 +40,23 @@ type Settings struct {
 	LegendGapRows int `json:"legend_gap_rows"`
 	// ColumnWidths persists the user's table resizing preferences.
 	ColumnWidths map[string]int `json:"column_widths,omitempty"`
+	// OutputDirectory is an optional local folder for converted XLSX files.
+	OutputDirectory string      `json:"output_directory,omitempty"`
+	Mail            MailSettings `json:"mail,omitempty"`
 	// Extra preserves future settings fields that this version does not know yet.
 	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// MailSettings stores SMTP connection details. Password is encrypted by the
+// server with the current Windows user's DPAPI before it is persisted.
+type MailSettings struct {
+	Host       string `json:"host,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	Security   string `json:"security,omitempty"`
+	Username   string `json:"username,omitempty"`
+	Password   string `json:"password,omitempty"`
+	From       string `json:"from,omitempty"`
+	Recipient  string `json:"recipient,omitempty"`
 }
 
 // UnmarshalJSON keeps future settings fields when the config is loaded and saved
@@ -60,6 +75,8 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	delete(fields, "include_legend")
 	delete(fields, "legend_gap_rows")
 	delete(fields, "column_widths")
+	delete(fields, "output_directory")
+	delete(fields, "mail")
 	*s = Settings(known)
 	if len(fields) > 0 {
 		s.Extra = fields
@@ -109,6 +126,10 @@ func DefaultConfig() Config {
 			HeaderRow:     1,
 			IncludeLegend: true,
 			LegendGapRows: 3,
+			Mail: MailSettings{
+				Port:     587,
+				Security: "starttls",
+			},
 		},
 		Columns: []Column{
 			{Order: 1, Key: "parentid_name1", Name: "Название категории", Enabled: true, Aliases: []string{"parentid_name1", "категория", "название категории", "раздел", "группа", "группа товаров", "category", "parent", "parentid", "parent_name"}},
@@ -238,6 +259,18 @@ func (c *Config) Validate() error {
 // It also normalizes column order to a stable sequential 1..N sequence so that
 // manual "enter a number" reordering cannot produce duplicate/conflicting orders.
 func (c *Config) Normalize() {
+	c.Settings.OutputDirectory = strings.TrimSpace(c.Settings.OutputDirectory)
+	c.Settings.Mail.Host = strings.TrimSpace(c.Settings.Mail.Host)
+	c.Settings.Mail.Username = strings.TrimSpace(c.Settings.Mail.Username)
+	c.Settings.Mail.From = strings.TrimSpace(c.Settings.Mail.From)
+	c.Settings.Mail.Recipient = strings.TrimSpace(c.Settings.Mail.Recipient)
+	c.Settings.Mail.Security = strings.ToLower(strings.TrimSpace(c.Settings.Mail.Security))
+	if c.Settings.Mail.Port < 1 || c.Settings.Mail.Port > 65535 {
+		c.Settings.Mail.Port = 587
+	}
+	if c.Settings.Mail.Security != "ssl" && c.Settings.Mail.Security != "starttls" {
+		c.Settings.Mail.Security = "starttls"
+	}
 	if c.Settings.HeaderRow < 1 {
 		c.Settings.HeaderRow = 1
 	}

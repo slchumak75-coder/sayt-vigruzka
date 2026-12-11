@@ -66,8 +66,10 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", bytes.NewReader(payload))
+	request.Header.Set("Origin", "http://127.0.0.1")
 	response := httptest.NewRecorder()
-	srv.Router().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/config", bytes.NewReader(payload)))
+	srv.Router().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("config POST status = %d, body=%s", response.Code, response.Body.String())
 	}
@@ -86,5 +88,19 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 	}
 	if columns[14].Key != "delivery" || columns[14].Order != 15 {
 		t.Fatalf("expected delivery to shift to position 15, got %+v", columns[14])
+	}
+}
+
+func TestConfigPostRejectsCrossOriginRequest(t *testing.T) {
+	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", strings.NewReader(`{}`))
+	request.Header.Set("Origin", "https://attacker.example")
+	response := httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin config POST status = %d, want %d; body=%s", response.Code, http.StatusForbidden, response.Body.String())
 	}
 }

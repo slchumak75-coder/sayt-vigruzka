@@ -14,7 +14,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.14</span>
+            <span class="release-number">0.12.15</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -23,8 +23,11 @@
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <input type="file" id="templateFileInput" accept=".xlsx" hidden>
-          <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
+          <input type="file" id="updateFileInput" accept=".exe" hidden>
           <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
+          <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
+          <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
+          <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
           <div class="template-menu-container" id="templateMenuContainer">
             <button class="btn btn-secondary template-menu-trigger" id="btnTemplateMenu" aria-expanded="false" aria-controls="templateMenu" aria-haspopup="true">
               <span>Шаблон</span>
@@ -36,8 +39,20 @@
               <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
             </div>
           </div>
-          <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
-          <button class="btn btn-secondary" id="btnSettings">Настройка</button>
+          <button class="btn btn-secondary" id="btnSaveToEmail" disabled>Сохранить на почту</button>
+          <div class="template-menu-container" id="settingsMenuContainer">
+            <button class="btn btn-secondary template-menu-trigger" id="btnSettingsMenu" aria-expanded="false" aria-controls="settingsMenu" aria-haspopup="true">
+              <span>Настройка</span>
+              <span class="template-menu-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="template-menu settings-dropdown hidden" id="settingsMenu" role="group" aria-label="Действия с настройками">
+              <button class="btn btn-secondary" id="btnSaveFields">Сохранить поля таблицы</button>
+              <button class="btn btn-secondary" id="btnSaveSettings">Сохранить настройки</button>
+              <button class="btn btn-secondary" id="btnStorageSettings">Путь сохранения</button>
+              <button class="btn btn-secondary" id="btnMailSettings">Настройка почты</button>
+              <button class="btn btn-secondary" id="btnAppUpdate">Обновление</button>
+            </div>
+          </div>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
         </div>
       </div>
@@ -48,6 +63,7 @@
         <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="settings">Настройка загрузки</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
+        <button class="tab" data-tab="mail">Настройка почты</button>
       </nav>
 
       <!-- TABLE TAB -->
@@ -120,6 +136,16 @@
                 </div>
               </div>
 
+              <div class="card save-path-card">
+                <label class="save-path-label" for="outputDirectory">Папка сохранения готового файла</label>
+                <div class="save-path-row">
+                  <input class="input" type="text" id="outputDirectory" autocomplete="off" placeholder="Не задано — файл скачивается браузером">
+                  <button class="btn btn-secondary" id="btnSaveOutputDirectory">Сохранить путь</button>
+                </div>
+                <div class="muted small-note">Укажите полный путь к папке. Если путь задан, готовый файл будет сохранён в эту папку вместо скачивания через браузер.</div>
+                <div class="settings-save-status" id="outputDirectoryStatus" role="status" aria-live="polite"></div>
+              </div>
+
               <div class="card card-table">
                 <div class="table-wrap">
                   <table class="data-table settings-table" id="exportSettingsTable">
@@ -134,6 +160,65 @@
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SMTP settings tab -->
+      <section class="tab-panel" id="tab-mail">
+        <div class="settings-layout mail-settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-mail">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка почты</div>
+                  <div class="muted">Отправка выполняется только вручную — кнопкой «Сохранить на почту» после выгрузки файла.</div>
+                </div>
+              </div>
+
+              <div class="card mail-settings-card">
+                <div class="mail-settings-grid">
+                  <label class="mail-field">
+                    <span>SMTP-сервер</span>
+                    <input class="input" type="text" id="mailHost" autocomplete="off" placeholder="smtp.example.com">
+                  </label>
+                  <label class="mail-field">
+                    <span>Порт</span>
+                    <input class="input" type="number" id="mailPort" min="1" max="65535" value="587">
+                  </label>
+                  <label class="mail-field">
+                    <span>Защита соединения</span>
+                    <select class="input" id="mailSecurity">
+                      <option value="starttls">STARTTLS (обычно порт 587)</option>
+                      <option value="ssl">TLS/SSL (обычно порт 465)</option>
+                    </select>
+                  </label>
+                  <label class="mail-field">
+                    <span>Логин SMTP (необязательно)</span>
+                    <input class="input" type="text" id="mailUsername" autocomplete="username" placeholder="Адрес учётной записи">
+                  </label>
+                  <label class="mail-field">
+                    <span>Пароль SMTP</span>
+                    <input class="input" type="password" id="mailPassword" autocomplete="new-password" placeholder="Оставьте пустым, чтобы не менять сохранённый">
+                  </label>
+                  <label class="mail-field">
+                    <span>Адрес отправителя</span>
+                    <input class="input" type="email" id="mailFrom" autocomplete="email" placeholder="Пусто — использовать логин SMTP">
+                  </label>
+                  <label class="mail-field">
+                    <span>Адрес получателя</span>
+                    <input class="input" type="email" id="mailRecipient" autocomplete="off" placeholder="Куда отправлять файл">
+                  </label>
+                </div>
+                <div class="mail-password-status" id="mailPasswordStatus" role="status"></div>
+                <div class="mail-settings-actions">
+                  <button class="btn btn-secondary" id="btnSaveMailSettings">Сохранить настройки почты</button>
+                  <button class="btn btn-ghost" id="btnClearMailPassword" disabled>Удалить сохранённый пароль</button>
+                </div>
+                <div class="settings-save-status" id="mailSettingsStatus" role="status" aria-live="polite"></div>
+                <div class="muted small-note">Пароль хранится в зашифрованном виде средствами Windows для текущей учётной записи. Его не нужно отправлять в чат.</div>
               </div>
             </div>
           </div>

@@ -33,6 +33,35 @@ func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMailAndOutputDirectorySettingsRoundTrip(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Settings.OutputDirectory = `C:\Users\tester\Downloads\site`
+	cfg.Settings.Mail = MailSettings{
+		Host:      "smtp.example.com",
+		Port:      465,
+		Security:  "ssl",
+		Username:  "user@example.com",
+		Password:  "dpapi:encrypted-value",
+		From:      "user@example.com",
+		Recipient: "site@example.com",
+	}
+
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+	var loaded Config
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		t.Fatalf("unmarshal config: %v", err)
+	}
+	if loaded.Settings.OutputDirectory != cfg.Settings.OutputDirectory {
+		t.Fatalf("output directory = %q, want %q", loaded.Settings.OutputDirectory, cfg.Settings.OutputDirectory)
+	}
+	if loaded.Settings.Mail.Host != cfg.Settings.Mail.Host || loaded.Settings.Mail.Port != 465 || loaded.Settings.Mail.Security != "ssl" || loaded.Settings.Mail.Password != "dpapi:encrypted-value" {
+		t.Fatalf("SMTP settings were not preserved: %+v", loaded.Settings.Mail)
+	}
+}
+
 func TestDefaultConfigPlacesNoveltyAtPosition14(t *testing.T) {
 	cfg := DefaultConfig()
 	columns := cfg.AllColumnsSorted()

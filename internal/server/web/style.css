@@ -145,9 +145,10 @@ code {
 .template-count {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #e8edf5;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #40536c;
   font-size: 11px;
   font-weight: 700;
@@ -179,6 +180,10 @@ code {
 .template-menu .btn {
   width: 100%;
   text-align: left;
+}
+.settings-dropdown {
+  left: auto;
+  right: 0;
 }
 .btn.btn-template-mode.is-active,
 .btn.btn-template-mode.is-active:hover:not(:disabled),
@@ -527,6 +532,12 @@ code {
 .data-table tbody tr.is-new-item:hover td {
   background-color: #ffedb5;
 }
+.data-table tbody tr.is-new-item td.template-barcode-selected {
+  background-color: #fff2cc;
+}
+.data-table tbody tr.is-new-item:hover td.template-barcode-selected {
+  background-color: #ffedb5;
+}
 .data-table tbody td.template-barcode-selected,
 .data-table tbody tr:hover td.template-barcode-selected,
 .data-table tbody tr.is-new-item td.template-barcode-selected,
@@ -706,6 +717,45 @@ code {
 #exportSettingsTable td:nth-child(3) { width: 140px; text-align: center; }
 #exportSettingsTable th.col-name,
 #exportSettingsTable td:nth-child(2) { width: auto; }
+
+.save-path-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.save-path-label { font-weight: 600; color: #34455d; }
+.save-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.save-path-row .input { flex: 1 1 auto; width: 100%; }
+.mail-settings-layout { width: min(100%, 900px); margin: 0 auto; }
+.mail-settings-card { padding: 16px; }
+.mail-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.mail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #34455d;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mail-field .input { width: 100%; min-height: 36px; }
+.mail-password-status { margin-top: 10px; color: var(--muted); font-size: 12px; }
+.mail-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mail-settings-card .settings-save-status { margin-top: 8px; }
 
 .cell-input {
   width: 100%;
@@ -953,6 +1003,11 @@ code {
 @media (max-width: 900px) {
   .header-inner { align-items: flex-start; }
   .table-wrap-main { max-height: calc(100vh - 340px); }
+}
+@media (max-width: 620px) {
+  .mail-settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .save-path-row { align-items: stretch; flex-direction: column; }
+  .save-path-row .btn { width: 100%; }
 }
 
 /* Source mapping select inside table header */

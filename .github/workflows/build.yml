@@ -78,3 +78,58 @@ jobs:
           else
             gh release create "${{ github.ref_name }}" "$exe_path" --title "${{ github.ref_name }}" --generate-notes --repo "${{ github.repository }}"
           fi
+
+  build-installer:
+    name: Build Windows setup installer
+    runs-on: windows-latest
+    needs: build-windows
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download portable executable
+        uses: actions/download-artifact@v4
+        with:
+          name: sayt-vigruzka-windows-amd64
+          path: dist/download
+
+      - name: Prepare installer payload
+        id: installer_meta
+        shell: pwsh
+        run: |
+          $appVersion = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { 'dev' }
+          $exeName = if ($appVersion -eq 'dev') { 'sayt-vigruzka.exe' } else { "sayt-vigruzka-$appVersion.exe" }
+          $source = Join-Path 'dist/download' $exeName
+          if (!(Test-Path $source)) { throw "Portable executable not found: $source" }
+          New-Item -ItemType Directory -Force -Path 'dist/payload' | Out-Null
+          Copy-Item $source 'dist/payload/sayt-vigruzka.exe' -Force
+          "app_version=$appVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Compile setup installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler "/DAppVersion=${{ steps.installer_meta.outputs.app_version }}" 'installer/sayt-vigruzka.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayt-vigruzka-windows-setup
+          path: dist/sayt-vigruzka-${{ steps.installer_meta.outputs.app_version }}-setup.exe
+          if-no-files-found: error
+
+      - name: Publish setup release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $setupPath = "dist/sayt-vigruzka-${{ steps.installer_meta.outputs.app_version }}-setup.exe"
+          gh release upload "$env:GITHUB_REF_NAME" $setupPath --clobber --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

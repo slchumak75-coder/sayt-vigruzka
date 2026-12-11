@@ -7,6 +7,9 @@
     inspect: null,        // InspectResult
     mapping: {},          // target_key -> source index (int, -1 = none)
     lastFile: null,
+    lastOutputId: null,
+    mailConfigured: false,
+    mailPasswordConfigured: false,
     busy: false,
     aliasEditorTargetKey: null,
     categoryFilter: '',       // selected category filter for parentid_name1
@@ -23,6 +26,8 @@
     categoryRequest: 0,
     templateItems: [],
     templateByBarcode: new Map(),
+    templateLoaded: false,
+    templateLoadPromise: null,
     templateEditMode: false,
     templatePreview: false,
     templateDirty: false,
@@ -139,9 +144,18 @@
     }
   }
 
-  async function loadTemplate() {
-    const result = await api('/api/template');
-    setTemplateItems(result.items || [], false);
+  function loadTemplate() {
+    if (state.templateLoaded) return Promise.resolve(true);
+    if (state.templateLoadPromise) return state.templateLoadPromise;
+    const request = api('/api/template').then((result) => {
+      setTemplateItems(result.items || [], false);
+      state.templateLoaded = true;
+      return true;
+    }).finally(() => {
+      if (state.templateLoadPromise === request) state.templateLoadPromise = null;
+    });
+    state.templateLoadPromise = request;
+    return request;
   }
 
   async function saveTemplate(silent = false) {
@@ -301,6 +315,8 @@
     if (hr) hr.value = cfg.settings?.header_row || 1;
     if (il) il.checked = !!cfg.settings?.include_legend;
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
+    const outputDirectory = $('outputDirectory');
+    if (outputDirectory) outputDirectory.value = cfg.settings?.output_directory || '';
     renderExportSettings();
   }
 
@@ -455,6 +471,8 @@
       const v = parseInt(lg.value, 10);
       cfg.settings.legend_gap_rows = (isNaN(v) || v < 0) ? 3 : v;
     }
+    const outputDirectory = $('outputDirectory');
+    if (outputDirectory) cfg.settings.output_directory = outputDirectory.value.trim();
     cfg.columns = state.config.columns;
     return cfg;
   }
@@ -1244,6 +1262,26 @@
     }
     if (!tbody) return;
 
+    tbody.addEventListener('pointerover', (event) => {
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const image = target.closest('[data-img-src]');
+      if (!image || !tbody.contains(image) || image.contains(event.relatedTarget)) return;
+      cancelImagePreviewClose();
+      const current = document.getElementById('imgModal');
+      if (current?._anchorEl === image) return;
+      openImageModal(image.getAttribute('data-img-src'), image);
+    });
+    tbody.addEventListener('pointerout', (event) => {
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const image = target.closest('[data-img-src]');
+      if (!image || !tbody.contains(image) || image.contains(event.relatedTarget)) return;
+      const modal = document.getElementById('imgModal');
+      if (modal && modal._anchorEl === image && modal.contains(event.relatedTarget)) return;
+      scheduleImagePreviewClose(modal, 180);
+    });
+
     tbody.addEventListener('click', (event) => {
       const target = event.target;
       if (!target || typeof target.closest !== 'function') return;
@@ -1333,6 +1371,7 @@
 
   function updateStatusBar() {
     const fileBadge = document.getElementById('fileBadge');
+    const loadedPositionCount = document.getElementById('loadedPositionCount');
     const rowsBadge = document.getElementById('rowsBadge');
     const mapBadge = document.getElementById('mapBadge');
     const notice = document.getElementById('tableNotice');
@@ -1340,6 +1379,7 @@
 
     if (!state.inspect) {
       if (fileBadge) { fileBadge.textContent = 'Файл не загружен'; fileBadge.className = 'status-item muted'; }
+      if (loadedPositionCount) loadedPositionCount.textContent = 'Загружено: 0 поз.';
       if (rowsBadge) rowsBadge.textContent = '';
       if (mapBadge) mapBadge.textContent = '';
       if (notice) { notice.classList.add('hidden'); notice.innerHTML = ''; }
@@ -1349,6 +1389,7 @@
 
     const src = state.inspect.source;
     if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
+    if (loadedPositionCount) loadedPositionCount.textContent = 'Загружено: ' + (Number(src.total_rows) || 0) + ' поз.';
     const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyFilter
       ? state.tableRows.length + ' / ' + src.total_rows
       : String(src.total_rows);
@@ -1417,6 +1458,27 @@
   }
 
   // ---------- Image modal / float preview ----------
+  let imagePreviewCloseTimer = null;
+
+  function cancelImagePreviewClose() {
+    if (imagePreviewCloseTimer !== null) {
+      clearTimeout(imagePreviewCloseTimer);
+      imagePreviewCloseTimer = null;
+    }
+  }
+
+  function scheduleImagePreviewClose(expectedModal, delay = 160) {
+    cancelImagePreviewClose();
+    imagePreviewCloseTimer = setTimeout(() => {
+      imagePreviewCloseTimer = null;
+      const current = document.getElementById('imgModal');
+      if (!current || (expectedModal && current !== expectedModal)) return;
+      const anchor = current._anchorEl;
+      if (anchor?.matches(':hover') || current.matches(':hover')) return;
+      closeImageModal();
+    }, delay);
+  }
+
   function openImageModal(src, anchorEl) {
     if (!src) return;
     closeImageModal();
@@ -1424,6 +1486,15 @@
     modal.className = 'img-float';
     modal.id = 'imgModal';
     modal.innerHTML = `<img src="${escapeHtml(src)}" alt="preview">`;
+    modal._anchorEl = anchorEl;
+    modal.addEventListener('pointerenter', cancelImagePreviewClose);
+    modal.addEventListener('pointerleave', (event) => {
+      if (anchorEl && anchorEl.contains && anchorEl.contains(event.relatedTarget)) {
+        cancelImagePreviewClose();
+        return;
+      }
+      scheduleImagePreviewClose(modal, 140);
+    });
     document.body.appendChild(modal);
 
     const place = () => {
@@ -1487,6 +1558,7 @@
   }
 
   function closeImageModal() {
+    cancelImagePreviewClose();
     const m = document.getElementById('imgModal');
     if (m) {
       if (m._onDocClick) document.removeEventListener('mousedown', m._onDocClick);
@@ -1715,6 +1787,207 @@
     window.addEventListener('pagehide', persistTemplateOnPageHide);
   }
 
+  function setSettingsMenuOpen(open) {
+    const menu = $('settingsMenu');
+    const button = $('btnSettingsMenu');
+    if (!menu || !button) return;
+    menu.classList.toggle('hidden', !open);
+    button.setAttribute('aria-expanded', String(open));
+  }
+
+  function setStatusMessage(elementId, message, type = '') {
+    const element = $(elementId);
+    if (!element) return;
+    element.textContent = message;
+    element.className = 'settings-save-status' + (type ? ' ' + type : '');
+  }
+
+  function updateMailStatus(response) {
+    state.mailConfigured = !!response?.configured;
+    state.mailPasswordConfigured = !!response?.password_configured;
+    const passwordStatus = $('mailPasswordStatus');
+    if (passwordStatus) {
+      passwordStatus.textContent = state.mailPasswordConfigured
+        ? 'Пароль сохранён в зашифрованном виде.'
+        : 'Пароль ещё не сохранён. Для SMTP без авторизации оставьте логин и пароль пустыми.';
+    }
+    const clearButton = $('btnClearMailPassword');
+    if (clearButton) clearButton.disabled = !state.mailPasswordConfigured;
+    const emailButton = $('btnSaveToEmail');
+    if (emailButton) {
+      emailButton.disabled = !state.lastOutputId;
+      emailButton.title = state.mailConfigured ? 'Отправить последний созданный файл' : 'Сначала заполните настройки почты';
+    }
+  }
+
+  async function loadMailSettings() {
+    const response = await api('/api/mail/settings');
+    const settings = response.settings || {};
+    $('mailHost').value = settings.host || '';
+    $('mailPort').value = settings.port || 587;
+    $('mailSecurity').value = settings.security === 'ssl' ? 'ssl' : 'starttls';
+    $('mailUsername').value = settings.username || '';
+    $('mailFrom').value = settings.from || '';
+    $('mailRecipient').value = settings.recipient || '';
+    $('mailPassword').value = '';
+    updateMailStatus(response);
+  }
+
+  async function saveMailSettings(clearPassword = false) {
+    const saveButton = $('btnSaveMailSettings');
+    if (saveButton) saveButton.disabled = true;
+    setStatusMessage('mailSettingsStatus', 'Сохранение…');
+    const payload = {
+      host: $('mailHost').value.trim(),
+      port: parseInt($('mailPort').value, 10) || 587,
+      security: $('mailSecurity').value,
+      username: $('mailUsername').value.trim(),
+      from: $('mailFrom').value.trim(),
+      recipient: $('mailRecipient').value.trim(),
+      clear_password: !!clearPassword,
+    };
+    if (!clearPassword) payload.password = $('mailPassword').value;
+    try {
+      const response = await api('/api/mail/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      $('mailPassword').value = '';
+      updateMailStatus(response);
+      if (response.warning) {
+        setStatusMessage('mailSettingsStatus', 'Применено (не сохранено на диск)', 'error');
+        showToast(response.warning, 'error');
+      } else {
+        setStatusMessage('mailSettingsStatus', clearPassword ? 'Сохранённый пароль удалён' : 'Настройки почты сохранены', 'success');
+        showToast(clearPassword ? 'Сохранённый пароль удалён' : 'Настройки почты сохранены', 'success');
+      }
+    } catch (err) {
+      setStatusMessage('mailSettingsStatus', err.message, 'error');
+      showToast(err.message, 'error');
+    } finally {
+      if (saveButton) saveButton.disabled = false;
+    }
+  }
+
+  async function sendLastOutputToEmail() {
+    if (!state.lastOutputId) {
+      showToast('Сначала создайте файл кнопкой «Выгрузить»', 'error');
+      return;
+    }
+    if (!state.mailConfigured) {
+      switchTab('mail');
+      showToast('Сначала заполните и сохраните настройки SMTP', 'error');
+      return;
+    }
+    const sendButton = $('btnSaveToEmail');
+    if (sendButton) sendButton.disabled = true;
+    setBusy(true);
+    try {
+      const response = await api('/api/mail/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ download_id: state.lastOutputId }),
+      });
+      showToast(response.message || 'Файл отправлен на почту', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setBusy(false);
+      if (sendButton) sendButton.disabled = !state.lastOutputId;
+    }
+  }
+
+  async function handleUpdateFile(file) {
+    if (!file) return;
+    if (!/^sayt-vigruzka-[a-z0-9._-]+-setup\.exe$/i.test(file.name || '')) {
+      showToast('Выберите установщик sayt-vigruzka-*-setup.exe', 'error');
+      $('updateFileInput').value = '';
+      return;
+    }
+    if (!confirm('Запустить выбранный установщик? Приложение закроется после его запуска.')) {
+      $('updateFileInput').value = '';
+      return;
+    }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const response = await api('/api/update', { method: 'POST', body: form });
+      showToast(response.message || 'Установщик запущен', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setBusy(false);
+      $('updateFileInput').value = '';
+    }
+  }
+
+  function initSettingsDropdown() {
+    const container = $('settingsMenuContainer');
+    const button = $('btnSettingsMenu');
+    button.addEventListener('click', () => {
+      setSettingsMenuOpen(!!$('settingsMenu')?.classList.contains('hidden'));
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (container && !container.contains(event.target)) setSettingsMenuOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('settingsMenu')?.classList.contains('hidden')) {
+        setSettingsMenuOpen(false);
+        button.focus();
+      }
+    });
+
+    $('btnSaveFields').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      void flushConfigSave({ silent: false });
+    });
+    $('btnSaveSettings').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      void flushConfigSave({ silent: false });
+    });
+    $('btnStorageSettings').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      switchTab('export');
+      $('outputDirectory').focus();
+    });
+    $('btnMailSettings').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      switchTab('mail');
+      $('mailHost').focus();
+    });
+    $('btnAppUpdate').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      $('updateFileInput').click();
+    });
+    $('updateFileInput').addEventListener('change', () => {
+      const file = $('updateFileInput').files && $('updateFileInput').files[0];
+      if (file) void handleUpdateFile(file);
+    });
+
+    $('outputDirectory').addEventListener('change', () => {
+      setStatusMessage('outputDirectoryStatus', 'Есть несохранённые изменения');
+      markConfigDirty();
+    });
+    $('btnSaveOutputDirectory').addEventListener('click', async () => {
+      const result = await flushConfigSave({ silent: true });
+      if (result?.ok) {
+        setStatusMessage('outputDirectoryStatus', 'Путь сохранён', 'success');
+        showToast('Путь сохранения сохранён', 'success');
+      } else {
+        setStatusMessage('outputDirectoryStatus', result?.message || 'Не удалось сохранить путь', 'error');
+      }
+    });
+  }
+
+  function initMailControls() {
+    $('btnSaveMailSettings').addEventListener('click', () => { void saveMailSettings(false); });
+    $('btnClearMailPassword').addEventListener('click', () => {
+      if (confirm('Удалить сохранённый пароль SMTP?')) void saveMailSettings(true);
+    });
+  }
+
   function initUpload() {
     $('btnLoad').addEventListener('click', () => $('fileInput').click());
     $('fileInput').addEventListener('change', () => {
@@ -1723,11 +1996,7 @@
     });
 
     $('btnSave').addEventListener('click', doConvert);
-    $('btnSettings').addEventListener('click', () => {
-      const settingsWindow = window.open('/settings.html', 'sayt-vigruzka-settings', 'popup=yes,width=380,height=220,resizable=yes');
-      if (settingsWindow) settingsWindow.focus();
-      else showToast('Разрешите открытие окна настройки в браузере', 'error');
-    });
+    $('btnSaveToEmail').addEventListener('click', sendLastOutputToEmail);
   }
 
   function getHeaderRow() {
@@ -1757,6 +2026,10 @@
 
     try {
       setBusy(true);
+      if (!state.templateLoaded) {
+        try { await loadTemplate(); }
+        catch (templateError) { showToast('Не удалось загрузить сохранённый шаблон: ' + templateError.message, 'error'); }
+      }
       $('fileBadge').innerHTML = '<strong>Файл:</strong> ' + escapeHtml(name) + ' <span class="muted">(загрузка...)</span>';
 
       const form = new FormData();
@@ -1769,6 +2042,9 @@
       const res = await api('/api/inspect', { method: 'POST', body: form });
       state.sourceToken = res.source_token;
       state.inspect = res.result;
+      state.templatePreview = state.templateItems.length > 0;
+      if (state.templatePreview) state.templateEditMode = false;
+      updateTemplateToolbar();
       state.categoryFilter = '';
       state.importerFilter = '';
       state.noveltyFilter = '';
@@ -1855,18 +2131,23 @@
         body: JSON.stringify(payload),
       });
 
-      const downloadUrl = '/api/download/' + encodeURIComponent(res.download_id);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = res.file_name || 'result.xlsx';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      state.lastOutputId = res.download_id || null;
+      $('btnSaveToEmail').disabled = !state.lastOutputId;
 
       const r = res.result;
-      showToast('Готово. Скачан файл: ' + (res.file_name || 'result.xlsx') + ' (строк: ' + r.rows_converted + ')', 'success');
+      if (!res.saved_path) {
+        const downloadUrl = '/api/download/' + encodeURIComponent(res.download_id);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = res.file_name || 'result.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      const saveDescription = res.saved_path ? 'Сохранён в: ' + res.saved_path : 'Скачан файл';
+      showToast('Готово. ' + saveDescription + ' (' + (res.file_name || 'result.xlsx') + '; строк: ' + r.rows_converted + ')', 'success');
       const statusBottom = document.getElementById('statusBottom');
-      if (statusBottom) statusBottom.textContent = 'Файл сохранён: ' + (res.file_name || 'result.xlsx') + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
+      if (statusBottom) statusBottom.textContent = (res.saved_path ? 'Файл сохранён: ' + res.saved_path : 'Файл скачан: ' + (res.file_name || 'result.xlsx')) + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -1925,14 +2206,19 @@
       state.config = res.config;
       renderConfig();
       renderDataTable();
+      const configSaveStatus = $('configSaveStatus');
       if (res.warning) {
-        $('configSaveStatus').textContent = 'Применено (не сохранено на диск)';
-        $('configSaveStatus').style.color = '#b07a00';
+        if (configSaveStatus) {
+          configSaveStatus.textContent = 'Применено (не сохранено на диск)';
+          configSaveStatus.style.color = '#b07a00';
+        }
         showToast(res.warning, 'error');
         return;
       }
-      $('configSaveStatus').textContent = 'Сохранено';
-      $('configSaveStatus').style.color = '#2e8b5e';
+      if (configSaveStatus) {
+        configSaveStatus.textContent = 'Сохранено';
+        configSaveStatus.style.color = '#2e8b5e';
+      }
       showToast('Сохранено правил: ' + added + '. Теперь такие названия будут распознаваться автоматически.', 'success');
     } catch (err) {
       showToast('Не удалось сохранить правила: ' + err.message, 'error');
@@ -1999,6 +2285,8 @@
     initTabs();
     initUpload();
     initTemplateControls();
+    initSettingsDropdown();
+    initMailControls();
     initAliasPopover();
     initCategoryPopover();
     initDataTableInteractions();
@@ -2032,6 +2320,11 @@
       await loadConfig();
     } catch (err) {
       showToast('Не удалось загрузить конфиг: ' + err.message, 'error');
+    }
+    try {
+      await loadMailSettings();
+    } catch (err) {
+      setStatusMessage('mailSettingsStatus', 'Не удалось загрузить настройки почты: ' + err.message, 'error');
     }
     try {
       await loadTemplate();

@@ -3,7 +3,11 @@
   "settings": {
     "header_row": 1,
     "include_legend": true,
-    "legend_gap_rows": 3
+    "legend_gap_rows": 3,
+    "mail": {
+      "port": 587,
+      "security": "starttls"
+    }
   },
   "columns": [
     {
