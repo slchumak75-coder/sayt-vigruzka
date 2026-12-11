@@ -39,7 +39,17 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./...
+        shell: bash
+        run: |
+          set +e
+          go test ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+          test_status=${PIPESTATUS[0]}
+          if (( test_status != 0 )); then
+            while IFS= read -r line; do
+              printf '::error title=Go test output::%s\n' "$line"
+            done < "$RUNNER_TEMP/go-test.log"
+          fi
+          exit "$test_status"
 
       - name: Choose executable filename
         id: output_name
