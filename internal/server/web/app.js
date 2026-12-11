@@ -15,7 +15,6 @@
     categoryFilter: '',       // selected category filter for parentid_name1
     importerFilter: '',       // selected importer filter for prop_importer
     noveltyFilter: '',        // selected value filter for prop_new
-    barcodeFilter: '',        // exact selected barcode filter
     categorySelected: '',     // pending value selected in the column-filter popover
     categoryPopoverMode: 'filter',
     categoryPopoverFilterKey: 'parentid_name1',
@@ -821,7 +820,6 @@
     const categoryFilter = (state.categoryFilter || '').trim();
     const importerFilter = (state.importerFilter || '').trim();
     const noveltyFilter = (state.noveltyFilter || '').trim();
-    const barcodeFilter = normalizeBarcode(state.barcodeFilter);
     const filtered = [];
     for (let previewIndex = 0; previewIndex < rows.length; previewIndex++) {
       const row = rows[previewIndex];
@@ -831,7 +829,6 @@
       if (categoryFilter && category.trim() !== categoryFilter) continue;
       if (importerFilter && getRawFilterValue(row, 'prop_importer').trim() !== importerFilter) continue;
       if (noveltyFilter && getRawFilterValue(row, 'prop_new').trim() !== noveltyFilter) continue;
-      if (barcodeFilter && normalizeBarcode(getRawFilterValue(row, 'barcode')) !== barcodeFilter) continue;
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
@@ -873,12 +870,10 @@
     pop.style.top = top + 'px';
     pop.style.maxHeight = Math.min(maxHeight, availableHeight) + 'px';
     const prompt = document.getElementById('categoryPrompt');
-    const search = document.getElementById('categorySearch');
     const list = document.getElementById('categoryList');
     if (list) {
       const promptHeight = prompt ? prompt.offsetHeight : 0;
-      const searchHeight = search && !search.classList.contains('hidden') ? search.offsetHeight + 8 : 0;
-      const listHeight = Math.max(100, Math.min(290, availableHeight - promptHeight - searchHeight - 60));
+      const listHeight = Math.max(100, Math.min(290, availableHeight - promptHeight - 60));
       list.style.height = listHeight + 'px';
       list.style.maxHeight = listHeight + 'px';
     }
@@ -893,9 +888,7 @@
     if (getFilterSourceIndex(selectedKey) < 0) {
       const columnLabel = selectedKey === 'prop_importer'
         ? 'Импортер'
-        : (selectedKey === 'prop_new'
-          ? 'Новинка'
-          : (selectedKey === 'barcode' ? 'Штрихкод' : 'Название категории'));
+        : (selectedKey === 'prop_new' ? 'Новинка' : 'Название категории');
       showToast('Сначала сопоставьте исходный столбец «' + columnLabel + '»', 'error');
       return;
     }
@@ -907,15 +900,7 @@
       ? ''
       : (selectedKey === 'prop_importer'
         ? state.importerFilter
-        : (selectedKey === 'prop_new'
-          ? state.noveltyFilter
-          : (selectedKey === 'barcode' ? state.barcodeFilter : state.categoryFilter)));
-    const search = document.getElementById('categorySearch');
-    const barcodeSearchActive = mode === 'filter' && selectedKey === 'barcode';
-    if (search) {
-      search.classList.toggle('hidden', !barcodeSearchActive);
-      search.value = barcodeSearchActive ? state.barcodeFilter : '';
-    }
+        : (selectedKey === 'prop_new' ? state.noveltyFilter : state.categoryFilter));
     const prompt = document.getElementById('categoryPrompt');
     if (mode === 'row' && rowInfo) {
       const originalCategory = getRawCategoryValue(rowInfo.row).trim();
@@ -934,14 +919,10 @@
         prompt.innerHTML = `<div><strong>Номенклатура:</strong> ${escapeHtml(itemLabel)}</div><div><strong>Категория:</strong> ${escapeHtml(currentCategory || '(не задана)')}</div><div class="category-prompt-hint">Для возврата выберите исходную категорию: ${escapeHtml(originalCategory || '(пусто)')}</div>`;
       }
     } else if (prompt) {
-      if (barcodeSearchActive) {
-        prompt.textContent = 'Введите часть штрихкода, выберите товар и нажмите «Ок»';
-      } else {
-        const filterLabel = selectedKey === 'prop_importer'
-          ? 'импортёра'
-          : (selectedKey === 'prop_new' ? 'значение «Новинка»' : 'категорию');
-        prompt.textContent = 'Выберите ' + filterLabel + ' для фильтрации списка';
-      }
+      const filterLabel = selectedKey === 'prop_importer'
+        ? 'импортёра'
+        : (selectedKey === 'prop_new' ? 'значение «Новинка»' : 'категорию');
+      prompt.textContent = 'Выберите ' + filterLabel + ' для фильтрации списка';
     }
 
     const pop = document.getElementById('categoryPopover');
@@ -949,10 +930,6 @@
     pop.dataset.open = '1';
     positionCategoryPopover(anchorEl);
     renderCategoryList();
-    if (barcodeSearchActive && search) {
-      search.focus();
-      if (search.value) search.select();
-    }
     void loadCategoryOptions();
   }
 
@@ -1016,32 +993,8 @@
     }
     if (okButton) okButton.disabled = false;
 
-    let values = getUniqueFilterValues(state.categoryPopoverFilterKey);
-    const isBarcodeFilter = state.categoryPopoverMode === 'filter' && state.categoryPopoverFilterKey === 'barcode';
-    if (isBarcodeFilter) {
-      const query = String($('categorySearch')?.value || '').trim().toLocaleLowerCase('ru');
-      if (!query) {
-        if (count) count.textContent = 'Введите штрихкод для поиска';
-        list.innerHTML = '<option value="" disabled selected>Введите часть штрихкода для поиска…</option>';
-        state.categorySelected = '';
-        return;
-      }
-      const matches = values.filter((value) => value.toLocaleLowerCase('ru').includes(query));
-      const maxVisibleOptions = 250;
-      if (count) {
-        count.textContent = matches.length > maxVisibleOptions
-          ? `Совпадений: ${matches.length} (показаны первые ${maxVisibleOptions})`
-          : 'Совпадений: ' + matches.length;
-      }
-      values = matches.slice(0, maxVisibleOptions);
-      if (values.length === 0) {
-        list.innerHTML = '<option value="" disabled selected>Совпадений не найдено</option>';
-        state.categorySelected = '';
-        return;
-      }
-    } else if (count) {
-      count.textContent = 'Вариантов: ' + values.length;
-    }
+    const values = getUniqueFilterValues(state.categoryPopoverFilterKey);
+    if (count) count.textContent = 'Вариантов: ' + values.length;
 
     const editingRow = state.categoryEditingRow;
     const allowEmptyCategory = state.categoryPopoverMode === 'row' && editingRow?.originalCategory === '';
@@ -1089,8 +1042,6 @@
       state.importerFilter = selected;
     } else if (state.categoryPopoverFilterKey === 'prop_new') {
       state.noveltyFilter = selected;
-    } else if (state.categoryPopoverFilterKey === 'barcode') {
-      state.barcodeFilter = normalizeBarcode(selected);
     } else {
       state.categoryFilter = selected;
     }
@@ -1103,28 +1054,7 @@
   function initCategoryPopover() {
     const okButton = document.getElementById('categoryOkBtn');
     const list = document.getElementById('categoryList');
-    const search = document.getElementById('categorySearch');
     if (okButton) okButton.addEventListener('click', applyCategoryOk);
-    if (search) {
-      search.addEventListener('input', () => {
-        state.categorySelected = '';
-        renderCategoryList();
-      });
-      search.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        const options = Array.from(list?.options || []).filter(option => !option.disabled);
-        if (options.length === 1) {
-          list.value = options[0].value;
-          selectCategoryForFilter(list.value);
-          applyCategoryOk();
-        } else if (options.length > 1) {
-          list.focus();
-          list.selectedIndex = 0;
-          selectCategoryForFilter(list.value);
-        }
-      });
-    }
     if (list) {
       list.addEventListener('change', () => selectCategoryForFilter(list.value));
       list.addEventListener('dblclick', () => {
@@ -1150,8 +1080,7 @@
         event.target.closest('[data-action="category-edit"]') ||
         event.target.closest('#headNamesRow th[data-col-key="parentid_name1"]') ||
         event.target.closest('#headNamesRow th[data-col-key="prop_importer"]') ||
-        event.target.closest('#headNamesRow th[data-col-key="prop_new"]') ||
-        event.target.closest('#headNamesRow th[data-col-key="barcode"]')
+        event.target.closest('#headNamesRow th[data-col-key="prop_new"]')
       );
       if (!target) closeCategoryPopover();
     });
@@ -1195,17 +1124,21 @@
       const isCategory = col.key === 'parentid_name1';
       const isImporter = col.key === 'prop_importer';
       const isNovelty = col.key === 'prop_new';
-      const isBarcode = col.key === 'barcode';
+      const isName = col.key === 'name';
       const filterValue = isCategory
         ? state.categoryFilter
-        : (isImporter
-          ? state.importerFilter
-          : (isNovelty ? state.noveltyFilter : (isBarcode ? state.barcodeFilter : '')));
+        : (isImporter ? state.importerFilter : (isNovelty ? state.noveltyFilter : ''));
       const filterActive = filterValue ? ' active' : '';
-      const filterBtn = (isCategory || isImporter || isNovelty || isBarcode)
-        ? `<button class="th-filter-btn${filterActive}" data-action="column-filter" data-filter-key="${escapeHtml(col.key)}" title="Фильтр: ${escapeHtml(title)}">▾</button>`
-        : '';
-      hname += `<th data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(title)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
+      const filterBtn = isName
+        ? `<span class="th-filter-btn${state.templatePreview ? ' active' : ''}" aria-hidden="true">▾</span>`
+        : ((isCategory || isImporter || isNovelty)
+          ? `<button class="th-filter-btn${filterActive}" data-action="column-filter" data-filter-key="${escapeHtml(col.key)}" title="Фильтр: ${escapeHtml(title)}">▾</button>`
+          : '');
+      const templateFilterClass = isName && state.templatePreview ? ' template-name-filter-active' : '';
+      const headerTitle = isName
+        ? (state.templatePreview ? 'Показаны товары из шаблона — нажмите, чтобы показать все товары' : 'Нажмите, чтобы показать только товары из шаблона')
+        : title;
+      hname += `<th class="${isName ? 'template-name-filter-header' : ''}${templateFilterClass}" data-col-key="${escapeHtml(col.key)}" title="${escapeHtml(headerTitle)}"><div class="th-inner th-inner-flex"><span class="th-title">${escapeHtml(title)}</span>${filterBtn}</div><span class="col-resizer" data-resize-col="${escapeHtml(col.key)}"></span></th>`;
     });
     headNames.innerHTML = hname;
 
@@ -1213,8 +1146,8 @@
     wireColumnResizers($('dataTable'));
     applyColumnWidth(ROW_NUMBER_COLUMN_KEY, getColWidth(ROW_NUMBER_COLUMN_KEY));
 
-    // Category, importer, novelty, and barcode filters share the value-list popover.
-    ['parentid_name1', 'prop_importer', 'prop_new', 'barcode'].forEach((filterKey) => {
+    // Category, importer and novelty filters use the value-list popover.
+    ['parentid_name1', 'prop_importer', 'prop_new'].forEach((filterKey) => {
       const filterTh = headNames.querySelector(`th[data-col-key="${filterKey}"]`);
       if (!filterTh) return;
       filterTh.style.cursor = 'pointer';
@@ -1232,6 +1165,23 @@
       });
     });
 
+    const nameHeader = headNames.querySelector('th[data-col-key="name"]');
+    if (nameHeader) {
+      nameHeader.style.cursor = 'pointer';
+      nameHeader.setAttribute('aria-pressed', String(state.templatePreview));
+      nameHeader.addEventListener('click', (event) => {
+        if (event.target.closest('.col-resizer')) return;
+        if (state.templateItems.length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        state.templatePreview = !state.templatePreview;
+        const tableWrap = $('dataTableWrap');
+        if (tableWrap) tableWrap.scrollTop = 0;
+        updateTemplateToolbar();
+        renderDataTable();
+      });
+    }
+
     // Body
     state.tableColumns = targets;
     state.renderedTableRange = null;
@@ -1248,8 +1198,8 @@
       let msg;
       if (allRows.length === 0) {
         msg = { title: 'Файл загружен, но строк данных нет', text: 'Проверьте номер строки заголовков и выбранный лист.' };
-      } else if (state.categoryFilter || state.importerFilter || state.noveltyFilter || state.barcodeFilter) {
-        msg = { title: 'Нет строк по выбранным фильтрам', text: 'Измените значение категории, импортёра, новинки или штрихкода либо снимите фильтр в заголовке столбца.' };
+      } else if (state.categoryFilter || state.importerFilter || state.noveltyFilter) {
+        msg = { title: 'Нет строк по выбранным фильтрам', text: 'Измените значение категории, импортёра или новинки либо снимите фильтр в заголовке столбца.' };
       } else if (shouldFilterByTemplate()) {
         msg = state.mapping.barcode === undefined || state.mapping.barcode < 0
           ? { title: 'Не сопоставлен столбец штрихкода', text: 'Укажите в сопоставлении столбец со штрихкодами, чтобы применить шаблон.' }
@@ -1326,7 +1276,7 @@
       } else {
         rendered = renderCellValue(val, col.key);
       }
-      const cellClass = col.key === 'barcode' && templateSelected ? ' class="template-barcode-selected"' : '';
+      const cellClass = col.key === 'name' && templateSelected ? ' class="template-name-selected"' : '';
       tds += `<td${cellClass}><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
     });
     const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' is-new-item' : '';
@@ -1513,7 +1463,7 @@
     const src = state.inspect.source;
     if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
     if (loadedPositionCount) loadedPositionCount.textContent = 'Загружено: ' + (Number(src.total_rows) || 0) + ' поз.';
-    const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyFilter || state.barcodeFilter
+    const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyFilter
       ? state.tableRows.length + ' / ' + src.total_rows
       : String(src.total_rows);
     if (rowsBadge) { rowsBadge.innerHTML = '<strong>Строк:</strong> ' + escapeHtml(rowCountLabel); rowsBadge.className = 'status-item'; }
@@ -2151,7 +2101,6 @@
     state.categoryFilter = '';
     state.importerFilter = '';
     state.noveltyFilter = '';
-    state.barcodeFilter = '';
     state.categorySelected = '';
     state.categoryPopoverMode = 'filter';
     state.categoryPopoverFilterKey = 'parentid_name1';
@@ -2313,13 +2262,11 @@
       const res = await api('/api/inspect', { method: 'POST', body: form });
       state.sourceToken = res.source_token;
       state.inspect = res.result;
-      state.templatePreview = state.templateItems.length > 0;
-      if (state.templatePreview) state.templateEditMode = false;
+      state.templatePreview = false;
       updateTemplateToolbar();
       state.categoryFilter = '';
       state.importerFilter = '';
       state.noveltyFilter = '';
-      state.barcodeFilter = '';
       state.categorySelected = '';
       state.categoryPopoverMode = 'filter';
       state.categoryPopoverFilterKey = 'parentid_name1';
