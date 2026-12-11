@@ -213,6 +213,8 @@
   function setBusy(v) {
     state.busy = v;
     document.body.style.cursor = v ? 'progress' : '';
+    const clearTableButton = document.getElementById('btnClearTable');
+    if (clearTableButton) clearTableButton.disabled = state.busy || !state.inspect;
   }
 
   function normalizeForCompare(s) {
@@ -1480,6 +1482,8 @@
     const mapBadge = document.getElementById('mapBadge');
     const notice = document.getElementById('tableNotice');
     const statusBottom = document.getElementById('statusBottom');
+    const clearTableButton = document.getElementById('btnClearTable');
+    if (clearTableButton) clearTableButton.disabled = state.busy || !state.inspect;
 
     if (!state.inspect) {
       if (fileBadge) { fileBadge.textContent = 'Файл не загружен'; fileBadge.className = 'status-item muted'; }
@@ -2117,6 +2121,57 @@
     }
   }
 
+  function clearCurrentTable() {
+    if (state.busy) {
+      showToast('Дождитесь завершения текущей операции', 'warn');
+      return;
+    }
+    if (!state.inspect) return;
+
+    closeCategoryPopover();
+    state.sourceToken = null;
+    state.inspect = null;
+    state.lastFile = null;
+    state.mapping = {};
+    state.categoryFilter = '';
+    state.importerFilter = '';
+    state.noveltyFilter = '';
+    state.barcodeFilter = '';
+    state.categorySelected = '';
+    state.categoryPopoverMode = 'filter';
+    state.categoryPopoverFilterKey = 'parentid_name1';
+    state.categoryEditingRow = null;
+    state.categoryOverrides = {};
+    state.categoryOptions = [];
+    state.categoryOptionsKey = '';
+    state.categoryOptionsLoading = false;
+    state.categoryRequest++;
+    state.templatePreview = false;
+    state.templateEditMode = false;
+
+    const fileInput = $('fileInput');
+    if (fileInput) fileInput.value = '';
+    const sheetSelect = $('sheetSelect');
+    if (sheetSelect) {
+      sheetSelect.innerHTML = '';
+      sheetSelect.disabled = true;
+    }
+    const saveButton = $('btnSave');
+    if (saveButton) saveButton.disabled = true;
+    const reinspectButton = $('btnReinspect');
+    if (reinspectButton) reinspectButton.disabled = true;
+    const rememberButton = $('btnRememberRules');
+    if (rememberButton) rememberButton.disabled = true;
+    const tableWrap = $('dataTableWrap');
+    if (tableWrap) tableWrap.scrollTop = 0;
+
+    updateTemplateToolbar();
+    renderDataTable();
+    updateStatusBar();
+    switchTab('table');
+    showToast('Таблица очищена. Можно загрузить другой файл.', 'success');
+  }
+
   function initSettingsDropdown() {
     const container = $('settingsMenuContainer');
     const button = $('btnSettingsMenu');
@@ -2140,6 +2195,10 @@
     $('btnSaveSettings').addEventListener('click', () => {
       setSettingsMenuOpen(false);
       void flushConfigSave({ silent: false });
+    });
+    $('btnClearTable').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      clearCurrentTable();
     });
     $('btnStorageSettings').addEventListener('click', () => {
       setSettingsMenuOpen(false);
