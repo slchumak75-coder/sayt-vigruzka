@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/xuri/excelize/v2"
@@ -752,11 +753,157 @@ func estimateWidth(key, name string) float64 {
 	return w
 }
 
-// DefaultOutputName generates an output filename based on the source name.
-func DefaultOutputName(sourcePath string) string {
-	base := filepath.Base(sourcePath)
-	ext := filepath.Ext(base)
-	name := strings.TrimSuffix(base, ext)
-	ts := time.Now().Format("20060102_150405")
-	return fmt.Sprintf("%s_конвертировано_%s.xlsx", name, ts)
+// DefaultOutputName generates a dated output filename from the importer column.
+func DefaultOutputName(importer string, date time.Time) string {
+	name := importerNameOnly(importer)
+	name = safeFilenameComponent(name)
+	if name == "" {
+		name = "Выгрузка"
+	}
+	return fmt.Sprintf("%s_%s.xlsx", name, date.Format("2006-01-02"))
+}
+
+// FirstNonEmptyColumnValue reads the first non-empty data value from a mapped
+// source column. ColumnIndex is zero-based; HeaderRow is one-based.
+func FirstNonEmptyColumnValue(sourcePath string, headerRow int, sheetName string, columnIndex int) (string, error) {
+	if columnIndex < 0 {
+		return "", fmt.Errorf("column index must be non-negative")
+	}
+	if headerRow < 1 {
+		headerRow = 1
+	}
+
+	f, err := excelize.OpenFile(sourcePath)
+	if err != nil {
+		return "", fmt.Errorf("open xlsx: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sheets := f.GetSheetList()
+	if len(sheets) == 0 {
+		return "", fmt.Errorf("file has no sheets")
+	}
+	if sheetName == "" {
+		sheetName = sheets[0]
+	}
+	found := false
+	for _, name := range sheets {
+		if name == sheetName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("sheet %q not found", sheetName)
+	}
+
+	rows, err := f.Rows(sheetName)
+	if err != nil {
+		return "", fmt.Errorf("read source rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	rowNumber := 0
+	for rows.Next() {
+		rowNumber++
+		if rowNumber <= headerRow {
+			continue
+		}
+		cells, err := rows.Columns()
+		if err != nil {
+			return "", fmt.Errorf("read source row %d: %w", rowNumber, err)
+		}
+		if columnIndex >= len(cells) {
+			continue
+		}
+		if value := strings.TrimSpace(cells[columnIndex]); value != "" {
+			return value, nil
+		}
+	}
+	if err := rows.Error(); err != nil {
+		return "", fmt.Errorf("read source rows: %w", err)
+	}
+	return "", nil
+}
+
+func importerNameOnly(value string) string {
+	value = strings.ReplaceAll(value, "\u00a0", " ")
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+
+	quoteClose := rune(0)
+	cutAt := -1
+	for index, current := range value {
+		if quoteClose != 0 {
+			if current == quoteClose {
+				quoteClose = 0
+			}
+			continue
+		}
+		switch current {
+		case '"':
+			quoteClose = '"'
+		case '«':
+			quoteClose = '»'
+		case '“', '„':
+			quoteClose = '”'
+		case ',', ';', '\n', '\r':
+			cutAt = index
+		}
+		if cutAt >= 0 {
+			break
+		}
+	}
+	if cutAt >= 0 {
+		value = value[:cutAt]
+	} else {
+		value = trimImporterAddressSuffix(value)
+	}
+
+	value = strings.Map(func(r rune) rune {
+		switch r {
+		case '"', '\'', '«', '»', '“', '”', '„':
+			return -1
+		default:
+			return r
+		}
+	}, value)
+	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
+
+func trimImporterAddressSuffix(value string) string {
+	lower := strings.ToLower(value)
+	markers := []string{
+		" республика беларусь", " беларусь", " рб", " г.", " город ", " ул.", " улица ",
+		" пр-т", " проспект", " д.", " дом ", " корпус ", " оф.", " офис ",
+	}
+	cutAt := len(value)
+	for _, marker := range markers {
+		if index := strings.Index(lower, marker); index > 0 && index < cutAt {
+			cutAt = index
+		}
+	}
+	return value[:cutAt]
+}
+
+func safeFilenameComponent(value string) string {
+	var result strings.Builder
+	previousSeparator := false
+	for _, current := range value {
+		if unicode.IsLetter(current) || unicode.IsDigit(current) || current == '-' || current == '_' {
+			result.WriteRune(current)
+			previousSeparator = false
+			continue
+		}
+		if !previousSeparator {
+			result.WriteByte('_')
+			previousSeparator = true
+		}
+	}
+	name := strings.Trim(result.String(), "_.-")
+	if len([]rune(name)) > 120 {
+		name = string([]rune(name)[:120])
+	}
+	return name
 }

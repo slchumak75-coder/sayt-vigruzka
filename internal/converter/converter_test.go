@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/xuri/excelize/v2"
@@ -402,5 +403,62 @@ func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
 	}
 	if got := outRows[2][categoryColumn]; got != "Аксессуары" {
 		t.Fatalf("override not applied to the selected product: got %q", got)
+	}
+}
+
+func TestOutputNameUsesImporterNameAndDate(t *testing.T) {
+	date := time.Date(2026, time.December, 10, 23, 59, 0, 0, time.UTC)
+	got := DefaultOutputName(`ООО "ТД Комплект", РБ, г.Минск, ул. Кнорина,д.50,к.302 А`, date)
+	want := "ООО_ТД_Комплект_2026-12-10.xlsx"
+	if got != want {
+		t.Fatalf("output filename = %q, want %q", got, want)
+	}
+}
+
+func TestOutputNameFallsBackWhenImporterIsMissing(t *testing.T) {
+	date := time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC)
+	got := DefaultOutputName("", date)
+	want := "Выгрузка_2026-12-10.xlsx"
+	if got != want {
+		t.Fatalf("fallback filename = %q, want %q", got, want)
+	}
+}
+
+func TestFirstNonEmptyColumnValueSkipsBlankRows(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "importer.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	if err := f.SetCellStr(sheet, "A1", "Товар"); err != nil {
+		t.Fatalf("set product header: %v", err)
+	}
+	if err := f.SetCellStr(sheet, "B1", "Импортер"); err != nil {
+		t.Fatalf("set importer header: %v", err)
+	}
+	if err := f.SetCellStr(sheet, "A2", "Строка без импортёра"); err != nil {
+		t.Fatalf("set first product: %v", err)
+	}
+	if err := f.SetCellStr(sheet, "A3", "Строка с импортёром"); err != nil {
+		t.Fatalf("set second product: %v", err)
+	}
+	if err := f.SetCellStr(sheet, "B3", `ООО "ТД Комплект", РБ, г.Минск`); err != nil {
+		t.Fatalf("set importer value: %v", err)
+	}
+	if err := f.SetCellStr(sheet, "B4", "Другой импортёр, РБ, г.Минск"); err != nil {
+		t.Fatalf("set later importer value: %v", err)
+	}
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close source: %v", err)
+	}
+
+	got, err := FirstNonEmptyColumnValue(sourcePath, 1, sheet, 1)
+	if err != nil {
+		t.Fatalf("read importer value: %v", err)
+	}
+	want := `ООО "ТД Комплект", РБ, г.Минск`
+	if got != want {
+		t.Fatalf("first importer value = %q, want %q", got, want)
 	}
 }

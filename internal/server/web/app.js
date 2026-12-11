@@ -40,11 +40,25 @@
   };
 
   // Render only the visible table window; keep every source row available to scroll through.
-  const TABLE_ROW_HEIGHT = 120;
+  const TABLE_ROW_HEIGHT = 150;
   const TABLE_OVERSCAN_ROWS = 8;
+  // The app canvas is deliberately 125% of the viewport and scaled to 80%.
+  // Keep DOM geometry used for popovers and resizing in that canvas coordinate space.
+  const APP_UI_SCALE = 0.8;
 
   // ---------- Utilities ----------
   function $(id) { return document.getElementById(id); }
+
+  function appViewport() {
+    return {
+      width: window.innerWidth / APP_UI_SCALE,
+      height: window.innerHeight / APP_UI_SCALE,
+    };
+  }
+
+  function appCoordinate(value) {
+    return Number(value || 0) / APP_UI_SCALE;
+  }
 
   function showToast(message, type = '') {
     const el = $('toast');
@@ -315,8 +329,7 @@
     if (hr) hr.value = cfg.settings?.header_row || 1;
     if (il) il.checked = !!cfg.settings?.include_legend;
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
-    const outputDirectory = $('outputDirectory');
-    if (outputDirectory) outputDirectory.value = cfg.settings?.output_directory || '';
+    updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
   }
 
@@ -471,8 +484,6 @@
       const v = parseInt(lg.value, 10);
       cfg.settings.legend_gap_rows = (isNaN(v) || v < 0) ? 3 : v;
     }
-    const outputDirectory = $('outputDirectory');
-    if (outputDirectory) cfg.settings.output_directory = outputDirectory.value.trim();
     cfg.columns = state.config.columns;
     return cfg;
   }
@@ -810,15 +821,21 @@
     const pop = document.getElementById('categoryPopover');
     if (!pop) return;
     const anchor = anchorEl || document.querySelector('[data-action="column-filter"]');
-    const rect = anchor ? anchor.getBoundingClientRect() : { left: 8, top: 8, bottom: 8 };
-    const width = Math.max(1, Math.min(520, window.innerWidth - 16));
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const maxHeight = Math.max(120, Math.min(360, window.innerHeight - 16));
+    const rawRect = anchor ? anchor.getBoundingClientRect() : { left: 8, top: 8, bottom: 8 };
+    const rect = {
+      left: appCoordinate(rawRect.left),
+      top: appCoordinate(rawRect.top),
+      bottom: appCoordinate(rawRect.bottom),
+    };
+    const viewport = appViewport();
+    const width = Math.max(1, Math.min(520, viewport.width - 16));
+    const left = Math.max(8, Math.min(rect.left, viewport.width - width - 8));
+    const maxHeight = Math.max(120, Math.min(360, viewport.height - 16));
     let top = rect.bottom + 2;
-    if (top + maxHeight > window.innerHeight - 8) {
+    if (top + maxHeight > viewport.height - 8) {
       top = Math.max(8, rect.top - maxHeight - 2);
     }
-    const availableHeight = Math.max(120, window.innerHeight - top - 8);
+    const availableHeight = Math.max(120, viewport.height - top - 8);
 
     pop.style.width = width + 'px';
     pop.style.left = left + 'px';
@@ -1495,15 +1512,20 @@
       }
       scheduleImagePreviewClose(modal, 140);
     });
-    document.body.appendChild(modal);
+    (document.querySelector('.app') || document.body).appendChild(modal);
 
     const place = () => {
       if (!anchorEl || !anchorEl.getBoundingClientRect) {
-        modal.style.left = '20px';
-        modal.style.top = '20px';
+        modal.style.left = (20 / APP_UI_SCALE) + 'px';
+        modal.style.top = (20 / APP_UI_SCALE) + 'px';
         return;
       }
-      const r = anchorEl.getBoundingClientRect();
+      const rawRect = anchorEl.getBoundingClientRect();
+      const r = {
+        left: appCoordinate(rawRect.left),
+        top: appCoordinate(rawRect.top),
+      };
+      const viewport = appViewport();
       const img = modal.querySelector('img');
       // Reset sizing so measurements are fresh on each placement.
       modal.style.transform = '';
@@ -1513,17 +1535,19 @@
         img.style.maxHeight = '';
       }
 
-      const gap = 10;
-      const availableLeft = Math.max(0, r.left - gap - 8);
-      const desiredWidth = Math.min(420, Math.round(window.innerWidth * 0.55));
-      // Keep the full preview on the left whenever possible. If the thumbnail
-      // is near the viewport edge, shrink the preview instead of flipping it right.
-      const previewWidth = Math.max(80, Math.min(desiredWidth, availableLeft || 80));
+      const gap = 10 / APP_UI_SCALE;
+      const availableLeft = Math.max(0, r.left - gap - 8 / APP_UI_SCALE);
+      const desiredWidth = Math.min(420 / APP_UI_SCALE, Math.round(viewport.width * 0.55));
+      // Keep the preview at its original visual size whenever possible. If the
+      // thumbnail is near the viewport edge, shrink it instead of flipping right.
+      const previewWidth = Math.max(80 / APP_UI_SCALE, Math.min(desiredWidth, availableLeft || 80 / APP_UI_SCALE));
       modal.style.width = previewWidth + 'px';
       modal.style.maxWidth = previewWidth + 'px';
       if (img) {
-        img.style.maxWidth = Math.max(68, previewWidth - 12) + 'px';
-        img.style.maxHeight = 'calc(78vh - 12px)';
+        const desiredImageWidth = Math.max(68 / APP_UI_SCALE, previewWidth - 12 / APP_UI_SCALE);
+        const viewportImageLimit = Math.min(400 / APP_UI_SCALE, viewport.width * 0.55 - 12 / APP_UI_SCALE);
+        img.style.maxWidth = Math.min(desiredImageWidth, viewportImageLimit) + 'px';
+        img.style.maxHeight = 'calc(97.5vh - 15px)';
       }
 
       const mw = modal.offsetWidth || previewWidth;
@@ -1531,9 +1555,10 @@
       // Do not clamp left to the thumbnail's right side; negative values are
       // intentional on very narrow viewports so the preview never opens right.
       const left = r.left - mw - gap;
-      let top = r.top - 8;
-      if (top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mh - 8);
-      if (top < 8) top = 8;
+      const edge = 8 / APP_UI_SCALE;
+      let top = r.top - edge;
+      if (top + mh > viewport.height - edge) top = Math.max(edge, viewport.height - mh - edge);
+      if (top < edge) top = edge;
 
       modal.style.left = left + 'px';
       modal.style.top = top + 'px';
@@ -1585,8 +1610,9 @@
   }
 
   function getColWidth(key) {
-    if (columnWidths[key]) return columnWidths[key];
-    // defaults
+    const savedWidth = columnWidths[key];
+    if (savedWidth) return key === 'media_img' ? Math.round(savedWidth / APP_UI_SCALE) : savedWidth;
+    // Defaults are expressed in the original, unscaled UI coordinates.
     const defaults = {
       parentid_name1: 180,
       name: 260,
@@ -1615,7 +1641,8 @@
       media_img: 180,
       media_video: 180,
     };
-    return defaults[key] || 140;
+    const width = defaults[key] || 140;
+    return key === 'media_img' ? Math.round(width / APP_UI_SCALE) : width;
   }
 
   function wireColumnResizers(table) {
@@ -1633,14 +1660,15 @@
     if (!key) return;
     const th = handle.closest('th');
     if (!th) return;
-    const startX = e.clientX;
-    const startWidth = th.getBoundingClientRect().width;
+    const startX = appCoordinate(e.clientX);
+    const startWidth = appCoordinate(th.getBoundingClientRect().width);
     handle.classList.add('resizing');
 
     function onMove(ev) {
-      const dx = ev.clientX - startX;
-      const newW = Math.max(60, Math.round(startWidth + dx));
-      columnWidths[key] = newW;
+      const dx = appCoordinate(ev.clientX) - startX;
+      const minWidth = key === 'media_img' ? 60 / APP_UI_SCALE : 60;
+      const newW = Math.max(minWidth, Math.round(startWidth + dx));
+      columnWidths[key] = key === 'media_img' ? Math.round(newW * APP_UI_SCALE) : newW;
       applyColumnWidth(key, newW);
     }
     function onUp() {
@@ -1687,7 +1715,7 @@
     if (!table) return;
     const firstRow = table.querySelector('thead tr.head-numbers');
     if (!firstRow) return;
-    const h = firstRow.getBoundingClientRect().height;
+    const h = appCoordinate(firstRow.getBoundingClientRect().height);
     table.querySelectorAll('thead tr.head-names th').forEach(th => {
       th.style.top = h + 'px';
     });
@@ -1795,6 +1823,80 @@
     button.setAttribute('aria-expanded', String(open));
   }
 
+  function updateOutputDirectoryControls(directory) {
+    const path = String(directory || '').trim();
+    const chooseButton = $('btnStorageSettings');
+    const clearButton = $('btnClearOutputDirectory');
+    if (chooseButton) {
+      chooseButton.title = path
+        ? 'Текущая папка: ' + path
+        : 'Папка не выбрана — готовый файл скачивается браузером';
+      chooseButton.setAttribute('aria-label', path ? 'Изменить папку сохранения' : 'Выбрать папку сохранения');
+    }
+    if (clearButton) {
+      clearButton.classList.toggle('hidden', !path);
+      clearButton.disabled = !path;
+    }
+  }
+
+  async function chooseOutputDirectory() {
+    const button = $('btnStorageSettings');
+    if (button) button.disabled = true;
+    try {
+      const response = await api('/api/output-directory/select', { method: 'POST' });
+      if (response.canceled) return;
+      if (!state.config) state.config = { settings: {} };
+      state.config.settings = state.config.settings || {};
+      state.config.settings.output_directory = response.output_directory || '';
+      updateOutputDirectoryControls(response.output_directory);
+      if (response.warning) {
+        showToast(response.warning, 'error');
+      } else {
+        showToast('Папка сохранения выбрана: ' + response.output_directory, 'success');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function clearOutputDirectory() {
+    const button = $('btnClearOutputDirectory');
+    if (button) button.disabled = true;
+    try {
+      const response = await api('/api/output-directory/clear', { method: 'POST' });
+      if (!state.config) state.config = { settings: {} };
+      state.config.settings = state.config.settings || {};
+      state.config.settings.output_directory = '';
+      updateOutputDirectoryControls('');
+      if (response.warning) {
+        showToast(response.warning, 'error');
+      } else {
+        showToast('Папка сохранения сброшена — файл будет скачиваться браузером', 'success');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function setMailSettingsDialogOpen(open) {
+    const dialog = $('mailSettingsDialog');
+    if (!dialog) return;
+    dialog.classList.toggle('hidden', !open);
+    if (open) {
+      setSettingsMenuOpen(false);
+      void loadMailSettings().catch((err) => {
+        setStatusMessage('mailSettingsStatus', 'Не удалось загрузить настройки почты: ' + err.message, 'error');
+      });
+      window.setTimeout(() => $('mailHost')?.focus(), 30);
+    } else {
+      $('btnSettingsMenu')?.focus();
+    }
+  }
+
   function setStatusMessage(elementId, message, type = '') {
     const element = $(elementId);
     if (!element) return;
@@ -1876,8 +1978,8 @@
       return;
     }
     if (!state.mailConfigured) {
-      switchTab('mail');
-      showToast('Сначала заполните и сохраните настройки SMTP', 'error');
+      setStatusMessage('mailSettingsStatus', 'Сначала заполните и сохраните настройки SMTP', 'error');
+      setMailSettingsDialogOpen(true);
       return;
     }
     const sendButton = $('btnSaveToEmail');
@@ -1949,13 +2051,15 @@
     });
     $('btnStorageSettings').addEventListener('click', () => {
       setSettingsMenuOpen(false);
-      switchTab('export');
-      $('outputDirectory').focus();
+      void chooseOutputDirectory();
+    });
+    $('btnClearOutputDirectory').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      void clearOutputDirectory();
     });
     $('btnMailSettings').addEventListener('click', () => {
       setSettingsMenuOpen(false);
-      switchTab('mail');
-      $('mailHost').focus();
+      setMailSettingsDialogOpen(true);
     });
     $('btnAppUpdate').addEventListener('click', () => {
       setSettingsMenuOpen(false);
@@ -1966,25 +2070,23 @@
       if (file) void handleUpdateFile(file);
     });
 
-    $('outputDirectory').addEventListener('change', () => {
-      setStatusMessage('outputDirectoryStatus', 'Есть несохранённые изменения');
-      markConfigDirty();
-    });
-    $('btnSaveOutputDirectory').addEventListener('click', async () => {
-      const result = await flushConfigSave({ silent: true });
-      if (result?.ok) {
-        setStatusMessage('outputDirectoryStatus', 'Путь сохранён', 'success');
-        showToast('Путь сохранения сохранён', 'success');
-      } else {
-        setStatusMessage('outputDirectoryStatus', result?.message || 'Не удалось сохранить путь', 'error');
-      }
-    });
   }
 
   function initMailControls() {
     $('btnSaveMailSettings').addEventListener('click', () => { void saveMailSettings(false); });
     $('btnClearMailPassword').addEventListener('click', () => {
       if (confirm('Удалить сохранённый пароль SMTP?')) void saveMailSettings(true);
+    });
+    $('btnCloseMailSettings').addEventListener('click', () => setMailSettingsDialogOpen(false));
+    $('btnCloseMailSettingsFooter').addEventListener('click', () => setMailSettingsDialogOpen(false));
+    $('mailSettingsDialog').addEventListener('click', (event) => {
+      if (event.target === $('mailSettingsDialog')) setMailSettingsDialogOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('mailSettingsDialog').classList.contains('hidden')) {
+        setMailSettingsDialogOpen(false);
+        event.stopPropagation();
+      }
     });
   }
 
@@ -1996,7 +2098,10 @@
     });
 
     $('btnSave').addEventListener('click', doConvert);
-    $('btnSaveToEmail').addEventListener('click', sendLastOutputToEmail);
+    $('btnSaveToEmail').addEventListener('click', () => {
+      setSettingsMenuOpen(false);
+      void sendLastOutputToEmail();
+    });
   }
 
   function getHeaderRow() {

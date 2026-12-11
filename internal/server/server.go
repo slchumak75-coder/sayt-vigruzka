@@ -81,6 +81,8 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/config/reset", s.handleConfigReset)
 	mux.HandleFunc("/api/mail/settings", s.handleMailSettings)
 	mux.HandleFunc("/api/mail/send", s.handleMailSend)
+	mux.HandleFunc("/api/output-directory/select", s.handleSelectOutputDirectory)
+	mux.HandleFunc("/api/output-directory/clear", s.handleClearOutputDirectory)
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
 	mux.HandleFunc("/api/template", s.handleTemplate)
@@ -434,7 +436,16 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	outName := converter.DefaultOutputName(entry.Name)
+	importerName := ""
+	if importerIndex, mapped := req.Mapping["prop_importer"]; mapped && importerIndex >= 0 {
+		importerValue, err := converter.FirstNonEmptyColumnValue(entry.Path, req.HeaderRow, req.SheetName, importerIndex)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось определить импортёра для имени файла: " + err.Error()})
+			return
+		}
+		importerName = importerValue
+	}
+	outName := converter.DefaultOutputName(importerName, time.Now())
 	outID := randomID()
 	outPath := filepath.Join(s.workDir, "out_"+outID+"_"+sanitizeName(outName))
 	temporaryOutput := true

@@ -31,8 +31,12 @@ body {
   overflow: hidden;
 }
 .app {
-  height: 100%;
-  min-height: 100%;
+  /* Match the compact 80% layout used previously, without depending on browser zoom. */
+  width: 125vw;
+  height: 125vh;
+  min-height: 125vh;
+  transform: scale(0.8);
+  transform-origin: top left;
   display: flex;
   flex-direction: column;
 }
@@ -418,13 +422,13 @@ code {
   line-height: 1.35;
 }
 .data-table td .cell-content {
-  max-height: 100px;
+  max-height: 125px;
   overflow: hidden;
 }
-/* Keep virtualized rows at a predictable height so the full 50k+ list scrolls accurately. */
+/* Keep virtualized rows at a predictable visual height at the compact app scale. */
 .data-table tbody tr.data-row,
 .data-table tbody tr.data-row > td {
-  height: 120px;
+  height: 150px;
 }
 .data-table tbody tr.virtual-spacer {
   pointer-events: none;
@@ -459,7 +463,7 @@ code {
   font-size: 10px;
 }
 .data-table td .cell-content .cell-img-wrap {
-  max-height: 100px;
+  max-height: 125px;
 }
 .data-table th {
   position: relative;
@@ -623,7 +627,7 @@ code {
 .cell-img-thumb {
   display: block;
   max-width: 100%;
-  max-height: 96px;
+  max-height: 120px;
   width: auto;
   height: auto;
   object-fit: contain;
@@ -718,21 +722,34 @@ code {
 #exportSettingsTable th.col-name,
 #exportSettingsTable td:nth-child(2) { width: auto; }
 
-.save-path-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px;
-  margin-bottom: 10px;
+.mail-settings-dialog {
+  width: min(900px, calc(125vw - 48px));
+  max-height: calc(125vh - 48px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(20, 30, 50, 0.24);
 }
-.save-path-label { font-weight: 600; color: #34455d; }
-.save-path-row {
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(25, 35, 50, 0.32);
 }
-.save-path-row .input { flex: 1 1 auto; width: 100%; }
-.mail-settings-layout { width: min(100%, 900px); margin: 0 auto; }
+.modal-backdrop.hidden { display: none !important; }
+.mail-settings-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 12px;
+}
+.mail-settings-dialog-header .settings-title { margin: 0 0 4px; }
 .mail-settings-card { padding: 16px; }
 .mail-settings-grid {
   display: grid;
@@ -834,8 +851,8 @@ code {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(640px, calc(100vw - 40px));
-  max-height: calc(100vh - 60px);
+  width: min(640px, calc(125vw - 40px));
+  max-height: calc(125vh - 60px);
   background: #fff;
   border: 1px solid #cfd8e6;
   border-radius: 10px;
@@ -987,27 +1004,26 @@ code {
   border: 1px solid #cfd8e6;
   border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.22);
-  padding: 6px;
-  max-width: min(420px, 55vw);
-  max-height: 78vh;
+  padding: 7.5px;
+  max-width: min(525px, 68.75vw);
+  max-height: 97.5vh;
 }
 .img-float img {
   display: block;
-  max-width: min(400px, calc(55vw - 12px));
-  max-height: calc(78vh - 12px);
+  max-width: min(500px, calc(68.75vw - 15px));
+  max-height: calc(97.5vh - 15px);
   width: auto;
   height: auto;
   border-radius: 4px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 720px) {
   .header-inner { align-items: flex-start; }
-  .table-wrap-main { max-height: calc(100vh - 340px); }
+  .table-wrap-main { max-height: calc(125vh - 340px); }
 }
-@media (max-width: 620px) {
+@media (max-width: 496px) {
   .mail-settings-grid { grid-template-columns: minmax(0, 1fr); }
-  .save-path-row { align-items: stretch; flex-direction: column; }
-  .save-path-row .btn { width: 100%; }
+  .mail-settings-actions .btn { width: 100%; }
 }
 
 /* Source mapping select inside table header */
@@ -1079,8 +1095,8 @@ code {
   z-index: 101;
   display: flex;
   flex-direction: column;
-  width: min(520px, calc(100vw - 16px));
-  max-height: min(70vh, 360px);
+  width: min(520px, calc(125vw - 16px));
+  max-height: min(87.5vh, 360px);
   padding: 4px;
   overflow: hidden;
   background: #fff;

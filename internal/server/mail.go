@@ -169,7 +169,7 @@ func (s *Server) handleMailSend(w http.ResponseWriter, r *http.Request) {
 	publicSettings := settings
 	publicSettings.Password = ""
 	if !mailSettingsComplete(publicSettings, passwordConfigured) {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Заполните и сохраните SMTP-настройки во вкладке «Настройка почты»"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Откройте меню «Настройка» → «Настройка почты» и заполните SMTP-параметры"})
 		return
 	}
 	if !outputExists {
@@ -348,7 +348,7 @@ func (a smtpPlainAuth) Next(_ []byte, more bool) ([]byte, error) {
 func sendSMTP(settings config.MailSettings, password string, message []byte) error {
 	host := strings.TrimSpace(settings.Host)
 	if host == "" {
-		return fmt.Errorf("укажите SMTP-сервер в разделе «Настройка почты»")
+		return fmt.Errorf("укажите SMTP-сервер в меню «Настройка» → «Настройка почты»")
 	}
 	port := settings.Port
 	if port < 1 || port > 65535 {
