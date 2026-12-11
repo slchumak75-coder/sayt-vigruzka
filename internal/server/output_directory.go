@@ -62,24 +62,6 @@ func (s *Server) handleSelectOutputDirectory(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (s *Server) handleClearOutputDirectory(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
-		return
-	}
-	if !isSameLocalOrigin(r) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Изменять папку сохранения можно только из окна приложения"})
-		return
-	}
-
-	saveErr := s.persistOutputDirectory("")
-	response := map[string]any{"ok": true, "output_directory": ""}
-	if saveErr != nil {
-		response["warning"] = "Настройки применены, но не сохранены на диск: " + saveErr.Error()
-	}
-	writeJSON(w, http.StatusOK, response)
-}
-
 func (s *Server) persistOutputDirectory(directory string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

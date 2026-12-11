@@ -1889,8 +1889,10 @@
       renderDataTable();
     });
     updateTemplateToolbar();
+    // Periodically rewrite both template files while the app is open, including
+    // after debounced saves, so their modification times reflect active work.
     window.setInterval(() => {
-      if (state.templateDirty) void saveTemplate(true);
+      if (state.templateLoaded) void saveTemplate(true, true);
     }, 60_000);
     window.addEventListener('pagehide', persistTemplateOnPageHide);
   }
@@ -1906,16 +1908,11 @@
   function updateOutputDirectoryControls(directory) {
     const path = String(directory || '').trim();
     const chooseButton = $('btnStorageSettings');
-    const clearButton = $('btnClearOutputDirectory');
     if (chooseButton) {
       chooseButton.title = path
         ? 'Текущая папка: ' + path
-        : 'Папка не выбрана — готовый файл скачивается браузером';
+        : 'Сначала выберите папку для сохранения файлов';
       chooseButton.setAttribute('aria-label', path ? 'Изменить папку сохранения' : 'Выбрать папку сохранения');
-    }
-    if (clearButton) {
-      clearButton.classList.toggle('hidden', !path);
-      clearButton.disabled = !path;
     }
   }
 
@@ -1939,28 +1936,6 @@
         showToast(response.warning, 'error');
       } else {
         showToast('Папка сохранения выбрана: ' + response.output_directory, 'success');
-      }
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  async function clearOutputDirectory() {
-    const button = $('btnClearOutputDirectory');
-    if (button) button.disabled = true;
-    try {
-      const response = await api('/api/output-directory/clear', { method: 'POST' });
-      if (!state.config) state.config = { settings: {} };
-      state.config.settings = state.config.settings || {};
-      state.config.settings.output_directory = '';
-      updateOutputDirectoryControls('');
-      await persistTemplateToCurrentStorage();
-      if (response.warning) {
-        showToast(response.warning, 'error');
-      } else {
-        showToast('Папка сохранения убрана. Следующая выгрузка будет скачана браузером.', 'success');
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -2196,10 +2171,6 @@
       setSettingsMenuOpen(false);
       void chooseOutputDirectory();
     });
-    $('btnClearOutputDirectory').addEventListener('click', () => {
-      setSettingsMenuOpen(false);
-      void clearOutputDirectory();
-    });
     $('btnMailSettings').addEventListener('click', () => {
       setSettingsMenuOpen(false);
       setMailSettingsDialogOpen(true);
@@ -2362,6 +2333,9 @@
       // Ensure current edits are saved before conversion.
       await flushConfigSave({ silent: true });
       await saveTemplate(false);
+      if (!String(state.config?.settings?.output_directory || '').trim()) {
+        throw new Error('Сначала выберите папку в разделе «Путь сохранения».');
+      }
 
       const payload = {
         source_token: state.sourceToken,
@@ -2382,19 +2356,10 @@
       $('btnSaveToEmail').disabled = !state.lastOutputId;
 
       const r = res.result;
-      if (!res.saved_path) {
-        const downloadUrl = '/api/download/' + encodeURIComponent(res.download_id);
-        const a = document.createElement('a');
-        a.href = downloadUrl;
-        a.download = res.file_name || 'result.xlsx';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }
-      const saveDescription = res.saved_path ? 'Сохранён в: ' + res.saved_path : 'Скачан файл';
+      const saveDescription = 'Сохранён в: ' + res.saved_path;
       showToast('Готово. ' + saveDescription + ' (' + (res.file_name || 'result.xlsx') + '; строк: ' + r.rows_converted + ')', 'success');
       const statusBottom = document.getElementById('statusBottom');
-      if (statusBottom) statusBottom.textContent = (res.saved_path ? 'Файл сохранён: ' + res.saved_path : 'Файл скачан: ' + (res.file_name || 'result.xlsx')) + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
+      if (statusBottom) statusBottom.textContent = 'Файл сохранён: ' + res.saved_path + '. Строк: ' + r.rows_converted + ', столбцов: ' + r.columns_mapped + '/' + r.columns_total + '.';
     } catch (err) {
       showToast(err.message, 'error');
     } finally {

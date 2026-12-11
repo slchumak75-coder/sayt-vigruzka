@@ -53,7 +53,6 @@ type outputEntry struct {
 	Path      string
 	Name      string
 	CreatedAt time.Time
-	Temporary bool
 }
 
 func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
@@ -82,14 +81,12 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/mail/settings", s.handleMailSettings)
 	mux.HandleFunc("/api/mail/send", s.handleMailSend)
 	mux.HandleFunc("/api/output-directory/select", s.handleSelectOutputDirectory)
-	mux.HandleFunc("/api/output-directory/clear", s.handleClearOutputDirectory)
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
 	mux.HandleFunc("/api/template", s.handleTemplate)
 	mux.HandleFunc("/api/template/import", s.handleTemplateImport)
 	mux.HandleFunc("/api/categories", s.handleCategories)
 	mux.HandleFunc("/api/convert", s.handleConvert)
-	mux.HandleFunc("/api/download/", s.handleDownload)
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	mux.HandleFunc("/api/health", s.handleHealth)
 
@@ -175,11 +172,6 @@ func (s *Server) cleanupOldFiles() {
 	}
 	for id, e := range s.outputs {
 		if !e.CreatedAt.Before(cutoff) {
-			continue
-		}
-		if e.Temporary {
-			_ = os.Remove(e.Path)
-			delete(s.outputs, id)
 			continue
 		}
 		if _, err := os.Stat(e.Path); err != nil {
@@ -401,13 +393,19 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный JSON: " + err.Error()})
 		return
 	}
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+	if strings.TrimSpace(cfg.Settings.OutputDirectory) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Сначала выберите папку в разделе «Путь сохранения»."})
+		return
+	}
 	if strings.TrimSpace(req.SourceToken) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не указан source_token. Сначала загрузите файл."})
 		return
 	}
 
 	s.mu.Lock()
-	cfg := s.cfg
 	entry, ok := s.uploads[req.SourceToken]
 	s.mu.Unlock()
 	if !ok {
@@ -447,27 +445,21 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	}
 	outName := converter.DefaultOutputName(importerName, time.Now())
 	outID := randomID()
-	outPath := filepath.Join(s.workDir, "out_"+outID+"_"+sanitizeName(outName))
-	temporaryOutput := true
-	savedPath := ""
-	if configuredDirectory := strings.TrimSpace(cfg.Settings.OutputDirectory); configuredDirectory != "" {
-		outputDirectory, err := filepath.Abs(filepath.Clean(configuredDirectory))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный путь сохранения: " + err.Error()})
-			return
-		}
-		if err := os.MkdirAll(outputDirectory, 0o755); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось открыть папку сохранения: " + err.Error()})
-			return
-		}
-		outPath, outName, err = reserveAvailableOutputPath(outputDirectory, outName)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось выбрать имя выходного файла: " + err.Error()})
-			return
-		}
-		temporaryOutput = false
-		savedPath = outPath
+	outputDirectory, err := filepath.Abs(filepath.Clean(strings.TrimSpace(cfg.Settings.OutputDirectory)))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный путь сохранения: " + err.Error()})
+		return
 	}
+	if err := os.MkdirAll(outputDirectory, 0o755); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось открыть папку сохранения: " + err.Error()})
+		return
+	}
+	outPath, outName, err := reserveAvailableOutputPath(outputDirectory, outName)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось выбрать имя выходного файла: " + err.Error()})
+		return
+	}
+	savedPath := outPath
 
 	result, err := converter.Convert(cfg, converter.ConvertRequest{
 		SourcePath:           entry.Path,
@@ -488,7 +480,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	s.outputs[outID] = outputEntry{Path: outPath, Name: outName, CreatedAt: time.Now(), Temporary: temporaryOutput}
+	s.outputs[outID] = outputEntry{Path: outPath, Name: outName, CreatedAt: time.Now()}
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -526,40 +518,6 @@ func reserveAvailableOutputPath(directory, filename string) (string, string, err
 	return "", "", fmt.Errorf("не удалось подобрать свободное имя после 9999 попыток")
 }
 
-func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
-		return
-	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/download/")
-	id = strings.TrimSpace(id)
-	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не указан id"})
-		return
-	}
-	s.mu.Lock()
-	entry, ok := s.outputs[id]
-	s.mu.Unlock()
-	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Файл не найден"})
-		return
-	}
-	f, err := os.Open(entry.Path)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Файл недоступен"})
-		return
-	}
-	defer f.Close()
-	stat, _ := f.Stat()
-
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", contentDisposition(entry.Name))
-	if stat != nil {
-		w.Header().Set("Content-Length", strconv.FormatInt(stat.Size(), 10))
-	}
-	_, _ = io.Copy(w, f)
-}
-
 func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -574,42 +532,6 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 			_ = s.httpServer.Shutdown(ctx)
 		}
 	}()
-}
-
-func contentDisposition(filename string) string {
-	// RFC 5987-ish: provide both ASCII fallback and UTF-8 encoded filename*.
-	safe := sanitizeASCII(filename)
-	if safe == "" {
-		safe = "download.xlsx"
-	}
-	return fmt.Sprintf("attachment; filename=\"%s\"; filename*=UTF-8''%s", safe, urlEncode(filename))
-}
-
-func sanitizeASCII(name string) string {
-	name = filepath.Base(name)
-	var b strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
-			b.WriteRune(r)
-		} else if r == ' ' {
-			b.WriteRune('_')
-		}
-		// drop non-ascii
-	}
-	return b.String()
-}
-
-func urlEncode(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' {
-			b.WriteByte(c)
-		} else {
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return b.String()
 }
 
 func saveUploadedFile(src multipart.File, dst string) error {
