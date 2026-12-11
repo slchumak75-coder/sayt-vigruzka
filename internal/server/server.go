@@ -334,7 +334,7 @@ func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
 	}
 	categories, err := converter.UniqueColumnValues(entry.Path, headerRow, query.Get("sheet_name"), columnIndex)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось прочитать категории: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось прочитать значения столбца: " + err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"categories": categories})

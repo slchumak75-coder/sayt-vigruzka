@@ -133,14 +133,52 @@ code {
   background: var(--border-light);
   margin: 0 4px;
 }
+.template-menu-container {
+  position: relative;
+  z-index: 301;
+}
+.template-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
 .template-count {
   display: inline-flex;
   align-items: center;
-  padding: 0 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e8edf5;
   color: #40536c;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   white-space: nowrap;
+}
+.template-menu-chevron {
+  color: var(--muted);
+  font-size: 12px;
+  transition: transform 0.12s ease;
+}
+.template-menu-trigger[aria-expanded="true"] .template-menu-chevron {
+  transform: rotate(180deg);
+}
+.template-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 302;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgba(28, 43, 66, 0.18);
+}
+.template-menu .btn {
+  width: 100%;
+  text-align: left;
 }
 .btn.btn-template-mode.is-active,
 .btn.btn-template-mode.is-active:hover:not(:disabled),
@@ -980,7 +1018,7 @@ code {
   color: #fff;
 }
 
-/* Category list dropdown */
+/* Column value dropdown */
 .category-dropdown {
   position: fixed;
   z-index: 101;

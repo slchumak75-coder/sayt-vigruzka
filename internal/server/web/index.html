@@ -14,7 +14,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.13</span>
+            <span class="release-number">0.12.14</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -23,11 +23,19 @@
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <input type="file" id="templateFileInput" accept=".xlsx" hidden>
-          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
           <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
-          <button class="btn btn-secondary" id="btnLoadTemplate">Загрузить шаблон</button>
-          <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
-          <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
+          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
+          <div class="template-menu-container" id="templateMenuContainer">
+            <button class="btn btn-secondary template-menu-trigger" id="btnTemplateMenu" aria-expanded="false" aria-controls="templateMenu" aria-haspopup="true">
+              <span>Шаблон</span>
+              <span class="template-menu-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="template-menu hidden" id="templateMenu" role="group" aria-label="Действия с шаблоном">
+              <button class="btn btn-secondary" id="btnLoadTemplate">Загрузить шаблон</button>
+              <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
+              <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
+            </div>
+          </div>
           <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
           <button class="btn btn-secondary" id="btnSettings">Настройка</button>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
@@ -138,8 +146,8 @@
     </footer>
   </div>
 
-  <!-- Category dropdown -->
-  <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Выбор категории">
+  <!-- Column-value filter and category editor -->
+  <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Выбор значения столбца">
     <div class="category-prompt" id="categoryPrompt"></div>
     <select class="category-list" id="categoryList" size="14" aria-label="Все категории"></select>
     <div class="category-footer">
