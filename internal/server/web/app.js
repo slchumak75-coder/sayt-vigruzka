@@ -831,13 +831,13 @@
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
-    // Keep the preview grouped alphabetically by category without changing source rows or export order.
+    // Sort the preview alphabetically by product name; source rows and export order stay unchanged.
     filtered.sort((left, right) => {
-      const leftCategory = left.category.trim();
-      const rightCategory = right.category.trim();
-      if (!leftCategory) return rightCategory ? 1 : left.previewIndex - right.previewIndex;
-      if (!rightCategory) return -1;
-      return leftCategory.localeCompare(rightCategory, 'ru', { sensitivity: 'base', numeric: true })
+      const leftName = getMappedRowValue(left.row, 'name').trim();
+      const rightName = getMappedRowValue(right.row, 'name').trim();
+      if (!leftName) return rightName ? 1 : left.previewIndex - right.previewIndex;
+      if (!rightName) return -1;
+      return leftName.localeCompare(rightName, 'ru', { sensitivity: 'base', numeric: true })
         || left.previewIndex - right.previewIndex;
     });
     return filtered;
