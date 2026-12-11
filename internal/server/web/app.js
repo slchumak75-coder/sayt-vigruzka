@@ -2097,22 +2097,22 @@
   async function handleUpdateFile(file) {
     if (!file) return;
     const selectedName = String(file.name || '').trim();
-    const installerName = selectedName.replace(/\s+\(\d+\)(?=\.exe$)/i, '');
-    if (!/^sayt-vigruzka-[a-z0-9._-]+-setup\.exe$/i.test(installerName)) {
-      showToast('Нужен установщик «sayt-vigruzka-*-setup.exe», не portable .exe. Выбрано: «' + (selectedName || 'без имени') + '».', 'error');
+    const archiveName = selectedName.replace(/\s+\(\d+\)(?=\.zip$)/i, '');
+    if (!/^sayt-vigruzka-[a-z0-9._-]+-update\.zip$/i.test(archiveName)) {
+      showToast('Нужен архив обновления «sayt-vigruzka-*-update.zip». Выбрано: «' + (selectedName || 'без имени') + '».', 'error');
       $('updateFileInput').value = '';
       return;
     }
-    if (!confirm('Запустить выбранный установщик? Приложение закроется после его запуска.')) {
+    if (!confirm('Применить обновление? Программа закроется, заменит текущий файл без переустановки и запустится снова.')) {
       $('updateFileInput').value = '';
       return;
     }
     setBusy(true);
     try {
       const form = new FormData();
-      form.append('file', file, installerName);
+      form.append('file', file, archiveName);
       const response = await api('/api/update', { method: 'POST', body: form });
-      showToast(response.message || 'Установщик запущен', 'success');
+      showToast(response.message || 'Обновление подготовлено', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {

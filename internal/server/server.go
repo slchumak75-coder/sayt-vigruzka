@@ -61,7 +61,7 @@ func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create work dir: %w", err)
 	}
-	cleanupStaleUpdateInstallers(workDir)
+	cleanupStaleUpdateFiles(workDir)
 	if strings.TrimSpace(version) == "" {
 		version = "dev"
 	}

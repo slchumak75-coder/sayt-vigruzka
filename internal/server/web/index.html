@@ -14,7 +14,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.17</span>
+            <span class="release-number">0.12.18</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -23,7 +23,7 @@
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <input type="file" id="templateFileInput" accept=".xlsx" hidden>
-          <input type="file" id="updateFileInput" accept=".exe" hidden>
+          <input type="file" id="updateFileInput" accept=".zip" hidden>
           <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
           <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
           <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
@@ -52,7 +52,7 @@
               <button class="btn btn-secondary hidden" id="btnClearOutputDirectory">Скачать через браузер</button>
               <button class="btn btn-secondary" id="btnMailSettings">Настройка почты</button>
               <button class="btn btn-secondary" id="btnSaveToEmail" disabled>Сохранить на почту шаблон</button>
-              <button class="btn btn-secondary" id="btnAppUpdate" title="Выберите установщик sayt-vigruzka-*-setup.exe; portable .exe не подходит">Обновление (setup)</button>
+              <button class="btn btn-secondary" id="btnAppUpdate" title="Выберите архив sayt-vigruzka-*-update.zip; программа заменит текущий файл без переустановки">Обновить программу</button>
             </div>
           </div>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>

@@ -62,7 +62,9 @@ jobs:
             app_version="dev"
             exe_name="sayt-vigruzka.exe"
           fi
+          update_name="sayt-vigruzka-${app_version}-update.zip"
           echo "exe_name=$exe_name" >> "$GITHUB_OUTPUT"
+          echo "update_name=$update_name" >> "$GITHUB_OUTPUT"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
 
       - name: Build (Windows amd64)
@@ -70,23 +72,49 @@ jobs:
           mkdir -p dist
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.buildVersion=${{ steps.output_name.outputs.app_version }}" -o "dist/${{ steps.output_name.outputs.exe_name }}" ./cmd/sayt-vigruzka
 
-      - name: Upload artifact
+      - name: Package in-place update archive
+        env:
+          EXE_NAME: ${{ steps.output_name.outputs.exe_name }}
+          UPDATE_NAME: ${{ steps.output_name.outputs.update_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          executable = Path("dist") / os.environ["EXE_NAME"]
+          archive_path = Path("dist") / os.environ["UPDATE_NAME"]
+          if not executable.is_file():
+              raise SystemExit(f"Executable not found: {executable}")
+          with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              archive.write(executable, arcname="sayt-vigruzka.exe")
+          PY
+
+      - name: Upload portable artifact
         uses: actions/upload-artifact@v4
         with:
           name: sayt-vigruzka-windows-amd64
           path: dist/${{ steps.output_name.outputs.exe_name }}
           if-no-files-found: error
 
-      - name: Publish release asset
+      - name: Upload in-place update artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayt-vigruzka-windows-update
+          path: dist/${{ steps.output_name.outputs.update_name }}
+          if-no-files-found: error
+
+      - name: Publish release assets
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           exe_path="dist/${{ steps.output_name.outputs.exe_name }}"
+          update_path="dist/${{ steps.output_name.outputs.update_name }}"
           if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" "$exe_path" --clobber --repo "${{ github.repository }}"
+            gh release upload "${{ github.ref_name }}" "$exe_path" "$update_path" --clobber --repo "${{ github.repository }}"
           else
-            gh release create "${{ github.ref_name }}" "$exe_path" --title "${{ github.ref_name }}" --generate-notes --repo "${{ github.repository }}"
+            gh release create "${{ github.ref_name }}" "$exe_path" "$update_path" --title "${{ github.ref_name }}" --generate-notes --repo "${{ github.repository }}"
           fi
 
   build-installer:

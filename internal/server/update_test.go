@@ -1,8 +1,10 @@
 package server
 
 import (
+	"archive/zip"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -55,28 +57,140 @@ func TestSameLocalOriginRequiresExactLoopbackHost(t *testing.T) {
 	}
 }
 
-func TestUpdateInstallerNameValidation(t *testing.T) {
-	valid := []string{"sayt-vigruzka-v0.13.0-setup.exe", "sayt-vigruzka-dev-setup.exe"}
+func TestUpdateArchiveNameValidation(t *testing.T) {
+	valid := []string{"sayt-vigruzka-v0.13.0-update.zip", "sayt-vigruzka-dev-update.zip"}
 	for _, name := range valid {
-		if !updateInstallerName.MatchString(name) {
-			t.Errorf("expected %q to match installer name pattern", name)
+		if !updateArchiveName.MatchString(name) {
+			t.Errorf("expected %q to match update archive name pattern", name)
 		}
 	}
-	invalid := []string{"sayt-vigruzka.exe", "other-app-setup.exe", "sayt-vigruzka-setup.exe", "sayt-vigruzka-v0.13.0-setup.zip"}
+	invalid := []string{
+		"sayt-vigruzka.exe",
+		"other-app-update.zip",
+		"sayt-vigruzka-update.zip",
+		"sayt-vigruzka-v0.13.0-setup.exe",
+		"sayt-vigruzka-v0.13.0-update.exe",
+	}
 	for _, name := range invalid {
-		if updateInstallerName.MatchString(name) {
-			t.Errorf("expected %q not to match installer name pattern", name)
+		if updateArchiveName.MatchString(name) {
+			t.Errorf("expected %q not to match update archive name pattern", name)
 		}
 	}
 }
 
-func TestNormalizeUpdateInstallerNameRemovesBrowserDuplicateSuffix(t *testing.T) {
-	got := normalizeUpdateInstallerName(`sayt-vigruzka-v0.12.17-setup (1).exe`)
-	want := `sayt-vigruzka-v0.12.17-setup.exe`
+func TestNormalizeUpdateArchiveNameRemovesBrowserDuplicateSuffix(t *testing.T) {
+	got := normalizeUpdateArchiveName(`C:\Users\Tester\Downloads\sayt-vigruzka-v0.12.18-update (1).zip`)
+	want := `sayt-vigruzka-v0.12.18-update.zip`
 	if got != want {
-		t.Fatalf("normalized installer name = %q, want %q", got, want)
+		t.Fatalf("normalized update archive name = %q, want %q", got, want)
 	}
-	if !updateInstallerName.MatchString(got) {
-		t.Fatalf("normalized installer name %q should be accepted", got)
+	if !updateArchiveName.MatchString(got) {
+		t.Fatalf("normalized update archive name %q should be accepted", got)
+	}
+}
+
+func TestExtractUpdateExecutable(t *testing.T) {
+	directory := t.TempDir()
+	archivePath := filepath.Join(directory, "update.zip")
+	destination := filepath.Join(directory, "staged.exe")
+	want := []byte{'M', 'Z', 't', 'e', 's', 't'}
+	writeUpdateTestArchive(t, archivePath, map[string][]byte{updateArchiveContentName: want})
+
+	if err := extractUpdateExecutable(archivePath, destination); err != nil {
+		t.Fatalf("extract update executable: %v", err)
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatalf("read staged executable: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("staged executable = %q, want %q", got, want)
+	}
+}
+
+func TestExtractUpdateExecutableRejectsUnexpectedArchiveContents(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string][]byte
+	}{
+		{
+			name:  "wrong path",
+			files: map[string][]byte{"nested/" + updateArchiveContentName: {'M', 'Z'}},
+		},
+		{
+			name: "extra file",
+			files: map[string][]byte{
+				updateArchiveContentName: {'M', 'Z'},
+				"readme.txt":            []byte("not part of the update"),
+			},
+		},
+		{
+			name:  "non executable payload",
+			files: map[string][]byte{updateArchiveContentName: []byte("not a Windows executable")},
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			archivePath := filepath.Join(directory, "update.zip")
+			destination := filepath.Join(directory, "staged.exe")
+			writeUpdateTestArchive(t, archivePath, test.files)
+			if err := extractUpdateExecutable(archivePath, destination); err == nil {
+				t.Fatal("expected the update archive to be rejected")
+			}
+			if _, err := os.Stat(destination); !os.IsNotExist(err) {
+				t.Fatalf("rejected update left staged file behind: stat error = %v", err)
+			}
+		})
+	}
+}
+
+func TestQuoteWindowsCommandLineArg(t *testing.T) {
+	cases := []struct {
+		name string
+		arg  string
+		want string
+	}{
+		{name: "plain", arg: "--no-open", want: "--no-open"},
+		{name: "empty", arg: "", want: `""`},
+		{name: "spaces", arg: `C:\Program Files\sayt-vigruzka`, want: `"C:\Program Files\sayt-vigruzka"`},
+		{name: "trailing slash", arg: `C:\Program Files\`, want: `"C:\Program Files\\"`},
+		{name: "embedded quote", arg: `say"t`, want: `"say\"t"`},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := quoteWindowsCommandLineArg(test.arg); got != test.want {
+				t.Fatalf("quoteWindowsCommandLineArg(%q) = %q, want %q", test.arg, got, test.want)
+			}
+		})
+	}
+}
+
+func writeUpdateTestArchive(t *testing.T, archivePath string, files map[string][]byte) {
+	t.Helper()
+	file, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatalf("create update archive: %v", err)
+	}
+	archive := zip.NewWriter(file)
+	for name, contents := range files {
+		entry, err := archive.Create(name)
+		if err != nil {
+			_ = archive.Close()
+			_ = file.Close()
+			t.Fatalf("create archive entry %q: %v", name, err)
+		}
+		if _, err := entry.Write(contents); err != nil {
+			_ = archive.Close()
+			_ = file.Close()
+			t.Fatalf("write archive entry %q: %v", name, err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		_ = file.Close()
+		t.Fatalf("close update archive: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close archive file: %v", err)
 	}
 }
