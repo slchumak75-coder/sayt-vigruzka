@@ -14,7 +14,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.16</span>
+            <span class="release-number">0.12.17</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -51,7 +51,7 @@
               <button class="btn btn-secondary hidden" id="btnClearOutputDirectory">Скачать через браузер</button>
               <button class="btn btn-secondary" id="btnMailSettings">Настройка почты</button>
               <button class="btn btn-secondary" id="btnSaveToEmail" disabled>Сохранить на почту шаблон</button>
-              <button class="btn btn-secondary" id="btnAppUpdate">Обновление</button>
+              <button class="btn btn-secondary" id="btnAppUpdate" title="Выберите установщик sayt-vigruzka-*-setup.exe; portable .exe не подходит">Обновление (setup)</button>
             </div>
           </div>
           <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
@@ -220,7 +220,8 @@
     <!-- Column-value filter and category editor -->
     <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Выбор значения столбца">
       <div class="category-prompt" id="categoryPrompt"></div>
-      <select class="category-list" id="categoryList" size="14" aria-label="Все категории"></select>
+      <input class="input category-search hidden" id="categorySearch" type="search" autocomplete="off" placeholder="Поиск по штрихкоду" aria-label="Поиск по штрихкоду">
+      <select class="category-list" id="categoryList" size="14" aria-label="Все значения столбца"></select>
       <div class="category-footer">
         <span class="category-count" id="categoryCount">Вариантов: 0</span>
         <button class="btn btn-secondary" id="categoryOkBtn">Ок</button>

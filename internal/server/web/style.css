@@ -1116,6 +1116,11 @@ code {
   color: #718096;
   font-size: 11px;
 }
+.category-search {
+  flex: 0 0 auto;
+  width: calc(100% - 10px);
+  margin: 0 5px 8px;
+}
 .category-list {
   display: block;
   width: 100%;

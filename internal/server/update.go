@@ -19,6 +19,12 @@ import (
 const maxUpdateInstallerSize = 250 << 20
 
 var updateInstallerName = regexp.MustCompile(`(?i)^sayt-vigruzka-[a-z0-9._-]+-setup\.exe$`)
+var updateInstallerDuplicateSuffix = regexp.MustCompile(`(?i)\s+\(\d+\)\.exe$`)
+
+func normalizeUpdateInstallerName(name string) string {
+	name = filepath.Base(strings.TrimSpace(name))
+	return updateInstallerDuplicateSuffix.ReplaceAllString(name, ".exe")
+}
 
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -54,9 +60,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "Размер установщика должен быть не более 250 МБ"})
 		return
 	}
-	filename := filepath.Base(strings.TrimSpace(header.Filename))
+	filename := normalizeUpdateInstallerName(header.Filename)
 	if !updateInstallerName.MatchString(filename) {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Выберите установщик sayt-vigruzka-*-setup.exe"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Выберите установщик sayt-vigruzka-*-setup.exe; portable .exe не подходит для обновления"})
 		return
 	}
 

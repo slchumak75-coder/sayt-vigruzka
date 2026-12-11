@@ -69,3 +69,14 @@ func TestUpdateInstallerNameValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeUpdateInstallerNameRemovesBrowserDuplicateSuffix(t *testing.T) {
+	got := normalizeUpdateInstallerName(`sayt-vigruzka-v0.12.17-setup (1).exe`)
+	want := `sayt-vigruzka-v0.12.17-setup.exe`
+	if got != want {
+		t.Fatalf("normalized installer name = %q, want %q", got, want)
+	}
+	if !updateInstallerName.MatchString(got) {
+		t.Fatalf("normalized installer name %q should be accepted", got)
+	}
+}
