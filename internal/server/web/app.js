@@ -38,6 +38,8 @@
     tableColumns: [],
     renderedTableRange: null,
     tableScrollPending: false,
+    tableLastScrollTop: 0,
+    tableScrollDirection: 1,
   };
 
   // Render only the visible table window; keep every source row available to scroll through.
@@ -48,6 +50,12 @@
   // The app canvas is deliberately 125% of the viewport and scaled to 80%.
   // Keep DOM geometry used for popovers and resizing in that canvas coordinate space.
   const APP_UI_SCALE = 0.8;
+  const TABLE_IMAGE_PRELOAD_SCREENS = 10;
+  const TABLE_IMAGE_PRELOAD_CONCURRENCY = 4;
+  let tableImagePreloadQueue = [];
+  let tableImagePreloadActive = 0;
+  const tableImagePreloadedURLs = new Set();
+  const tableImagePreloadQueuedURLs = new Set();
 
   // ---------- Utilities ----------
   function $(id) { return document.getElementById(id); }
@@ -1216,12 +1224,14 @@
     state.tableColumns = targets;
     state.renderedTableRange = null;
     if (!state.inspect) {
+      resetQueuedTableImagePreloads();
       state.tableRows = [];
       tbody.innerHTML = `<tr class="empty-row"><td colspan="${targets.length + 1}" class="empty-cell"><div class="empty-state"><div class="empty-title">Нет данных</div><div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div></div></td></tr>`;
       updateStatusBar();
       return;
     }
 
+    resetQueuedTableImagePreloads();
     const allRows = state.inspect.source.preview_rows || [];
     state.tableRows = getFilteredPreviewRows();
     if (state.tableRows.length === 0) {
@@ -1249,6 +1259,7 @@
     }
 
     renderVisibleTableRows(true);
+    preloadUpcomingTableImages();
     applyAllColumnWidths();
     syncHeaderStickyTops();
     updateStatusBar();
@@ -1293,6 +1304,66 @@
     }
     tbody.innerHTML = html.join('');
     observeTableThumbnails(tbody, wrap);
+  }
+
+  function getTableThumbnailURL(source) {
+    return '/api/image-thumbnail?url=' + encodeURIComponent(source);
+  }
+
+  function resetQueuedTableImagePreloads() {
+    tableImagePreloadQueue.forEach((item) => tableImagePreloadedURLs.delete(item.url));
+    tableImagePreloadQueue = [];
+    tableImagePreloadQueuedURLs.clear();
+    state.tableScrollDirection = 1;
+    state.tableLastScrollTop = $('dataTableWrap')?.scrollTop || 0;
+  }
+
+  function preloadUpcomingTableImages() {
+    const wrap = $('dataTableWrap');
+    const rows = state.tableRows;
+    if (!wrap || !rows || rows.length === 0) return;
+    const headerHeight = $('dataHead')?.offsetHeight || 0;
+    const firstVisible = Math.max(0, Math.floor(Math.max(0, wrap.scrollTop - headerHeight) / TABLE_ROW_HEIGHT));
+    const rowsToPreload = Math.max(1, Math.ceil((wrap.clientHeight * TABLE_IMAGE_PRELOAD_SCREENS) / TABLE_ROW_HEIGHT));
+    const start = state.tableScrollDirection < 0 ? Math.max(0, firstVisible - rowsToPreload) : firstVisible;
+    const end = state.tableScrollDirection < 0 ? Math.min(rows.length, firstVisible + 1) : Math.min(rows.length, firstVisible + rowsToPreload);
+    const priorityOrder = new Map();
+
+    for (let index = start; index < end; index++) {
+      const source = getMappedRowValue(rows[index].row, 'media_img').trim();
+      if (!isImageUrl(source)) continue;
+      const url = getTableThumbnailURL(source);
+      if (!tableImagePreloadedURLs.has(url)) {
+        tableImagePreloadedURLs.add(url);
+        tableImagePreloadQueuedURLs.add(url);
+        tableImagePreloadQueue.push({ url });
+      }
+      if (tableImagePreloadQueuedURLs.has(url) && !priorityOrder.has(url)) {
+        priorityOrder.set(url, priorityOrder.size);
+      }
+    }
+
+    if (priorityOrder.size > 0) {
+      tableImagePreloadQueue.sort((left, right) =>
+        (priorityOrder.get(left.url) ?? Number.MAX_SAFE_INTEGER)
+        - (priorityOrder.get(right.url) ?? Number.MAX_SAFE_INTEGER));
+    }
+    pumpTableImagePreloadQueue();
+  }
+
+  function pumpTableImagePreloadQueue() {
+    while (tableImagePreloadActive < TABLE_IMAGE_PRELOAD_CONCURRENCY && tableImagePreloadQueue.length > 0) {
+      const item = tableImagePreloadQueue.shift();
+      tableImagePreloadQueuedURLs.delete(item.url);
+      tableImagePreloadActive++;
+      fetch(item.url, { cache: 'force-cache', priority: 'low' })
+        .then((response) => response.ok ? response.blob() : null)
+        .catch(() => null)
+        .finally(() => {
+          tableImagePreloadActive--;
+          pumpTableImagePreloadQueue();
+        });
+    }
   }
 
   function observeTableThumbnails(tbody, wrap) {
@@ -1384,11 +1455,15 @@
     const tbody = $('dataBody');
     if (wrap) {
       wrap.addEventListener('scroll', () => {
+        const scrollTop = wrap.scrollTop;
+        state.tableScrollDirection = scrollTop >= state.tableLastScrollTop ? 1 : -1;
+        state.tableLastScrollTop = scrollTop;
         if (state.tableScrollPending) return;
         state.tableScrollPending = true;
         window.requestAnimationFrame(() => {
           state.tableScrollPending = false;
           renderVisibleTableRows();
+          preloadUpcomingTableImages();
         });
       }, { passive: true });
     }
@@ -1476,7 +1551,7 @@
     // Defer offscreen thumbnails and decode them without blocking table rendering.
     if (colKey === 'media_img' && isImageUrl(v)) {
       const safe = escapeHtml(v);
-      const thumbnail = escapeHtml('/api/image-thumbnail?url=' + encodeURIComponent(v));
+      const thumbnail = escapeHtml(getTableThumbnailURL(v));
       return `
         <div class="cell-img-wrap">
           <img class="cell-img-thumb" alt="фото" loading="lazy" decoding="async" data-thumb-src="${thumbnail}" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="if(this.dataset.directFallback!=='1'){this.dataset.directFallback='1';this.src=this.dataset.imgSrc;}else{this.style.display='none';this.nextElementSibling && (this.nextElementSibling.style.display='inline');}">
