@@ -831,8 +831,20 @@
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
-    // Sort the preview alphabetically by product name; source rows and export order stay unchanged.
+    // In template preview, keep equal categories together and sort those groups;
+    // otherwise sort the full preview by product name. Source/export order is unchanged.
+    const templatePreview = shouldFilterByTemplate();
     filtered.sort((left, right) => {
+      if (templatePreview) {
+        const leftCategory = left.category.trim();
+        const rightCategory = right.category.trim();
+        if (!leftCategory && rightCategory) return 1;
+        if (leftCategory && !rightCategory) return -1;
+        if (leftCategory && rightCategory) {
+          const categoryOrder = leftCategory.localeCompare(rightCategory, 'ru', { sensitivity: 'base', numeric: true });
+          if (categoryOrder) return categoryOrder;
+        }
+      }
       const leftName = getMappedRowValue(left.row, 'name').trim();
       const rightName = getMappedRowValue(right.row, 'name').trim();
       if (!leftName) return rightName ? 1 : left.previewIndex - right.previewIndex;
