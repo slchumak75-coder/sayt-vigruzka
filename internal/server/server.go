@@ -36,6 +36,10 @@ type Server struct {
 	cfg        config.Config
 	mu         sync.Mutex
 	templateMu sync.Mutex
+	imageMu    sync.Mutex
+	imageSlots          chan struct{}
+	imageCalls          map[string]*imageCall
+	imageCacheLastPrune time.Time
 	uploads    map[string]uploadEntry
 	outputs    map[string]outputEntry
 	workDir    string
@@ -67,10 +71,12 @@ func New(cfgPath string, cfg config.Config, version string) (*Server, error) {
 	return &Server{
 		cfgPath: cfgPath,
 		cfg:     cfg,
-		uploads: map[string]uploadEntry{},
-		outputs: map[string]outputEntry{},
-		workDir: workDir,
-		version: version,
+		uploads:    map[string]uploadEntry{},
+		outputs:    map[string]outputEntry{},
+		workDir:    workDir,
+		version:    version,
+		imageSlots: make(chan struct{}, 3),
+		imageCalls: map[string]*imageCall{},
 	}, nil
 }
 
@@ -89,6 +95,7 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/convert", s.handleConvert)
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/image-thumbnail", s.handleImageThumbnail)
 
 	// Static files are embedded in the executable. Never let a browser keep an
 	// older embedded UI after the running executable has been updated.

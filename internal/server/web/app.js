@@ -44,6 +44,7 @@
   const TABLE_ROW_HEIGHT = 150;
   const TABLE_OVERSCAN_ROWS = 8;
   const ROW_NUMBER_COLUMN_KEY = '__row_number__';
+  let tableImageObserver = null;
   // The app canvas is deliberately 125% of the viewport and scaled to 80%.
   // Keep DOM geometry used for popovers and resizing in that canvas coordinate space.
   const APP_UI_SCALE = 0.8;
@@ -1291,6 +1292,31 @@
       html.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${colspan}" style="height:${bottomSpacerHeight}px"></td></tr>`);
     }
     tbody.innerHTML = html.join('');
+    observeTableThumbnails(tbody, wrap);
+  }
+
+  function observeTableThumbnails(tbody, wrap) {
+    const images = tbody.querySelectorAll('img[data-thumb-src]');
+    if (!images.length) return;
+    const startLoading = (image) => {
+      if (image.dataset.thumbStarted === '1') return;
+      image.dataset.thumbStarted = '1';
+      image.src = image.dataset.thumbSrc;
+    };
+    if (!('IntersectionObserver' in window) || !wrap) {
+      images.forEach(startLoading);
+      return;
+    }
+    if (!tableImageObserver) {
+      tableImageObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          startLoading(entry.target);
+          tableImageObserver.unobserve(entry.target);
+        });
+      }, { root: wrap, rootMargin: '480px 0px', threshold: 0.01 });
+    }
+    images.forEach((image) => tableImageObserver.observe(image));
   }
 
   function renderDataRow(entry, displayIndex, targets) {
@@ -1450,9 +1476,10 @@
     // Defer offscreen thumbnails and decode them without blocking table rendering.
     if (colKey === 'media_img' && isImageUrl(v)) {
       const safe = escapeHtml(v);
+      const thumbnail = escapeHtml('/api/image-thumbnail?url=' + encodeURIComponent(v));
       return `
         <div class="cell-img-wrap">
-          <img class="cell-img-thumb" src="${safe}" alt="фото" loading="lazy" decoding="async" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="this.style.display='none'; this.nextElementSibling && (this.nextElementSibling.style.display='inline');">
+          <img class="cell-img-thumb" alt="фото" loading="lazy" decoding="async" data-thumb-src="${thumbnail}" data-img-src="${safe}" title="Нажмите, чтобы открыть" onerror="if(this.dataset.directFallback!=='1'){this.dataset.directFallback='1';this.src=this.dataset.imgSrc;}else{this.style.display='none';this.nextElementSibling && (this.nextElementSibling.style.display='inline');}">
           <a class="cell-img-link cell-img-link-fallback" href="${safe}" target="_blank" rel="noopener noreferrer" title="${safe}" style="display:none">открыть ссылку</a>
         </div>
       `;
