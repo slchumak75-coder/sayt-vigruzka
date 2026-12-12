@@ -320,7 +320,7 @@ func resizeBilinear(source image.Image, width, height int) *image.RGBA {
 	xScale := float64(bounds.Dx()) / float64(width)
 	yScale := float64(bounds.Dy()) / float64(height)
 	for y := 0; y < height; y++ {
-		sourceY := bounds.Min.Y + (float64(y)+0.5)*yScale - 0.5
+		sourceY := float64(bounds.Min.Y) + (float64(y)+0.5)*yScale - 0.5
 		y0 := int(math.Floor(sourceY))
 		y1 := y0 + 1
 		fy := sourceY - float64(y0)
@@ -331,7 +331,7 @@ func resizeBilinear(source image.Image, width, height int) *image.RGBA {
 			y1 = bounds.Max.Y - 1
 		}
 		for x := 0; x < width; x++ {
-			sourceX := bounds.Min.X + (float64(x)+0.5)*xScale - 0.5
+			sourceX := float64(bounds.Min.X) + (float64(x)+0.5)*xScale - 0.5
 			x0 := int(math.Floor(sourceX))
 			x1 := x0 + 1
 			fx := sourceX - float64(x0)
