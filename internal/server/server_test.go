@@ -91,6 +91,40 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 	}
 }
 
+func TestConfigPostPreservesSelectedOutputDirectory(t *testing.T) {
+	outputDirectory := filepath.Join(t.TempDir(), "exports")
+	cfg := config.DefaultConfig()
+	cfg.Settings.OutputDirectory = outputDirectory
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	srv, err := New(configPath, cfg, "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
+	// Simulate a stale UI that submits settings without the output-directory field.
+	payload, err := json.Marshal(config.DefaultConfig())
+	if err != nil {
+		t.Fatalf("marshal stale config: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", bytes.NewReader(payload))
+	request.Header.Set("Origin", "http://127.0.0.1")
+	response := httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("config POST status = %d, body=%s", response.Code, response.Body.String())
+	}
+	if srv.cfg.Settings.OutputDirectory != outputDirectory {
+		t.Fatalf("in-memory output directory = %q, want %q", srv.cfg.Settings.OutputDirectory, outputDirectory)
+	}
+	saved, exists, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("load saved config: %v", err)
+	}
+	if !exists || saved.Settings.OutputDirectory != outputDirectory {
+		t.Fatalf("persisted output directory = %q (exists=%t), want %q", saved.Settings.OutputDirectory, exists, outputDirectory)
+	}
+}
+
 func TestConfigPostRejectsCrossOriginRequest(t *testing.T) {
 	srv, err := New(filepath.Join(t.TempDir(), "config.json"), config.DefaultConfig(), "test")
 	if err != nil {

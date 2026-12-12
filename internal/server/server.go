@@ -216,6 +216,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 
 		s.mu.Lock()
+		// The output folder is managed by its dedicated picker endpoint. Preserve
+		// the server's value if an older or stale UI submits a config without it.
+		cfg.Settings.OutputDirectory = s.cfg.Settings.OutputDirectory
 		if incomingPassword == "" {
 			cfg.Settings.Mail.Password = s.cfg.Settings.Mail.Password
 		} else {

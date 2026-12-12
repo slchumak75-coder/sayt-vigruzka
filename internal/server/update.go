@@ -104,7 +104,8 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось определить рабочую папку: " + err.Error()})
 		return
 	}
-	argumentJSON, err := json.Marshal(quoteWindowsCommandLineArgs(os.Args[1:]))
+	restartArgs := withConfigPathArg(os.Args[1:], s.cfgPath)
+	argumentJSON, err := json.Marshal(quoteWindowsCommandLineArgs(restartArgs))
 	if err != nil {
 		_ = os.Remove(stagedPath)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось подготовить параметры перезапуска: " + err.Error()})
@@ -236,6 +237,27 @@ func extractUpdateExecutable(archivePath, destination string) error {
 	}
 	keepOutput = true
 	return nil
+}
+
+func withConfigPathArg(args []string, configPath string) []string {
+	filtered := make([]string, 0, len(args)+2)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-config" || arg == "--config" {
+			if i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		if strings.HasPrefix(arg, "-config=") || strings.HasPrefix(arg, "--config=") {
+			continue
+		}
+		filtered = append(filtered, arg)
+	}
+	if absolutePath, err := filepath.Abs(configPath); err == nil {
+		configPath = absolutePath
+	}
+	return append(filtered, "-config", configPath)
 }
 
 func quoteWindowsCommandLineArgs(args []string) []string {

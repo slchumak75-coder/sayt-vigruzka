@@ -995,14 +995,16 @@
 
     const editingRow = state.categoryEditingRow;
     const allowEmptyCategory = state.categoryPopoverMode === 'row' && editingRow?.originalCategory === '';
-    if (values.length === 0 && !allowEmptyCategory) {
+    const showAllCategories = state.categoryPopoverMode === 'filter' && state.categoryPopoverFilterKey === 'parentid_name1';
+    if (values.length === 0 && !allowEmptyCategory && !showAllCategories) {
       list.innerHTML = '<option value="" disabled selected>Значения не найдены</option>';
       state.categorySelected = '';
       return;
     }
 
+    const allCategoriesOption = showAllCategories ? '<option value="">Все категории</option>' : '';
     const emptyOption = allowEmptyCategory ? '<option value="">(без категории — оставить пустой)</option>' : '';
-    list.innerHTML = emptyOption + values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
+    list.innerHTML = allCategoriesOption + emptyOption + values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
     const selected = values.includes(state.categorySelected) ? state.categorySelected : '';
     list.value = selected;
     state.categorySelected = selected;

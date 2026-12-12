@@ -57,6 +57,24 @@ func TestSameLocalOriginRequiresExactLoopbackHost(t *testing.T) {
 	}
 }
 
+func TestWithConfigPathArgReplacesRelativeConfigArgument(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "program data", "config.json")
+	absolutePath, err := filepath.Abs(configPath)
+	if err != nil {
+		t.Fatalf("resolve config path: %v", err)
+	}
+	got := withConfigPathArg([]string{"-addr", "127.0.0.1:8080", "-config=old-config.json", "-no-open"}, configPath)
+	want := []string{"-addr", "127.0.0.1:8080", "-no-open", "-config", absolutePath}
+	if len(got) != len(want) {
+		t.Fatalf("restart args = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("restart args = %#v, want %#v", got, want)
+		}
+	}
+}
+
 func TestUpdateArchiveNameValidation(t *testing.T) {
 	valid := []string{"sayt-vigruzka-v0.13.0-update.zip", "sayt-vigruzka-dev-update.zip"}
 	for _, name := range valid {
