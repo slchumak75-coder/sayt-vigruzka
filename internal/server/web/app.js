@@ -1290,20 +1290,69 @@
 
     const targets = state.tableColumns || getTargetColumnsForTable();
     const colspan = targets.length + 1;
-    const html = [];
     const topSpacerHeight = start * TABLE_ROW_HEIGHT;
     const bottomSpacerHeight = (rows.length - end) * TABLE_ROW_HEIGHT;
-    if (topSpacerHeight > 0) {
-      html.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${colspan}" style="height:${topSpacerHeight}px"></td></tr>`);
+    if (force) {
+      const html = [];
+      if (topSpacerHeight > 0) {
+        html.push(`<tr class="virtual-spacer virtual-spacer-top" aria-hidden="true"><td colspan="${colspan}" style="height:${topSpacerHeight}px"></td></tr>`);
+      }
+      for (let i = start; i < end; i++) html.push(renderDataRow(rows[i], i, targets));
+      if (bottomSpacerHeight > 0) {
+        html.push(`<tr class="virtual-spacer virtual-spacer-bottom" aria-hidden="true"><td colspan="${colspan}" style="height:${bottomSpacerHeight}px"></td></tr>`);
+      }
+      tbody.innerHTML = html.join('');
+    } else {
+      reconcileVisibleTableRows(tbody, rows, start, end, targets, colspan, topSpacerHeight, bottomSpacerHeight);
     }
-    for (let i = start; i < end; i++) {
-      html.push(renderDataRow(rows[i], i, targets));
-    }
-    if (bottomSpacerHeight > 0) {
-      html.push(`<tr class="virtual-spacer" aria-hidden="true"><td colspan="${colspan}" style="height:${bottomSpacerHeight}px"></td></tr>`);
-    }
-    tbody.innerHTML = html.join('');
     observeTableThumbnails(tbody, wrap);
+  }
+
+  function reconcileVisibleTableRows(tbody, rows, start, end, targets, colspan, topHeight, bottomHeight) {
+    const existingRows = new Map();
+    tbody.querySelectorAll('tr.data-row[data-display-index]').forEach((row) => {
+      existingRows.set(Number(row.dataset.displayIndex), row);
+    });
+    const existingTop = tbody.querySelector('tr.virtual-spacer-top');
+    const existingBottom = tbody.querySelector('tr.virtual-spacer-bottom');
+    const desiredNodes = [];
+
+    if (topHeight > 0) desiredNodes.push(updateVirtualSpacer(existingTop, 'top', topHeight, colspan));
+    for (let index = start; index < end; index++) {
+      let row = existingRows.get(index);
+      if (!row) row = createVisibleDataRow(rows[index], index, targets);
+      desiredNodes.push(row);
+    }
+    if (bottomHeight > 0) desiredNodes.push(updateVirtualSpacer(existingBottom, 'bottom', bottomHeight, colspan));
+
+    const desired = new Set(desiredNodes);
+    Array.from(tbody.children).forEach((child) => {
+      if (!desired.has(child)) child.remove();
+    });
+    let cursor = tbody.firstElementChild;
+    desiredNodes.forEach((node) => {
+      if (node !== cursor) tbody.insertBefore(node, cursor);
+      cursor = node.nextElementSibling;
+    });
+  }
+
+  function updateVirtualSpacer(row, position, height, colspan) {
+    if (!row) {
+      row = document.createElement('tr');
+      row.setAttribute('aria-hidden', 'true');
+      row.appendChild(document.createElement('td'));
+    }
+    row.className = `virtual-spacer virtual-spacer-${position}`;
+    const cell = row.firstElementChild;
+    cell.colSpan = colspan;
+    cell.style.height = height + 'px';
+    return row;
+  }
+
+  function createVisibleDataRow(entry, displayIndex, targets) {
+    const template = document.createElement('template');
+    template.innerHTML = renderDataRow(entry, displayIndex, targets);
+    return template.content.firstElementChild;
   }
 
   function getTableThumbnailURL(source) {
@@ -1412,7 +1461,7 @@
       tds += `<td${cellClass}><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
     });
     const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' is-new-item' : '';
-    return `<tr class="data-row${rowClass}" data-source-row="${rowNumber}">${tds}</tr>`;
+    return `<tr class="data-row${rowClass}" data-source-row="${rowNumber}" data-display-index="${displayIndex}">${tds}</tr>`;
   }
 
   function toggleTemplateRow(previewIndex) {
