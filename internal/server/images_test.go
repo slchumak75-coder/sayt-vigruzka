@@ -34,7 +34,7 @@ func TestMakeImageThumbnailResizesPNGToJPEG(t *testing.T) {
 	if got := detectImageType(thumbnail); got != "image/jpeg" {
 		t.Fatalf("thumbnail type = %q, want image/jpeg", got)
 	}
-	config, err := image.DecodeConfig(bytes.NewReader(thumbnail))
+	config, _, err := image.DecodeConfig(bytes.NewReader(thumbnail))
 	if err != nil {
 		t.Fatalf("decode thumbnail config: %v", err)
 	}
