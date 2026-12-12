@@ -543,6 +543,12 @@ code {
 .data-table tbody tr.is-new-item:hover td.template-name-selected {
   background-color: #e6e6e6;
 }
+.template-name-cell {
+  cursor: pointer;
+}
+.template-name-cell:hover .template-name-toggle {
+  text-decoration: underline;
+}
 .template-name-toggle {
   appearance: none;
   display: block;

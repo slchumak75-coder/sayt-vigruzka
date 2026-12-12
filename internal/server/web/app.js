@@ -1310,8 +1310,8 @@
 
   function reconcileVisibleTableRows(tbody, rows, start, end, targets, colspan, topHeight, bottomHeight) {
     const existingRows = new Map();
-    tbody.querySelectorAll('tr.data-row[data-display-index]').forEach((row) => {
-      existingRows.set(Number(row.dataset.displayIndex), row);
+    tbody.querySelectorAll('tr.data-row[data-source-row]').forEach((row) => {
+      existingRows.set(Number(row.dataset.sourceRow), row);
     });
     const existingTop = tbody.querySelector('tr.virtual-spacer-top');
     const existingBottom = tbody.querySelector('tr.virtual-spacer-bottom');
@@ -1319,8 +1319,15 @@
 
     if (topHeight > 0) desiredNodes.push(updateVirtualSpacer(existingTop, 'top', topHeight, colspan));
     for (let index = start; index < end; index++) {
-      let row = existingRows.get(index);
-      if (!row) row = createVisibleDataRow(rows[index], index, targets);
+      const entry = rows[index];
+      let row = existingRows.get(entry.rowNumber);
+      if (!row) {
+        row = createVisibleDataRow(entry, index, targets);
+      } else {
+        row.dataset.displayIndex = String(index);
+        const rowNumberCell = row.querySelector('.row-num-cell');
+        if (rowNumberCell) rowNumberCell.textContent = String(index + 1);
+      }
       desiredNodes.push(row);
     }
     if (bottomHeight > 0) desiredNodes.push(updateVirtualSpacer(existingBottom, 'bottom', bottomHeight, colspan));
@@ -1457,8 +1464,15 @@
       } else {
         rendered = renderCellValue(val, col.key);
       }
-      const cellClass = col.key === 'name' && templateSelected ? ' class="template-name-selected"' : '';
-      tds += `<td${cellClass}><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
+      const cellClasses = [];
+      if (col.key === 'name' && templateSelected) cellClasses.push('template-name-selected');
+      const isTemplateNameCell = col.key === 'name' && state.templateEditMode && val.trim();
+      if (isTemplateNameCell) cellClasses.push('template-name-cell');
+      const cellClass = cellClasses.length ? ` class="${cellClasses.join(' ')}"` : '';
+      const templateAction = isTemplateNameCell
+        ? ` data-action="template-toggle" data-preview-index="${previewIndex}" title="${templateSelected ? 'Убрать товар из шаблона' : 'Добавить товар в шаблон'}"`
+        : '';
+      tds += `<td${cellClass}${templateAction}><div class="cell-content" title="${escapeHtml(val)}">${rendered}</div></td>`;
     });
     const rowClass = getMappedRowValue(row, 'prop_new').trim() === '1' ? ' is-new-item' : '';
     return `<tr class="data-row${rowClass}" data-source-row="${rowNumber}" data-display-index="${displayIndex}">${tds}</tr>`;
@@ -1470,6 +1484,7 @@
     if (!row) return;
     const rowNumber = getSourceRowNumber(previewIndex);
     const barcode = normalizeBarcode(getMappedRowValue(row, 'barcode'));
+    const wasTemplatePreview = shouldFilterByTemplate();
     if (!barcode) {
       showToast('Нельзя добавить товар без штрихкода. Сопоставьте столбец «Штрихкод».', 'error');
       return;
@@ -1481,7 +1496,8 @@
       state.templateDirty = true;
       state.templateRevision++;
       updateTemplateToolbar();
-      renderDataTable();
+      if (wasTemplatePreview) refreshTemplatePreviewRows();
+      else updateTemplateSelectionCell(previewIndex, false);
       scheduleTemplateSave();
       return;
     }
@@ -1495,8 +1511,32 @@
     state.templateDirty = true;
     state.templateRevision++;
     updateTemplateToolbar();
-    renderDataTable();
+    if (wasTemplatePreview) refreshTemplatePreviewRows();
+    else updateTemplateSelectionCell(previewIndex, true);
     scheduleTemplateSave();
+  }
+
+  function refreshTemplatePreviewRows() {
+    resetQueuedTableImagePreloads();
+    state.tableRows = getFilteredPreviewRows();
+    state.renderedTableRange = null;
+    renderVisibleTableRows(false);
+    preloadUpcomingTableImages();
+    updateStatusBar();
+  }
+
+  function updateTemplateSelectionCell(previewIndex, selected) {
+    const cell = $('dataBody')?.querySelector(`td.template-name-cell[data-preview-index="${previewIndex}"]`);
+    if (!cell) return;
+    const actionTitle = selected ? 'Убрать товар из шаблона' : 'Добавить товар в шаблон';
+    cell.classList.toggle('template-name-selected', selected);
+    cell.title = actionTitle;
+    const button = cell.querySelector('.template-name-toggle');
+    if (button) {
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.title = actionTitle;
+    }
   }
 
   function initDataTableInteractions() {
