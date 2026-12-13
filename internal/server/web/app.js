@@ -12,6 +12,7 @@
     mailPasswordConfigured: false,
     busy: false,
     aliasEditorTargetKey: null,
+    aliasEditorCategoryIndex: null,
     categoryFilter: '',       // selected category filter for parentid_name1
     importerFilter: '',       // selected importer filter for prop_importer
     noveltyOnly: false,       // toggle to show only rows marked as new
@@ -373,7 +374,7 @@
           <input class="cell-input" type="text" data-category-field="name" value="${escapeHtml(mapping.name || '')}" placeholder="Например: Обувь">
           <button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-category-mapping" title="Удалить категорию" aria-label="Удалить категорию">×</button>
         </div></td>
-        <td><textarea class="cell-input category-alias-input" data-category-field="aliases" placeholder="Каждый вариант — с новой строки">${escapeHtml((mapping.aliases || []).join('\n'))}</textarea></td>
+        <td><button type="button" class="btn btn-secondary btn-small alias-edit-btn" data-action="edit-category-aliases">Синонимы…</button><span class="category-alias-count">${(mapping.aliases || []).length}</span></td>
       </tr>
     `).join('') : '<tr><td colspan="2" class="category-settings-empty">Добавьте категорию и укажите варианты её названия из входного файла.</td></tr>';
 
@@ -382,6 +383,12 @@
     });
     tbody.querySelectorAll('[data-action="remove-category-mapping"]').forEach((button) => {
       button.addEventListener('click', onRemoveCategoryMapping);
+    });
+    tbody.querySelectorAll('[data-action="edit-category-aliases"]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const row = button.closest('[data-category-mapping-index]');
+        openCategoryAliasEditor(Number(row?.getAttribute('data-category-mapping-index')));
+      });
     });
     if (addButton) addButton.onclick = addCategoryMapping;
   }
@@ -394,8 +401,10 @@
     if (!mapping) return;
     if (event.target.dataset.categoryField === 'name') {
       mapping.name = event.target.value;
-    } else {
-      mapping.aliases = event.target.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      const subtitle = document.getElementById('aliasPopoverSubtitle');
+      if (state.aliasEditorCategoryIndex === index && subtitle) {
+        subtitle.textContent = 'Категория: ' + (mapping.name.trim() || 'Новое название категории');
+      }
     }
     markConfigDirty();
   }
@@ -681,22 +690,46 @@
     const col = state.config.columns.find(c => c.key === targetKey);
     if (!col) return;
     state.aliasEditorTargetKey = targetKey;
+    state.aliasEditorCategoryIndex = null;
     $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key);
+    $('aliasNewInput').placeholder = 'Новый синоним (название колонки во входном файле)';
     renderAliasList();
     $('aliasPopover').classList.remove('hidden');
     $('popoverBackdrop').classList.remove('hidden');
     setTimeout(() => $('aliasNewInput').focus(), 50);
   }
 
+  function openCategoryAliasEditor(index) {
+    const mapping = state.config?.category_mappings?.[index];
+    if (!mapping) return;
+    state.aliasEditorTargetKey = null;
+    state.aliasEditorCategoryIndex = index;
+    $('aliasPopoverSubtitle').textContent = 'Категория: ' + (mapping.name?.trim() || 'Новое название категории');
+    $('aliasNewInput').placeholder = 'Новый синоним (название категории во входном файле)';
+    renderAliasList();
+    $('aliasPopover').classList.remove('hidden');
+    $('popoverBackdrop').classList.remove('hidden');
+    setTimeout(() => $('aliasNewInput').focus(), 50);
+  }
+
+  function getAliasEditorTarget() {
+    if (!state.config) return null;
+    if (state.aliasEditorCategoryIndex !== null) {
+      return state.config.category_mappings?.[state.aliasEditorCategoryIndex] || null;
+    }
+    if (!state.aliasEditorTargetKey) return null;
+    return state.config.columns.find(c => c.key === state.aliasEditorTargetKey) || null;
+  }
+
   function commitAliasInputs() {
-    const col = getAliasEditorColumn();
-    if (!col) return;
+    const target = getAliasEditorTarget();
+    if (!target) return;
     const list = document.getElementById('aliasList');
     if (!list) return;
     list.querySelectorAll('[data-alias-input]').forEach(inp => {
       const idx = parseInt(inp.getAttribute('data-alias-input'), 10);
-      if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
-      col.aliases[idx] = inp.value;
+      if (isNaN(idx) || idx < 0 || idx >= target.aliases.length) return;
+      target.aliases[idx] = inp.value;
     });
   }
 
@@ -704,26 +737,26 @@
     // Commit any in-progress alias edits before closing.
     commitAliasInputs();
     state.aliasEditorTargetKey = null;
+    state.aliasEditorCategoryIndex = null;
     $('aliasPopover').classList.add('hidden');
     $('aliasNewInput').value = '';
+    $('aliasNewInput').placeholder = 'Новый синоним (название колонки во входном файле)';
     const catOpen = document.getElementById('categoryPopover')?.dataset.open === '1';
     if (!catOpen) $('popoverBackdrop').classList.add('hidden');
     // Flush any pending autosave so changes are persisted when the editor closes.
     scheduleAutoSave(0);
   }
 
-  function getAliasEditorColumn() {
-    if (!state.config || !state.aliasEditorTargetKey) return null;
-    return state.config.columns.find(c => c.key === state.aliasEditorTargetKey) || null;
-  }
-
   function renderAliasList() {
-    const col = getAliasEditorColumn();
+    const target = getAliasEditorTarget();
     const list = $('aliasList');
-    if (!col) { list.innerHTML = '<div class="alias-empty">Столбец не найден</div>'; return; }
-    const aliases = Array.isArray(col.aliases) ? col.aliases : [];
+    if (!target) { list.innerHTML = '<div class="alias-empty">Правило не найдено</div>'; return; }
+    const aliases = Array.isArray(target.aliases) ? target.aliases : [];
     if (aliases.length === 0) {
-      list.innerHTML = '<div class="alias-empty">Синонимов пока нет. Добавьте название, которое может встретиться во входном файле.</div>';
+      const emptyText = state.aliasEditorCategoryIndex !== null
+        ? 'Синонимов пока нет. Добавьте название категории, которое может встретиться во входном файле.'
+        : 'Синонимов пока нет. Добавьте название, которое может встретиться во входном файле.';
+      list.innerHTML = `<div class="alias-empty">${emptyText}</div>`;
       return;
     }
     list.innerHTML = aliases.map((a, i) => `
@@ -743,42 +776,47 @@
   }
 
   function onAliasInputChange(e) {
-    const col = getAliasEditorColumn();
-    if (!col) return;
+    const target = getAliasEditorTarget();
+    if (!target) return;
     const idx = parseInt(e.target.getAttribute('data-alias-input'), 10);
-    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
-    col.aliases[idx] = e.target.value; // keep as-is while editing; normalize on save
+    if (isNaN(idx) || idx < 0 || idx >= target.aliases.length) return;
+    target.aliases[idx] = e.target.value; // keep as-is while editing; normalize on save
     markConfigDirty();
-    renderConfig(); // refresh preview in table
+    renderConfig(); // refresh preview and the displayed alias count
     // keep popover open; do not rerender alias list to avoid losing focus
   }
 
   function onAliasDelete(e) {
-    const col = getAliasEditorColumn();
-    if (!col) return;
+    const target = getAliasEditorTarget();
+    if (!target) return;
     const idx = parseInt(e.target.getAttribute('data-alias-del'), 10);
-    if (isNaN(idx) || idx < 0 || idx >= col.aliases.length) return;
-    col.aliases.splice(idx, 1);
+    if (isNaN(idx) || idx < 0 || idx >= target.aliases.length) return;
+    target.aliases.splice(idx, 1);
     markConfigDirty();
     renderAliasList();
     renderConfig();
   }
 
   function addAliasFromInput() {
-    const col = getAliasEditorColumn();
-    if (!col) return;
+    const target = getAliasEditorTarget();
+    if (!target) return;
     const inp = $('aliasNewInput');
     const val = inp.value.trim();
     if (!val) return;
-    if (!Array.isArray(col.aliases)) col.aliases = [];
+    if (!Array.isArray(target.aliases)) target.aliases = [];
     const norm = normalizeForCompare(val);
-    const exists = col.aliases.some(a => normalizeForCompare(a) === norm);
+    const exists = target.aliases.some(a => normalizeForCompare(a) === norm);
     if (exists) {
       showToast('Такой синоним уже есть', 'error');
       inp.focus();
       return;
     }
-    col.aliases.push(val);
+    if (state.aliasEditorCategoryIndex !== null && normalizeForCompare(target.name) === norm) {
+      showToast('Синоним совпадает с названием категории', 'error');
+      inp.focus();
+      return;
+    }
+    target.aliases.push(val);
     inp.value = '';
     markConfigDirty();
     renderAliasList();

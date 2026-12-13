@@ -740,10 +740,10 @@ code {
   gap: 8px;
 }
 .category-name-cell .cell-input { min-width: 0; flex: 1; }
-.category-alias-input {
-  min-height: 56px;
-  resize: vertical;
-  line-height: 1.45;
+.category-alias-count {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .category-remove-btn {
   flex: 0 0 auto;
