@@ -358,6 +358,65 @@
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
     updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
+    renderCategorySettings();
+  }
+
+  function renderCategorySettings() {
+    const tbody = document.getElementById('categorySettingsBody');
+    const addButton = document.getElementById('btnAddCategoryMapping');
+    if (!tbody || !state.config) return;
+    if (!Array.isArray(state.config.category_mappings)) state.config.category_mappings = [];
+    const mappings = state.config.category_mappings;
+    tbody.innerHTML = mappings.length ? mappings.map((mapping, index) => `
+      <tr data-category-mapping-index="${index}">
+        <td><div class="category-name-cell">
+          <input class="cell-input" type="text" data-category-field="name" value="${escapeHtml(mapping.name || '')}" placeholder="Например: Обувь">
+          <button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-category-mapping" title="Удалить категорию" aria-label="Удалить категорию">×</button>
+        </div></td>
+        <td><textarea class="cell-input category-alias-input" data-category-field="aliases" placeholder="Каждый вариант — с новой строки">${escapeHtml((mapping.aliases || []).join('\n'))}</textarea></td>
+      </tr>
+    `).join('') : '<tr><td colspan="2" class="category-settings-empty">Добавьте категорию и укажите варианты её названия из входного файла.</td></tr>';
+
+    tbody.querySelectorAll('[data-category-field]').forEach((input) => {
+      input.addEventListener('change', onCategoryMappingFieldChange);
+    });
+    tbody.querySelectorAll('[data-action="remove-category-mapping"]').forEach((button) => {
+      button.addEventListener('click', onRemoveCategoryMapping);
+    });
+    if (addButton) addButton.onclick = addCategoryMapping;
+  }
+
+  function onCategoryMappingFieldChange(event) {
+    const row = event.target.closest('[data-category-mapping-index]');
+    if (!row) return;
+    const index = Number(row.getAttribute('data-category-mapping-index'));
+    const mapping = state.config?.category_mappings?.[index];
+    if (!mapping) return;
+    if (event.target.dataset.categoryField === 'name') {
+      mapping.name = event.target.value;
+    } else {
+      mapping.aliases = event.target.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    }
+    markConfigDirty();
+  }
+
+  function addCategoryMapping() {
+    if (!state.config) return;
+    if (!Array.isArray(state.config.category_mappings)) state.config.category_mappings = [];
+    state.config.category_mappings.push({ name: '', aliases: [] });
+    renderCategorySettings();
+    const inputs = document.querySelectorAll('#categorySettingsBody [data-category-field="name"]');
+    inputs[inputs.length - 1]?.focus();
+    markConfigDirty();
+  }
+
+  function onRemoveCategoryMapping(event) {
+    const row = event.currentTarget.closest('[data-category-mapping-index]');
+    const index = Number(row?.getAttribute('data-category-mapping-index'));
+    if (!Number.isInteger(index) || !state.config?.category_mappings?.[index]) return;
+    state.config.category_mappings.splice(index, 1);
+    renderCategorySettings();
+    markConfigDirty();
   }
 
   function renderExportSettings() {
@@ -761,6 +820,7 @@
       getFilterSourceIndex(targetKey),
       getHeaderRow(),
       getSelectedSheet(),
+      targetKey === 'parentid_name1' ? (state.config?.category_mappings || []) : null,
     ]);
   }
 
@@ -768,10 +828,26 @@
     return getFilterOptionsKey(state.categoryPopoverFilterKey);
   }
 
+  function mapConfiguredCategory(value) {
+    const source = String(value ?? '');
+    const normalized = normalizeForCompare(source);
+    if (!normalized) return source;
+    for (const mapping of state.config?.category_mappings || []) {
+      const name = String(mapping.name ?? '').trim();
+      if (!name) continue;
+      if (normalizeForCompare(name) === normalized
+        || (mapping.aliases || []).some(alias => normalizeForCompare(alias) === normalized)) {
+        return name;
+      }
+    }
+    return source;
+  }
+
   function getRawFilterValue(row, targetKey) {
     const index = getFilterSourceIndex(targetKey);
     if (index < 0 || index >= row.length) return '';
-    return String(row[index] ?? '');
+    const value = String(row[index] ?? '');
+    return targetKey === 'parentid_name1' ? mapConfiguredCategory(value) : value;
   }
 
   function getRawCategoryValue(row) {
@@ -798,7 +874,8 @@
   function getMappedRowValue(row, targetKey) {
     const sourceIndex = state.mapping[targetKey];
     if (sourceIndex === undefined || sourceIndex === null || sourceIndex < 0 || sourceIndex >= row.length) return '';
-    return String(row[sourceIndex] ?? '');
+    const value = String(row[sourceIndex] ?? '');
+    return targetKey === 'parentid_name1' ? mapConfiguredCategory(value) : value;
   }
 
   function getUniqueFilterValues(targetKey) {
@@ -986,7 +1063,10 @@
     try {
       const result = await api('/api/categories?' + query.toString());
       if (requestId !== state.categoryRequest || key !== getCategoryOptionsKey()) return;
-      state.categoryOptions = Array.isArray(result.categories) ? result.categories : [];
+      const categories = Array.isArray(result.categories) ? result.categories : [];
+      state.categoryOptions = state.categoryPopoverFilterKey === 'parentid_name1'
+        ? Array.from(new Set(categories.map(mapConfiguredCategory)))
+        : categories;
       state.categoryOptionsLoading = false;
     } catch (err) {
       if (requestId !== state.categoryRequest || key !== getCategoryOptionsKey()) return;

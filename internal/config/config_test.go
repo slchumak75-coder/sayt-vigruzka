@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestNormalizeCategoryMappings(t *testing.T) {
+	cfg := Config{
+		Columns: []Column{{Order: 1, Key: "name", Name: "Наименование"}},
+		CategoryMappings: []CategoryMapping{
+			{Name: "  Обувь  ", Aliases: []string{" ботинки ", "ботинки", "", "ОБУВЬ"}},
+			{Name: " ", Aliases: []string{"игнорировать"}},
+		},
+	}
+	cfg.Normalize()
+	if len(cfg.CategoryMappings) != 2 {
+		t.Fatalf("category mapping count = %d, want 2 (including the editable empty row)", len(cfg.CategoryMappings))
+	}
+	mapping := cfg.CategoryMappings[0]
+	if mapping.Name != "Обувь" {
+		t.Fatalf("category name = %q, want Обувь", mapping.Name)
+	}
+	if len(mapping.Aliases) != 1 || mapping.Aliases[0] != "ботинки" {
+		t.Fatalf("category aliases = %#v, want [ботинки]", mapping.Aliases)
+	}
+	if len(cfg.CategoryMappings[1].Aliases) != 1 || cfg.CategoryMappings[1].Aliases[0] != "игнорировать" {
+		t.Fatalf("editable blank mapping was not preserved: %#v", cfg.CategoryMappings[1])
+	}
+}
+
 func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
 	input := []byte(`{"version":1,"columns":[{"order":1,"key":"name","name":"Наименование","enabled":true}],"settings":{"header_row":1,"include_legend":true,"legend_gap_rows":3,"column_widths":{"name":245},"future_option":{"enabled":true,"mode":"compact"}}}`)
 

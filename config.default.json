@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "category_mappings": [],
   "settings": {
     "header_row": 1,
     "include_legend": true,

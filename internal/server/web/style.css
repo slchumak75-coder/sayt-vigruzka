@@ -250,7 +250,8 @@ code {
   overflow: hidden;
 }
 #tab-settings.active,
-#tab-export.active {
+#tab-export.active,
+#tab-categories.active {
   overflow: auto;
 }
 
@@ -723,6 +724,41 @@ code {
 #exportSettingsTable td:nth-child(3) { width: 140px; text-align: center; }
 #exportSettingsTable th.col-name,
 #exportSettingsTable td:nth-child(2) { width: auto; }
+#tab-categories .settings-layout {
+  width: min(100%, 1000px);
+  margin: 0 auto;
+}
+#categorySettingsTable {
+  width: 100%;
+  table-layout: fixed;
+}
+#categorySettingsTable .col-category-name { width: 34%; }
+#categorySettingsTable .col-category-aliases { width: 66%; }
+.category-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.category-name-cell .cell-input { min-width: 0; flex: 1; }
+.category-alias-input {
+  min-height: 56px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.category-remove-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: #8c4650;
+  font-size: 18px;
+  line-height: 1;
+}
+.category-settings-empty {
+  padding: 20px !important;
+  color: var(--muted);
+  text-align: center;
+}
 
 .mail-settings-dialog {
   width: min(900px, calc(125vw - 48px));

@@ -15,6 +15,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
+SetupIconFile=..\assets\program-icon.ico
 OutputDir=..\dist
 OutputBaseFilename=sayt-vigruzka-{#AppVersion}-setup
 Compression=lzma2
@@ -27,10 +28,11 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 
 [Files]
 Source: "..\dist\payload\sayt-vigruzka.exe"; DestDir: "{app}"; DestName: "sayt-vigruzka.exe"; Flags: ignoreversion
+Source: "..\assets\program-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Конвертер выгрузки для сайта"; Filename: "{app}\sayt-vigruzka.exe"
-Name: "{autodesktop}\Конвертер выгрузки для сайта"; Filename: "{app}\sayt-vigruzka.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Конвертер выгрузки для сайта"; Filename: "{app}\sayt-vigruzka.exe"; IconFilename: "{app}\program-icon.ico"
+Name: "{autodesktop}\Конвертер выгрузки для сайта"; Filename: "{app}\sayt-vigruzka.exe"; IconFilename: "{app}\program-icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\sayt-vigruzka.exe"; Description: "Запустить программу"; Flags: postinstall nowait skipifsilent

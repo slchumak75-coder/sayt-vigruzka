@@ -293,6 +293,28 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 	}, nil
 }
 
+func replaceCategoryAlias(value string, mappings []config.CategoryMapping) string {
+	normalized := config.NormalizeAlias(value)
+	if normalized == "" {
+		return value
+	}
+	for _, mapping := range mappings {
+		canonical := strings.TrimSpace(mapping.Name)
+		if canonical == "" {
+			continue
+		}
+		if config.NormalizeAlias(canonical) == normalized {
+			return canonical
+		}
+		for _, alias := range mapping.Aliases {
+			if config.NormalizeAlias(alias) == normalized {
+				return canonical
+			}
+		}
+	}
+	return value
+}
+
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	// match against key
 	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
@@ -634,12 +656,15 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 					val = replacement
 				} else if req.TemplateMode && templateCategory != "" {
 					val = templateCategory
-				} else if len(req.CategoryReplacements) > 0 {
-					if repl, ok := req.CategoryReplacements[val]; ok {
-						val = repl
-					} else if repl, ok := req.CategoryReplacements[strings.TrimSpace(val)]; ok {
-						val = repl
+				} else {
+					if len(req.CategoryReplacements) > 0 {
+						if repl, ok := req.CategoryReplacements[val]; ok {
+							val = repl
+						} else if repl, ok := req.CategoryReplacements[strings.TrimSpace(val)]; ok {
+							val = repl
+						}
 					}
+					val = replaceCategoryAlias(val, cfg.CategoryMappings)
 				}
 			}
 			if val == "" {

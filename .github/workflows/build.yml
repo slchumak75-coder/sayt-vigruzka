@@ -67,6 +67,11 @@ jobs:
           echo "update_name=$update_name" >> "$GITHUB_OUTPUT"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
 
+      - name: Add Windows executable icon
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/akavel/rsrc@v0.10.2
+          "$RUNNER_TEMP/bin/rsrc" -arch amd64 -ico assets/program-icon.ico -o cmd/sayt-vigruzka/icon_windows_amd64.syso
+
       - name: Build (Windows amd64)
         run: |
           mkdir -p dist

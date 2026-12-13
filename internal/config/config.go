@@ -103,11 +103,19 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+// CategoryMapping maps the incoming category label and its aliases to one
+// canonical category label chosen by the user.
+type CategoryMapping struct {
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases"`
+}
+
 // Config is the full application configuration.
 type Config struct {
-	Version int      `json:"version"`
-	Columns []Column `json:"columns"`
-	Settings Settings `json:"settings"`
+	Version          int               `json:"version"`
+	Columns          []Column          `json:"columns"`
+	CategoryMappings []CategoryMapping `json:"category_mappings,omitempty"`
+	Settings         Settings         `json:"settings"`
 }
 
 var mu sync.RWMutex
@@ -313,6 +321,28 @@ func (c *Config) Normalize() {
 			c.Columns[i].Order = 1
 		}
 	}
+	cleanCategoryMappings := make([]CategoryMapping, 0, len(c.CategoryMappings))
+	for _, mapping := range c.CategoryMappings {
+		mapping.Name = strings.TrimSpace(mapping.Name)
+		aliases := make([]string, 0, len(mapping.Aliases))
+		seen := map[string]bool{}
+		if normalizedName := NormalizeAlias(mapping.Name); normalizedName != "" {
+			seen[normalizedName] = true
+		}
+		for _, alias := range mapping.Aliases {
+			alias = strings.TrimSpace(alias)
+			normalized := NormalizeAlias(alias)
+			if normalized == "" || seen[normalized] {
+				continue
+			}
+			seen[normalized] = true
+			aliases = append(aliases, alias)
+		}
+		mapping.Aliases = aliases
+		cleanCategoryMappings = append(cleanCategoryMappings, mapping)
+	}
+	c.CategoryMappings = cleanCategoryMappings
+
 	// Stable sort by order, then normalize to sequential 1..N.
 	sort.SliceStable(c.Columns, func(i, j int) bool {
 		if c.Columns[i].Order != c.Columns[j].Order {

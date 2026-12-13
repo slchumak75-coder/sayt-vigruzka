@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Конвертер выгрузки для сайта — ТД Комплект</title>
+  <title>&#8203;</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -14,7 +15,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.30</span>
+            <span class="release-number">0.12.31</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -64,6 +65,7 @@
         <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="settings">Настройка загрузки</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
+        <button class="tab" data-tab="categories">Настройка категории</button>
       </nav>
 
       <!-- TABLE TAB -->
@@ -148,6 +150,36 @@
                     </thead>
                     <tbody id="exportSettingsBody">
                     </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CATEGORY NAME REPLACEMENT SETTINGS -->
+      <section class="tab-panel" id="tab-categories">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-categories">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка категории</div>
+                  <div class="muted">Задайте своё название категории и варианты названий из входного файла. При загрузке синоним будет заменён на заданное название.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary" id="btnAddCategoryMapping">Добавить категорию</button>
+                </div>
+              </div>
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table category-settings-table" id="categorySettingsTable">
+                    <thead><tr>
+                      <th class="col-category-name">Название категории</th>
+                      <th class="col-category-aliases">Синонимы (варианты названий во входном файле)</th>
+                    </tr></thead>
+                    <tbody id="categorySettingsBody"></tbody>
                   </table>
                 </div>
               </div>
