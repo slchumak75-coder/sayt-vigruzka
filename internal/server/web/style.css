@@ -218,6 +218,7 @@ code {
   margin-bottom: 8px;
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
+  overflow-x: auto;
 }
 .tab {
   appearance: none;
@@ -251,8 +252,16 @@ code {
 }
 #tab-settings.active,
 #tab-export.active,
-#tab-categories.active {
+#tab-categories.active,
+#tab-stock.active,
+#tab-suppliers.active {
   overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 2px;
+  flex-wrap: wrap;
 }
 
 /* Status bar */
@@ -724,9 +733,61 @@ code {
 #exportSettingsTable td:nth-child(3) { width: 140px; text-align: center; }
 #exportSettingsTable th.col-name,
 #exportSettingsTable td:nth-child(2) { width: auto; }
-#tab-categories .settings-layout {
+#tab-categories .settings-layout,
+#tab-stock .settings-layout,
+#tab-suppliers .settings-layout {
   width: min(100%, 1000px);
   margin: 0 auto;
+}
+.stock-settings-card {
+  padding: 16px;
+}
+.stock-threshold-field,
+.stock-threshold-input,
+.stock-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.stock-threshold-field {
+  justify-content: flex-start;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+.stock-threshold-input { gap: 8px; }
+.stock-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stock-rule-row {
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(220px, 1fr);
+  border-top: 1px solid var(--border-light);
+  padding-top: 8px;
+}
+.stock-rule-condition { color: var(--text); }
+.stock-rule-row .input { width: 100%; min-width: 0; }
+#supplierSettingsTable {
+  width: 100%;
+  table-layout: fixed;
+}
+#supplierSettingsTable .col-supplier-name { width: 60%; }
+#supplierSettingsTable .col-supplier-select { width: 120px; text-align: center; }
+#supplierSettingsTable .col-supplier-actions { width: 100px; text-align: center; }
+.supplier-select-btn { min-width: 96px; }
+.supplier-selected-row td { background: #f0f6ff; }
+.supplier-badge {
+  background: #eaf2ff;
+  color: #2858a3;
+  border: 1px solid #cbdcf8;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .stock-rule-row { grid-template-columns: minmax(0, 1fr); }
+  .stock-rule-condition { font-size: 12px; }
 }
 #categorySettingsTable {
   width: 100%;

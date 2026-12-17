@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>&#8203;</title>
-  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.33">
+  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.35">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -15,11 +15,12 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.33</span>
+            <span class="release-number">0.12.35</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
           <span id="fileBadge" class="status-item muted">Файл не загружен</span>
+          <span id="selectedSupplierBadge" class="status-item supplier-badge hidden"></span>
         </div>
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
@@ -66,6 +67,8 @@
         <button class="tab" data-tab="settings">Настройка загрузки</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
         <button class="tab" data-tab="categories">Настройка категории</button>
+        <button class="tab" data-tab="stock">Настройка остатков</button>
+        <button class="tab" data-tab="suppliers">Настройка поставщиков</button>
       </nav>
 
       <!-- TABLE TAB -->
@@ -182,6 +185,73 @@
                     <tbody id="categorySettingsBody"></tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STOCK VALUE REPLACEMENT SETTINGS -->
+      <section class="tab-panel" id="tab-stock">
+        <div class="settings-layout stock-settings-layout">
+          <div class="settings-content">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left">
+                <div class="settings-title">Настройка остатков</div>
+                <div class="muted">Во входном столбце три вида значений: 0, число без слова «дней» и число со словом «дней». Порог применяется только к третьему виду, который делится на «меньше порога» и «порог или больше». Если поле замены пустое, исходное значение сохраняется.</div>
+              </div>
+            </div>
+            <div class="card stock-settings-card">
+              <label class="stock-threshold-field">
+                <span>Порог для значений в днях</span>
+                <span class="stock-threshold-input"><input class="input input-tiny" id="stockDaysThreshold" type="number" min="1" step="1"><span>дней</span></span>
+              </label>
+              <div class="stock-rules-list">
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Входное значение равно 0</span>
+                  <input class="input" type="text" data-stock-field="zero_replacement" placeholder="Чем заменить 0">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число без указания дней, не равное 0</span>
+                  <input class="input" type="text" data-stock-field="nonzero_replacement" placeholder="Чем заменить любое другое число">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число дней меньше порога</span>
+                  <input class="input" type="text" data-stock-field="below_threshold_replacement" placeholder="Чем заменить значение ниже порога">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число дней равно порогу или больше</span>
+                  <input class="input" type="text" data-stock-field="at_or_above_replacement" placeholder="Чем заменить значение от порога и выше">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUPPLIER SETTINGS -->
+      <section class="tab-panel" id="tab-suppliers">
+        <div class="settings-layout suppliers-settings-layout">
+          <div class="settings-content">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left">
+                <div class="settings-title">Настройка поставщиков</div>
+                <div class="muted">Добавьте названия поставщиков и выберите активного. Его название отобразится на верхней панели и будет записано в первом столбце каждой строки выгрузки. Без выбора поставщика выгрузка не запускается. Индивидуальные правила добавим позже.</div>
+              </div>
+              <div class="settings-toolbar-right">
+                <button class="btn btn-secondary" id="btnAddSupplier">Добавить поставщика</button>
+              </div>
+            </div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <table class="data-table settings-table supplier-settings-table" id="supplierSettingsTable">
+                  <thead><tr>
+                    <th class="col-supplier-name">Название поставщика</th>
+                    <th class="col-supplier-select">Активный</th>
+                    <th class="col-supplier-actions">Действие</th>
+                  </tr></thead>
+                  <tbody id="supplierSettingsBody"></tbody>
+                </table>
               </div>
             </div>
           </div>

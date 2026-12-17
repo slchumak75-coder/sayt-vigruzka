@@ -360,6 +360,136 @@
     updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
     renderCategorySettings();
+    renderStockSettings();
+    renderSupplierSettings();
+    renderSelectedSupplierBadge();
+  }
+
+  function renderStockSettings() {
+    if (!state.config) return;
+    const stock = state.config.stock_settings || (state.config.stock_settings = {});
+    const threshold = document.getElementById('stockDaysThreshold');
+    if (threshold) threshold.value = Number(stock.days_threshold) > 0 ? stock.days_threshold : 4;
+    document.querySelectorAll('[data-stock-field]').forEach((input) => {
+      const field = input.dataset.stockField;
+      input.value = stock[field] || '';
+      input.onchange = () => {
+        const current = state.config.stock_settings || (state.config.stock_settings = {});
+        current[field] = input.value;
+        markConfigDirty();
+      };
+    });
+    if (threshold) threshold.onchange = () => {
+      const parsed = Number.parseInt(threshold.value, 10);
+      const current = state.config.stock_settings || (state.config.stock_settings = {});
+      current.days_threshold = Number.isFinite(parsed) && parsed > 0 ? parsed : 4;
+      threshold.value = current.days_threshold;
+      markConfigDirty();
+    };
+  }
+
+  function renderSupplierSettings() {
+    const tbody = document.getElementById('supplierSettingsBody');
+    const addButton = document.getElementById('btnAddSupplier');
+    if (!tbody || !state.config) return;
+    if (!Array.isArray(state.config.suppliers)) state.config.suppliers = [];
+    const suppliers = state.config.suppliers;
+    tbody.innerHTML = suppliers.length ? suppliers.map((name, index) => {
+      const selected = String(state.config.selected_supplier || '').toLowerCase() === String(name || '').toLowerCase();
+      return `
+        <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
+          <td><input class="cell-input" type="text" data-supplier-field="name" value="${escapeHtml(name)}" placeholder="Например: Поставщик 1"></td>
+          <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
+          <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
+        </tr>
+      `;
+    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+
+    tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
+      input.addEventListener('change', onSupplierNameChange);
+    });
+    tbody.querySelectorAll('[data-action="select-supplier"]').forEach((button) => {
+      button.addEventListener('click', onSelectSupplier);
+    });
+    tbody.querySelectorAll('[data-action="remove-supplier"]').forEach((button) => {
+      button.addEventListener('click', onRemoveSupplier);
+    });
+    if (addButton) addButton.onclick = addSupplier;
+  }
+
+  function renderSelectedSupplierBadge() {
+    const badge = document.getElementById('selectedSupplierBadge');
+    if (!badge) return;
+    const selected = String(state.config?.selected_supplier || '').trim();
+    badge.textContent = selected ? 'Поставщик: ' + selected : '';
+    badge.classList.toggle('hidden', !selected);
+    badge.title = selected ? 'Активный поставщик для будущих индивидуальных настроек выгрузки' : '';
+  }
+
+  function addSupplier() {
+    if (!state.config) return;
+    const name = String(prompt('Введите название поставщика:') || '').trim();
+    if (!name) return;
+    if (!Array.isArray(state.config.suppliers)) state.config.suppliers = [];
+    if (state.config.suppliers.some((item) => String(item).trim().toLowerCase() === name.toLowerCase())) {
+      showToast('Поставщик с таким названием уже есть', 'error');
+      return;
+    }
+    state.config.suppliers.push(name);
+    renderSupplierSettings();
+    markConfigDirty();
+  }
+
+  function onSupplierNameChange(event) {
+    const row = event.target.closest('[data-supplier-index]');
+    const index = Number(row?.getAttribute('data-supplier-index'));
+    const suppliers = state.config?.suppliers;
+    if (!Number.isInteger(index) || !suppliers?.[index]) return;
+    const previous = suppliers[index];
+    const next = String(event.target.value || '').trim();
+    if (!next) {
+      event.target.value = previous;
+      showToast('Название поставщика не может быть пустым', 'error');
+      return;
+    }
+    if (suppliers.some((item, itemIndex) => itemIndex !== index && String(item).trim().toLowerCase() === next.toLowerCase())) {
+      event.target.value = previous;
+      showToast('Поставщик с таким названием уже есть', 'error');
+      return;
+    }
+    suppliers[index] = next;
+    if (String(state.config.selected_supplier || '').toLowerCase() === String(previous).toLowerCase()) {
+      state.config.selected_supplier = next;
+    }
+    renderSupplierSettings();
+    renderSelectedSupplierBadge();
+    markConfigDirty();
+  }
+
+  function onSelectSupplier(event) {
+    const row = event.currentTarget.closest('[data-supplier-index]');
+    const index = Number(row?.getAttribute('data-supplier-index'));
+    const name = state.config?.suppliers?.[index];
+    if (!name) return;
+    state.config.selected_supplier = name;
+    renderSupplierSettings();
+    renderSelectedSupplierBadge();
+    markConfigDirty();
+  }
+
+  function onRemoveSupplier(event) {
+    const row = event.currentTarget.closest('[data-supplier-index]');
+    const index = Number(row?.getAttribute('data-supplier-index'));
+    const name = state.config?.suppliers?.[index];
+    if (!name) return;
+    if (!confirm('Удалить поставщика «' + name + '»?')) return;
+    state.config.suppliers.splice(index, 1);
+    if (String(state.config.selected_supplier || '').toLowerCase() === String(name).toLowerCase()) {
+      state.config.selected_supplier = '';
+    }
+    renderSupplierSettings();
+    renderSelectedSupplierBadge();
+    markConfigDirty();
   }
 
   function renderCategorySettings() {
@@ -630,6 +760,7 @@
         body: JSON.stringify(cfg),
       });
       state.config = res.config;
+      renderSelectedSupplierBadge();
       // Do not re-render the whole settings form on every autosave (it would disrupt typing).
       // Just keep the data table header and export settings in sync.
       renderDataTable();
@@ -2037,10 +2168,7 @@
       prop_unit: 90,
       prop_manufacturer: 220,
       prop_importer: 240,
-      prop_promo_price: 110,
-      prop_promo_date_finish: 140,
       media_img: 180,
-      media_video: 180,
     };
     const width = defaults[key] || 140;
     return key === 'media_img' ? Math.round(width / APP_UI_SCALE) : width;

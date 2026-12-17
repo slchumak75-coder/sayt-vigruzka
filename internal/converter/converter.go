@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -315,6 +317,55 @@ func replaceCategoryAlias(value string, mappings []config.CategoryMapping) strin
 	return value
 }
 
+var warehouseNumberPattern = regexp.MustCompile(`[-+]?[0-9]+(?:[.,][0-9]+)?`)
+
+// transformWarehouseValue applies the four configured replacement cases to the
+// incoming warehouse_all value. Empty replacement text leaves the source value
+// untouched. Values without a parseable number are preserved as-is.
+func transformWarehouseValue(value string, rules config.StockSettings) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return value
+	}
+	match := warehouseNumberPattern.FindString(trimmed)
+	if match == "" {
+		return value
+	}
+	number, err := strconv.ParseFloat(strings.ReplaceAll(match, ",", "."), 64)
+	if err != nil {
+		return value
+	}
+
+	replacement := ""
+	switch {
+	case number == 0:
+		replacement = rules.ZeroReplacement
+	case hasDayUnit(trimmed):
+		threshold := rules.DaysThreshold
+		if threshold < 1 {
+			threshold = 4
+		}
+		if number < float64(threshold) {
+			replacement = rules.BelowThresholdReplacement
+		} else {
+			replacement = rules.AtOrAboveReplacement
+		}
+	default:
+		replacement = rules.NonZeroReplacement
+	}
+	if replacement == "" {
+		return value
+	}
+	return replacement
+}
+
+func hasDayUnit(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	return strings.Contains(value, "дн") || strings.Contains(value, "день") ||
+		strings.Contains(value, "дня") || strings.Contains(value, "дней") ||
+		strings.Contains(value, "day")
+}
+
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	// match against key
 	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
@@ -333,7 +384,10 @@ func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	return false
 }
 
-const noveltyColumnKey = "prop_new"
+const (
+	noveltyColumnKey    = "prop_new"
+	supplierColumnKey   = "supplier"
+)
 
 func sourceColumnForTarget(key string, cfg config.Config, sourceCols []SourceColumn, mapping map[string]int) int {
 	if mapping != nil {
@@ -519,6 +573,16 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 
 	// Determine mapping: use request mapping if provided, else auto.
 	targets := cfg.ExportColumnsSorted()
+	// The supplier column is populated from the currently selected supplier,
+	// never from an incoming source column or a user field mapping.
+	configuredTargets := make([]config.Column, 0, len(targets))
+	for _, target := range targets {
+		if strings.EqualFold(strings.TrimSpace(target.Key), supplierColumnKey) {
+			continue
+		}
+		configuredTargets = append(configuredTargets, target)
+	}
+	targets = configuredTargets
 	if len(targets) == 0 {
 		return nil, fmt.Errorf("no columns selected for export (check export settings)")
 	}
@@ -579,6 +643,11 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			return nil, fmt.Errorf("barcode column is not mapped; template matching requires a barcode column")
 		}
 	}
+
+	// Every product export begins with the selected supplier; its value is the
+	// same for every converted row.
+	supplierColumn := config.Column{Order: 1, Key: supplierColumnKey, Name: "Поставщик", Enabled: true}
+	targets = append([]config.Column{supplierColumn}, targets...)
 
 	// Build output
 	out := excelize.NewFile()
@@ -644,7 +713,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		for colIdx, t := range targets {
 			srcIdx, ok := finalMapping[t.Key]
 			val := ""
-			if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
+			if t.Key == supplierColumnKey {
+				val = strings.TrimSpace(cfg.SelectedSupplier)
+			} else if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
 				val = srcRow[srcIdx]
 			} else if t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "" {
 				continue
@@ -666,6 +737,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 					}
 					val = replaceCategoryAlias(val, cfg.CategoryMappings)
 				}
+			}
+			if t.Key == "warehouse_all" {
+				val = transformWarehouseValue(val, cfg.StockSettings)
 			}
 			if val == "" {
 				continue
@@ -734,6 +808,12 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	// Count mapped columns
 	mappedCount := 0
 	for _, t := range targets {
+		if t.Key == supplierColumnKey {
+			if strings.TrimSpace(cfg.SelectedSupplier) != "" {
+				mappedCount++
+			}
+			continue
+		}
 		if v, ok := finalMapping[t.Key]; ok && v >= 0 {
 			mappedCount++
 		}

@@ -11,6 +11,113 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+func TestTransformWarehouseValueUsesFourConfiguredCases(t *testing.T) {
+	rules := config.StockSettings{
+		ZeroReplacement:           "нет в наличии",
+		NonZeroReplacement:        "в наличии",
+		DaysThreshold:              4,
+		BelowThresholdReplacement:  "ожидается",
+		AtOrAboveReplacement:       "под заказ",
+	}
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{input: "0", want: "нет в наличии"},
+		{input: "0 дней", want: "нет в наличии"},
+		{input: "12", want: "в наличии"},
+		{input: "3 дня", want: "ожидается"},
+		{input: "4 дня", want: "под заказ"},
+		{input: " 8 дней ", want: "под заказ"},
+		{input: "не указано", want: "не указано"},
+	}
+	for _, tc := range cases {
+		if got := transformWarehouseValue(tc.input, rules); got != tc.want {
+			t.Errorf("transformWarehouseValue(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	rules.ZeroReplacement = ""
+	if got := transformWarehouseValue("0", rules); got != "0" {
+		t.Errorf("empty replacement should preserve source; got %q", got)
+	}
+}
+
+func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "warehouse.xlsx")
+	f := excelize.NewFile()
+	sheet := f.GetSheetName(0)
+	_ = f.SetCellStr(sheet, "A1", "warehouse_all")
+	values := []string{"0", "7", "3 дня", "4 дня"}
+	for i, value := range values {
+		cell, _ := excelize.CoordinatesToCellName(1, i+2)
+		if err := f.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatalf("set source value: %v", err)
+		}
+	}
+	if err := f.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	_ = f.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"Поставщик тест"}
+	cfg.SelectedSupplier = "Поставщик тест"
+	cfg.StockSettings = config.StockSettings{
+		ZeroReplacement:          "нет",
+		NonZeroReplacement:       "есть",
+		DaysThreshold:             4,
+		BelowThresholdReplacement: "скоро",
+		AtOrAboveReplacement:      "ожидание",
+	}
+	includeLegend := false
+	outputPath := filepath.Join(dir, "warehouse-output.xlsx")
+	if _, err := Convert(cfg, ConvertRequest{
+		SourcePath:    sourcePath,
+		HeaderRow:     1,
+		SheetName:     sheet,
+		OutputPath:    outputPath,
+		IncludeLegend: &includeLegend,
+	}); err != nil {
+		t.Fatalf("convert source: %v", err)
+	}
+
+	out, err := excelize.OpenFile(outputPath)
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer out.Close()
+	if got, err := out.GetCellValue(out.GetSheetName(0), "A1"); err != nil || got != "Поставщик" {
+		t.Fatalf("first output header = %q, err=%v; want Поставщик", got, err)
+	}
+	stockColumn := -1
+	for index, column := range cfg.ExportColumnsSorted() {
+		if column.Key == "warehouse_all" {
+			stockColumn = index + 2 // one-based output column plus the new first supplier column
+			break
+		}
+	}
+	if stockColumn < 2 {
+		t.Fatal("warehouse_all is not enabled for export")
+	}
+	want := []string{"нет", "есть", "скоро", "ожидание"}
+	for rowIndex, expected := range want {
+		rowNumber := rowIndex + 2
+		if got, err := out.GetCellValue(out.GetSheetName(0), fmt.Sprintf("A%d", rowNumber)); err != nil || got != "Поставщик тест" {
+			t.Errorf("supplier in row %d = %q, err=%v; want Поставщик тест", rowNumber, got, err)
+		}
+		cell, _ := excelize.CoordinatesToCellName(stockColumn, rowNumber)
+		got, err := out.GetCellValue(out.GetSheetName(0), cell)
+		if err != nil {
+			t.Fatalf("read output %s: %v", cell, err)
+		}
+		if got != expected {
+			t.Errorf("exported %s = %q, want %q", cell, got, expected)
+		}
+	}
+}
+
 func TestReplaceCategoryAliasUsesCanonicalName(t *testing.T) {
 	mappings := []config.CategoryMapping{{Name: "Женская обувь", Aliases: []string{"жен., обувь", "женская обувь (старое название)"}}}
 	cases := []struct {
@@ -310,17 +417,17 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("expected header and two product rows, got %d: %v", len(rows), rows)
 	}
-	if len(rows[0]) != 27 {
-		t.Fatalf("expected 27 output columns, got %d", len(rows[0]))
+	if len(rows[0]) != 25 {
+		t.Fatalf("expected 25 output columns including supplier, got %d", len(rows[0]))
 	}
-	if rows[0][13] != "Новинка" || rows[0][14] != "Дата ближайшей поставки" {
-		t.Fatalf("expected Новинка at position 14 and delivery shifted to position 15, got N:O=%q:%q", rows[0][13], rows[0][14])
+	if rows[0][0] != "Поставщик" || rows[0][12] != "Новинка" || rows[0][13] != "Дата ближайшей поставки" {
+		t.Fatalf("expected supplier first, Новинка at position 13, and delivery at position 14, got A:M:N=%q:%q:%q", rows[0][0], rows[0][12], rows[0][13])
 	}
-	if got, _ := out.GetCellValue(outSheet, "N2"); got != "1" {
-		t.Fatalf("expected new-item flag in N2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "M2"); got != "1" {
+		t.Fatalf("expected new-item flag in M2, got %q", got)
 	}
-	if got, _ := out.GetCellValue(outSheet, "O2"); got != "2027-06-01" {
-		t.Fatalf("expected delivery date shifted to O2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "N2"); got != "2027-06-01" {
+		t.Fatalf("expected delivery date shifted to N2, got %q", got)
 	}
 
 	rowStyle, err := out.GetCellStyle(outSheet, "A2")
@@ -330,7 +437,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if rowStyle == 0 {
 		t.Fatal("expected the row with Новинка=1 to have a fill style")
 	}
-	for _, cell := range []string{"N2", "AA2"} {
+	for _, cell := range []string{"M2", "Y2"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for %s: %v", cell, err)
@@ -339,7 +446,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 			t.Fatalf("expected %s to share the highlighted row style %d, got %d", cell, rowStyle, got)
 		}
 	}
-	for _, cell := range []string{"A3", "N3", "AA3"} {
+	for _, cell := range []string{"A3", "M3", "Y3"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for normal row %s: %v", cell, err)

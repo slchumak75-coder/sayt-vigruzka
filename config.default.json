@@ -1,6 +1,10 @@
 {
   "version": 1,
   "category_mappings": [],
+  "stock_settings": {
+    "days_threshold": 4
+  },
+  "suppliers": [],
   "settings": {
     "header_row": 1,
     "include_legend": true,
@@ -200,34 +204,6 @@
     },
     {
       "order": 12,
-      "key": "prop_promo_price",
-      "name": "Акционная цена",
-      "enabled": true,
-      "aliases": [
-        "prop_promo_price",
-        "акционная цена",
-        "цена по акции",
-        "promo_price",
-        "sale_price",
-        "акция цена"
-      ]
-    },
-    {
-      "order": 13,
-      "key": "prop_promo_date_finish",
-      "name": "Дата окончания акции",
-      "enabled": true,
-      "aliases": [
-        "prop_promo_date_finish",
-        "дата окончания акции",
-        "окончание акции",
-        "promo_end",
-        "promo_date_end",
-        "акция до"
-      ]
-    },
-    {
-      "order": 14,
       "key": "prop_new",
       "name": "Новинка",
       "enabled": true,
@@ -242,7 +218,7 @@
       ]
     },
     {
-      "order": 15,
+      "order": 13,
       "key": "delivery",
       "name": "Дата ближайшей поставки",
       "enabled": true,
@@ -257,7 +233,7 @@
       ]
     },
     {
-      "order": 16,
+      "order": 14,
       "key": "brand",
       "name": "Бренд",
       "enabled": true,
@@ -272,7 +248,7 @@
       ]
     },
     {
-      "order": 17,
+      "order": 15,
       "key": "country",
       "name": "Страна изготовитель",
       "enabled": true,
@@ -288,7 +264,7 @@
       ]
     },
     {
-      "order": 18,
+      "order": 16,
       "key": "prop_manufacturer",
       "name": "Производитель",
       "enabled": true,
@@ -301,7 +277,7 @@
       ]
     },
     {
-      "order": 19,
+      "order": 17,
       "key": "prop_importer",
       "name": "Импортер",
       "enabled": true,
@@ -314,7 +290,7 @@
       ]
     },
     {
-      "order": 20,
+      "order": 18,
       "key": "description_short",
       "name": "Краткая характеристика",
       "enabled": true,
@@ -329,7 +305,7 @@
       ]
     },
     {
-      "order": 21,
+      "order": 19,
       "key": "description",
       "name": "Полная характеристика",
       "enabled": true,
@@ -344,7 +320,7 @@
       ]
     },
     {
-      "order": 22,
+      "order": 20,
       "key": "prop_warranty",
       "name": "Срок гарантии в месяцах",
       "enabled": true,
@@ -359,7 +335,7 @@
       ]
     },
     {
-      "order": 23,
+      "order": 21,
       "key": "prop_length",
       "name": "Длина товара в метрах",
       "enabled": true,
@@ -373,7 +349,7 @@
       ]
     },
     {
-      "order": 24,
+      "order": 22,
       "key": "prop_width",
       "name": "Ширина товара в метрах",
       "enabled": true,
@@ -387,7 +363,7 @@
       ]
     },
     {
-      "order": 25,
+      "order": 23,
       "key": "prop_height",
       "name": "Высота товара в метрах",
       "enabled": true,
@@ -401,7 +377,7 @@
       ]
     },
     {
-      "order": 26,
+      "order": 24,
       "key": "prop_weight_gross",
       "name": "Вес брутто в кг",
       "enabled": true,
@@ -414,19 +390,6 @@
         "weight",
         "gross_weight",
         "вес, кг"
-      ]
-    },
-    {
-      "order": 27,
-      "key": "media_video",
-      "name": "Ссылка на видео",
-      "enabled": true,
-      "aliases": [
-        "media_video",
-        "видео",
-        "ссылка на видео",
-        "video",
-        "url видео"
       ]
     }
   ]

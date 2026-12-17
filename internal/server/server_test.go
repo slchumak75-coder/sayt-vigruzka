@@ -51,7 +51,7 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 		if column.Key == "prop_new" {
 			continue
 		}
-		if column.Order > 14 {
+		if column.Order > 12 {
 			column.Order--
 		}
 		legacy.Columns = append(legacy.Columns, column)
@@ -80,14 +80,14 @@ func TestConfigPostMigratesLegacyColumnSchema(t *testing.T) {
 		t.Fatalf("decode migrated config response: %v", err)
 	}
 	columns := result.Config.AllColumnsSorted()
-	if len(columns) != 27 {
-		t.Fatalf("expected POSTed legacy config to gain 27 columns, got %d", len(columns))
+	if len(columns) != 24 {
+		t.Fatalf("expected POSTed legacy config to gain 24 columns, got %d", len(columns))
 	}
-	if columns[13].Key != "prop_new" || columns[13].Order != 14 {
-		t.Fatalf("expected prop_new at position 14, got %+v", columns[13])
+	if columns[11].Key != "prop_new" || columns[11].Order != 12 {
+		t.Fatalf("expected prop_new at position 12, got %+v", columns[11])
 	}
-	if columns[14].Key != "delivery" || columns[14].Order != 15 {
-		t.Fatalf("expected delivery to shift to position 15, got %+v", columns[14])
+	if columns[12].Key != "delivery" || columns[12].Order != 13 {
+		t.Fatalf("expected delivery to shift to position 13, got %+v", columns[12])
 	}
 }
 

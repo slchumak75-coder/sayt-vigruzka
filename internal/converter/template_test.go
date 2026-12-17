@@ -41,7 +41,10 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 		t.Fatalf("close source: %v", err)
 	}
 
-	result, err := Convert(config.DefaultConfig(), ConvertRequest{
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"Поставщик шаблона"}
+	cfg.SelectedSupplier = "Поставщик шаблона"
+	result, err := Convert(cfg, ConvertRequest{
 		SourcePath:   sourcePath,
 		OutputPath:   outPath,
 		HeaderRow:    1,
@@ -65,19 +68,22 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 	}
 	defer output.Close()
 	outSheet := output.GetSheetName(0)
-	if got, _ := output.GetCellValue(outSheet, "A2"); got != "Категория из шаблона" {
+	if got, _ := output.GetCellValue(outSheet, "A2"); got != "Поставщик шаблона" {
+		t.Fatalf("exported supplier = %q, want selected supplier", got)
+	}
+	if got, _ := output.GetCellValue(outSheet, "B2"); got != "Категория из шаблона" {
 		t.Fatalf("exported category = %q, want template category", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "B2"); got != "00123" {
+	if got, _ := output.GetCellValue(outSheet, "C2"); got != "00123" {
 		t.Fatalf("exported barcode = %q, want leading-zero barcode", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "C2"); got != "ART-1" {
+	if got, _ := output.GetCellValue(outSheet, "D2"); got != "ART-1" {
 		t.Fatalf("exported article = %q, want ART-1", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "E2"); got != "Товар совпал" {
+	if got, _ := output.GetCellValue(outSheet, "F2"); got != "Товар совпал" {
 		t.Fatalf("exported name = %q, want matching item", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "E3"); got != "" {
+	if got, _ := output.GetCellValue(outSheet, "F3"); got != "" {
 		t.Fatalf("nonmatching product was exported: %q", got)
 	}
 }

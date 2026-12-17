@@ -406,6 +406,10 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
+	if strings.TrimSpace(cfg.SelectedSupplier) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Сначала выберите поставщика во вкладке «Настройка поставщиков»."})
+		return
+	}
 	if strings.TrimSpace(cfg.Settings.OutputDirectory) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Сначала выберите папку в разделе «Путь сохранения»."})
 		return
