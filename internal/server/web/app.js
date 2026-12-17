@@ -2147,6 +2147,7 @@
     const defaults = {
       [ROW_NUMBER_COLUMN_KEY]: 46,
       parentid_name1: 180,
+      parentid_name2: 180,
       name: 260,
       vendor_code: 120,
       brand: 140,

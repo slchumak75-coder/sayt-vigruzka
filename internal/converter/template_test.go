@@ -15,7 +15,7 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 
 	source := excelize.NewFile()
 	sheet := source.GetSheetName(0)
-	headers := []string{"Название категории", "Наименование", "Штрихкод", "Артикул"}
+	headers := []string{"Название категории", "parentid_name2", "Наименование", "Штрихкод", "Артикул"}
 	for col, value := range headers {
 		cell, _ := excelize.CoordinatesToCellName(col+1, 1)
 		if err := source.SetCellStr(sheet, cell, value); err != nil {
@@ -23,8 +23,8 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 		}
 	}
 	data := [][]string{
-		{"Категория из источника", "Товар совпал", "00123", "ART-1"},
-		{"Другая категория", "Товар не совпал", "99999", "ART-2"},
+		{"Категория из источника", "Подкатегория из источника", "Товар совпал", "00123", "ART-1"},
+		{"Другая категория", "Другая подкатегория", "Товар не совпал", "99999", "ART-2"},
 	}
 	for rowIndex, row := range data {
 		for col, value := range row {
@@ -48,7 +48,7 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 		SourcePath:   sourcePath,
 		OutputPath:   outPath,
 		HeaderRow:    1,
-		Mapping:      map[string]int{"parentid_name1": -1, "name": 1, "barcode": 2, "vendor_code": 3},
+		Mapping:      map[string]int{"parentid_name1": -1, "name": 2, "barcode": 3, "vendor_code": 4},
 		TemplateMode: true,
 		TemplateCategories: map[string]string{
 			"00123": "Категория из шаблона",
@@ -74,16 +74,22 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 	if got, _ := output.GetCellValue(outSheet, "B2"); got != "Категория из шаблона" {
 		t.Fatalf("exported category = %q, want template category", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "C2"); got != "00123" {
+	if got, _ := output.GetCellValue(outSheet, "C1"); got != "Название подкотегории" {
+		t.Fatalf("subcategory header = %q, want configured title", got)
+	}
+	if got, _ := output.GetCellValue(outSheet, "C2"); got != "Подкатегория из источника" {
+		t.Fatalf("exported subcategory = %q, want source subcategory", got)
+	}
+	if got, _ := output.GetCellValue(outSheet, "D2"); got != "00123" {
 		t.Fatalf("exported barcode = %q, want leading-zero barcode", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "D2"); got != "ART-1" {
+	if got, _ := output.GetCellValue(outSheet, "E2"); got != "ART-1" {
 		t.Fatalf("exported article = %q, want ART-1", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "F2"); got != "Товар совпал" {
+	if got, _ := output.GetCellValue(outSheet, "G2"); got != "Товар совпал" {
 		t.Fatalf("exported name = %q, want matching item", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "F3"); got != "" {
+	if got, _ := output.GetCellValue(outSheet, "G3"); got != "" {
 		t.Fatalf("nonmatching product was exported: %q", got)
 	}
 }

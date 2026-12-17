@@ -134,8 +134,10 @@ type Config struct {
 var mu sync.RWMutex
 
 const (
-	noveltyColumnKey   = "prop_new"
-	noveltyColumnOrder = 12
+	subcategoryColumnKey   = "parentid_name2"
+	subcategoryColumnOrder = 2
+	noveltyColumnKey       = "prop_new"
+	noveltyColumnOrder     = 13
 )
 
 // DefaultConfig returns the built-in config derived from the reference template
@@ -155,29 +157,30 @@ func DefaultConfig() Config {
 		},
 		Columns: []Column{
 			{Order: 1, Key: "parentid_name1", Name: "Название категории", Enabled: true, Aliases: []string{"parentid_name1", "категория", "название категории", "раздел", "группа", "группа товаров", "category", "parent", "parentid", "parent_name"}},
-			{Order: 5, Key: "name", Name: "Наименование", Enabled: true, Aliases: []string{"name", "наименование", "название", "название товара", "товар", "номенклатура", "номенклотура", "product", "product_name", "title", "имя", "наименование товара"}},
-			{Order: 3, Key: "vendor_code", Name: "Артикул", Enabled: true, Aliases: []string{"vendor_code", "артикул", "код", "код товара", "sku", "article", "artikul", "vendor code", "partnumber", "part_number", "артикул производителя"}},
-			{Order: 14, Key: "brand", Name: "Бренд", Enabled: true, Aliases: []string{"brand", "бренд", "марка", "торговая марка", "тм", "trademark", "manufacturer_brand"}},
-			{Order: 9, Key: "price", Name: "Розничная цена", Enabled: true, Aliases: []string{"price", "цена", "розничная цена", "розница", "retail_price", "price_retail", "цена розничная"}},
-			{Order: 10, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true, Aliases: []string{"price_recommended", "рекомендованная цена", "рекомендованая цена", "ррц", "recommended_price", "msrp", "цена рекомендованная"}},
-			{Order: 8, Key: "price_wholesale", Name: "Оптовая цена", Enabled: true, Aliases: []string{"price_wholesale", "оптовая цена", "опт", "wholesale_price", "opt", "цена оптовая"}},
-			{Order: 11, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true, Aliases: []string{"warehouse_all", "остаток", "остаток товара", "остаток товара в днях", "наличие", "склад", "stock", "qty", "quantity", "количество"}},
-			{Order: 12, Key: "prop_new", Name: "Новинка", Enabled: true, Aliases: []string{"prop_new", "новинка", "новый товар", "new", "new_item", "new_product", "is_new"}},
-			{Order: 13, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true, Aliases: []string{"delivery", "дата ближайшей поставки", "поставка", "дата поставки", "срок поставки", "delivery_date", "ближайшая поставка"}},
-			{Order: 2, Key: "barcode", Name: "Штрихкод", Enabled: true, Aliases: []string{"barcode", "штрихкод", "штрих код", "штрих-код", "ean", "ean13", "ean-13", "upc", "bar code", "шк"}},
-			{Order: 15, Key: "country", Name: "Страна изготовитель", Enabled: true, Aliases: []string{"country", "страна", "страна изготовитель", "страна происхождения", "страна производитель", "country_of_origin", "origin_country", "страна производства"}},
-			{Order: 18, Key: "description_short", Name: "Краткая характеристика", Enabled: true, Aliases: []string{"description_short", "краткая характеристика", "краткое описание", "короткое описание", "short_description", "short description", "краткое описание товара"}},
-			{Order: 19, Key: "description", Name: "Полная характеристика", Enabled: true, Aliases: []string{"description", "полная характеристика", "описание", "полное описание", "детальное описание", "full_description", "описание товара"}},
-			{Order: 20, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true, Aliases: []string{"prop_warranty", "гарантия", "срок гарантии", "срок гарантии в месяцах", "warranty", "гарантия мес", "гарантийный срок"}},
-			{Order: 7, Key: "prop_quantity_min", Name: "Минимальное количество для продажи", Enabled: true, Aliases: []string{"prop_quantity_min", "минимальное количество", "мин. количество", "минимальное количество для продажи", "min_qty", "moq", "мин количество"}},
-			{Order: 21, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true, Aliases: []string{"prop_length", "длина", "длина товара", "длина товара в метрах", "length", "длина, м"}},
-			{Order: 22, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true, Aliases: []string{"prop_width", "ширина", "ширина товара", "ширина товара в метрах", "width", "ширина, м"}},
-			{Order: 23, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true, Aliases: []string{"prop_height", "высота", "высота товара", "высота товара в метрах", "height", "высота, м"}},
-			{Order: 24, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true, Aliases: []string{"prop_weight_gross", "вес", "вес брутто", "вес брутто в кг", "масса", "weight", "gross_weight", "вес, кг"}},
-			{Order: 6, Key: "prop_unit", Name: "Единица измерения", Enabled: true, Aliases: []string{"prop_unit", "единица измерения", "ед. изм", "ед изм", "единица", "unit", "ед.изм."}},
-			{Order: 16, Key: "prop_manufacturer", Name: "Производитель", Enabled: true, Aliases: []string{"prop_manufacturer", "производитель", "изготовитель", "manufacturer", "завод изготовитель"}},
-			{Order: 17, Key: "prop_importer", Name: "Импортер", Enabled: true, Aliases: []string{"prop_importer", "импортер", "импортёр", "importer", "импортер в рб"}},
-			{Order: 4, Key: "media_img", Name: "Ссылка на картинку", Enabled: true, Aliases: []string{"media_img", "картинка", "изображение", "фото", "ссылка на картинку", "image", "img", "photo", "picture", "media_image", "url картинки", "ссылка на фото"}},
+			{Order: 2, Key: "parentid_name2", Name: "Название подкотегории", Enabled: true, Aliases: []string{"parentid_name2", "название подкотегории", "название подкатегории", "подкотегория", "подкатегория", "подкатегория товара", "subcategory", "sub_category", "parent_name2"}},
+			{Order: 6, Key: "name", Name: "Наименование", Enabled: true, Aliases: []string{"name", "наименование", "название", "название товара", "товар", "номенклатура", "номенклотура", "product", "product_name", "title", "имя", "наименование товара"}},
+			{Order: 4, Key: "vendor_code", Name: "Артикул", Enabled: true, Aliases: []string{"vendor_code", "артикул", "код", "код товара", "sku", "article", "artikul", "vendor code", "partnumber", "part_number", "артикул производителя"}},
+			{Order: 15, Key: "brand", Name: "Бренд", Enabled: true, Aliases: []string{"brand", "бренд", "марка", "торговая марка", "тм", "trademark", "manufacturer_brand"}},
+			{Order: 10, Key: "price", Name: "Розничная цена", Enabled: true, Aliases: []string{"price", "цена", "розничная цена", "розница", "retail_price", "price_retail", "цена розничная"}},
+			{Order: 11, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true, Aliases: []string{"price_recommended", "рекомендованная цена", "рекомендованая цена", "ррц", "recommended_price", "msrp", "цена рекомендованная"}},
+			{Order: 9, Key: "price_wholesale", Name: "Оптовая цена", Enabled: true, Aliases: []string{"price_wholesale", "оптовая цена", "опт", "wholesale_price", "opt", "цена оптовая"}},
+			{Order: 12, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true, Aliases: []string{"warehouse_all", "остаток", "остаток товара", "остаток товара в днях", "наличие", "склад", "stock", "qty", "quantity", "количество"}},
+			{Order: 13, Key: "prop_new", Name: "Новинка", Enabled: true, Aliases: []string{"prop_new", "новинка", "новый товар", "new", "new_item", "new_product", "is_new"}},
+			{Order: 14, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true, Aliases: []string{"delivery", "дата ближайшей поставки", "поставка", "дата поставки", "срок поставки", "delivery_date", "ближайшая поставка"}},
+			{Order: 3, Key: "barcode", Name: "Штрихкод", Enabled: true, Aliases: []string{"barcode", "штрихкод", "штрих код", "штрих-код", "ean", "ean13", "ean-13", "upc", "bar code", "шк"}},
+			{Order: 16, Key: "country", Name: "Страна изготовитель", Enabled: true, Aliases: []string{"country", "страна", "страна изготовитель", "страна происхождения", "страна производитель", "country_of_origin", "origin_country", "страна производства"}},
+			{Order: 19, Key: "description_short", Name: "Краткая характеристика", Enabled: true, Aliases: []string{"description_short", "краткая характеристика", "краткое описание", "короткое описание", "short_description", "short description", "краткое описание товара"}},
+			{Order: 20, Key: "description", Name: "Полная характеристика", Enabled: true, Aliases: []string{"description", "полная характеристика", "описание", "полное описание", "детальное описание", "full_description", "описание товара"}},
+			{Order: 21, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true, Aliases: []string{"prop_warranty", "гарантия", "срок гарантии", "срок гарантии в месяцах", "warranty", "гарантия мес", "гарантийный срок"}},
+			{Order: 8, Key: "prop_quantity_min", Name: "Минимальное количество для продажи", Enabled: true, Aliases: []string{"prop_quantity_min", "минимальное количество", "мин. количество", "минимальное количество для продажи", "min_qty", "moq", "мин количество"}},
+			{Order: 22, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true, Aliases: []string{"prop_length", "длина", "длина товара", "длина товара в метрах", "length", "длина, м"}},
+			{Order: 23, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true, Aliases: []string{"prop_width", "ширина", "ширина товара", "ширина товара в метрах", "width", "ширина, м"}},
+			{Order: 24, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true, Aliases: []string{"prop_height", "высота", "высота товара", "высота товара в метрах", "height", "высота, м"}},
+			{Order: 25, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true, Aliases: []string{"prop_weight_gross", "вес", "вес брутто", "вес брутто в кг", "масса", "weight", "gross_weight", "вес, кг"}},
+			{Order: 7, Key: "prop_unit", Name: "Единица измерения", Enabled: true, Aliases: []string{"prop_unit", "единица измерения", "ед. изм", "ед изм", "единица", "unit", "ед.изм."}},
+			{Order: 17, Key: "prop_manufacturer", Name: "Производитель", Enabled: true, Aliases: []string{"prop_manufacturer", "производитель", "изготовитель", "manufacturer", "завод изготовитель"}},
+			{Order: 18, Key: "prop_importer", Name: "Импортер", Enabled: true, Aliases: []string{"prop_importer", "импортер", "импортёр", "importer", "импортер в рб"}},
+			{Order: 5, Key: "media_img", Name: "Ссылка на картинку", Enabled: true, Aliases: []string{"media_img", "картинка", "изображение", "фото", "ссылка на картинку", "image", "img", "photo", "picture", "media_image", "url картинки", "ссылка на фото"}},
 		},
 	}
 }
@@ -474,9 +477,61 @@ func ApplyDefaultOrder(cfg *Config) {
 // Migrate applies schema updates to a loaded or submitted config while
 // preserving the user's current column order and field settings.
 func (cfg *Config) Migrate() {
+	changed := migrateSubcategoryColumn(cfg)
 	if migrateNoveltyColumn(cfg) {
+		changed = true
+	}
+	if changed {
 		cfg.Normalize()
 	}
+}
+
+// migrateSubcategoryColumn inserts the new category field immediately after
+// parentid_name1, preserving the user's existing column order and settings.
+func migrateSubcategoryColumn(cfg *Config) bool {
+	if cfg == nil || len(cfg.Columns) == 0 {
+		return false
+	}
+	for _, col := range cfg.Columns {
+		if strings.EqualFold(strings.TrimSpace(col.Key), subcategoryColumnKey) {
+			return false
+		}
+	}
+
+	var subcategory Column
+	for _, col := range DefaultConfig().Columns {
+		if strings.EqualFold(strings.TrimSpace(col.Key), subcategoryColumnKey) {
+			subcategory = col
+			break
+		}
+	}
+	if subcategory.Key == "" {
+		return false
+	}
+
+	columns := append([]Column(nil), cfg.Columns...)
+	sort.SliceStable(columns, func(i, j int) bool {
+		return columns[i].Order < columns[j].Order
+	})
+	insertAt := subcategoryColumnOrder - 1
+	for i, col := range columns {
+		if strings.EqualFold(strings.TrimSpace(col.Key), "parentid_name1") {
+			insertAt = i + 1
+			break
+		}
+	}
+	if insertAt > len(columns) {
+		insertAt = len(columns)
+	}
+	columns = append(columns, Column{})
+	copy(columns[insertAt+1:], columns[insertAt:len(columns)-1])
+	subcategory.Order = insertAt + 1
+	columns[insertAt] = subcategory
+	for i := range columns {
+		columns[i].Order = i + 1
+	}
+	cfg.Columns = columns
+	return true
 }
 
 // migrateNoveltyColumn inserts the field at its current default position for
@@ -577,7 +632,11 @@ func EnsureExists(path string) (Config, error) {
 		if unmarshalErr := json.Unmarshal(b, &onDisk); unmarshalErr != nil {
 			return Config{}, fmt.Errorf("parse config for migration: %w", unmarshalErr)
 		}
-		needsSave = !hasColumnKey(onDisk, noveltyColumnKey)
+		needsSave = !hasColumnKey(onDisk, noveltyColumnKey) ||
+			!hasColumnKey(onDisk, subcategoryColumnKey) ||
+			hasColumnKey(onDisk, "prop_promo_price") ||
+			hasColumnKey(onDisk, "prop_promo_date_finish") ||
+			hasColumnKey(onDisk, "media_video")
 	}
 	if needsSave {
 		message := "save default config"

@@ -119,20 +119,26 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigOmitsRemovedColumnsAndPlacesNoveltyAtPosition12(t *testing.T) {
+func TestDefaultConfigIncludesSubcategoryAndPlacesNoveltyAtPosition13(t *testing.T) {
 	cfg := DefaultConfig()
 	columns := cfg.AllColumnsSorted()
-	if len(columns) != 24 {
-		t.Fatalf("expected 24 default columns, got %d", len(columns))
+	if len(columns) != 25 {
+		t.Fatalf("expected 25 default columns, got %d", len(columns))
 	}
-	if columns[11].Key != noveltyColumnKey || columns[11].Name != "Новинка" || columns[11].Order != 12 {
-		t.Fatalf("expected Новинка at position 12, got %+v", columns[11])
+	if columns[0].Key != "parentid_name1" || columns[0].Name != "Название категории" || columns[0].Order != 1 {
+		t.Fatalf("expected Название категории at position 1, got %+v", columns[0])
 	}
-	if columns[12].Key != "delivery" || columns[12].Order != 13 {
-		t.Fatalf("expected delivery immediately after novelty at position 13, got %+v", columns[12])
+	if columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкотегории" || columns[1].Order != 2 {
+		t.Fatalf("expected Название подкотегории at position 2, got %+v", columns[1])
 	}
-	if columns[len(columns)-1].Key != "prop_weight_gross" || columns[len(columns)-1].Order != 24 {
-		t.Fatalf("expected prop_weight_gross at position 24, got %+v", columns[len(columns)-1])
+	if columns[12].Key != noveltyColumnKey || columns[12].Name != "Новинка" || columns[12].Order != 13 {
+		t.Fatalf("expected Новинка at position 13, got %+v", columns[12])
+	}
+	if columns[13].Key != "delivery" || columns[13].Order != 14 {
+		t.Fatalf("expected delivery immediately after novelty at position 14, got %+v", columns[13])
+	}
+	if columns[len(columns)-1].Key != "prop_weight_gross" || columns[len(columns)-1].Order != 25 {
+		t.Fatalf("expected prop_weight_gross at position 25, got %+v", columns[len(columns)-1])
 	}
 	for _, removed := range []string{"prop_promo_price", "prop_promo_date_finish", "media_video"} {
 		for _, column := range columns {
@@ -157,8 +163,8 @@ func TestNormalizeRemovesDeprecatedColumnsAndWidths(t *testing.T) {
 		"media_video":          180,
 	}
 	cfg.Normalize()
-	if len(cfg.Columns) != 24 {
-		t.Fatalf("columns after migration = %d, want 24", len(cfg.Columns))
+	if len(cfg.Columns) != 25 {
+		t.Fatalf("columns after migration = %d, want 25", len(cfg.Columns))
 	}
 	for _, removed := range []string{"prop_promo_price", "prop_promo_date_finish", "media_video"} {
 		for _, column := range cfg.Columns {
@@ -175,7 +181,7 @@ func TestNormalizeRemovesDeprecatedColumnsAndWidths(t *testing.T) {
 	}
 }
 
-func TestEnsureExistsMigratesLegacyConfigWithNoveltyAtPosition12(t *testing.T) {
+func TestEnsureExistsMigratesLegacyConfigWithNoveltyAtPosition13(t *testing.T) {
 	legacy := DefaultConfig()
 	legacy.Columns = make([]Column, 0, len(legacy.Columns)-1)
 	for _, col := range DefaultConfig().Columns {
@@ -207,14 +213,14 @@ func TestEnsureExistsMigratesLegacyConfigWithNoveltyAtPosition12(t *testing.T) {
 		t.Fatalf("ensure config: %v", err)
 	}
 	columns := cfg.AllColumnsSorted()
-	if len(columns) != 24 {
-		t.Fatalf("expected migrated config to have 24 columns, got %d", len(columns))
+	if len(columns) != 25 {
+		t.Fatalf("expected migrated config to have 25 columns, got %d", len(columns))
 	}
-	if columns[11].Key != noveltyColumnKey || columns[11].Order != 12 {
-		t.Fatalf("expected migrated Новинка at position 12, got %+v", columns[11])
+	if columns[12].Key != noveltyColumnKey || columns[12].Order != 13 {
+		t.Fatalf("expected migrated Новинка at position 13, got %+v", columns[12])
 	}
-	if columns[12].Key != "delivery" || columns[12].Order != 13 || columns[12].Name != "Дата поставки пользователя" {
-		t.Fatalf("expected user's delivery column at position 13 without resetting its name, got %+v", columns[12])
+	if columns[13].Key != "delivery" || columns[13].Order != 14 || columns[13].Name != "Дата поставки пользователя" {
+		t.Fatalf("expected user's delivery column at position 14 without resetting its name, got %+v", columns[13])
 	}
 	if cfg.Settings.ColumnWidths["name"] != 245 {
 		t.Fatalf("column width preference was lost: %+v", cfg.Settings.ColumnWidths)
@@ -229,10 +235,72 @@ func TestEnsureExistsMigratesLegacyConfigWithNoveltyAtPosition12(t *testing.T) {
 		t.Fatalf("unmarshal migrated config: %v", err)
 	}
 	storedColumns := stored.AllColumnsSorted()
-	if len(storedColumns) != 24 {
-		t.Fatalf("migrated config was not persisted with 24 columns: got %d", len(storedColumns))
+	if len(storedColumns) != 25 {
+		t.Fatalf("migrated config was not persisted with 25 columns: got %d", len(storedColumns))
 	}
-	if storedColumns[11].Key != noveltyColumnKey {
-		t.Fatalf("migrated config was not persisted with prop_new at position 12: %+v", storedColumns[11])
+	if storedColumns[12].Key != noveltyColumnKey {
+		t.Fatalf("migrated config was not persisted with prop_new at position 13: %+v", storedColumns[12])
+	}
+}
+
+
+func TestEnsureExistsMigratesSubcategoryAfterCategoryAndPersists(t *testing.T) {
+	legacy := DefaultConfig()
+	legacy.Columns = make([]Column, 0, len(legacy.Columns)-1)
+	for _, col := range DefaultConfig().Columns {
+		if col.Key == subcategoryColumnKey {
+			continue
+		}
+		if col.Order > subcategoryColumnOrder {
+			col.Order--
+		}
+		if col.Key == "delivery" {
+			col.Name = "Дата поставки пользователя"
+		}
+		legacy.Columns = append(legacy.Columns, col)
+	}
+	legacy.Settings.ColumnWidths = map[string]int{"name": 245}
+	legacy.Normalize()
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	legacyData, err := json.MarshalIndent(legacy, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal legacy config: %v", err)
+	}
+	if err := os.WriteFile(path, legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy config: %v", err)
+	}
+
+	cfg, err := EnsureExists(path)
+	if err != nil {
+		t.Fatalf("ensure config: %v", err)
+	}
+	columns := cfg.AllColumnsSorted()
+	if len(columns) != 25 {
+		t.Fatalf("expected migrated config to have 25 columns, got %d", len(columns))
+	}
+	if columns[0].Key != "parentid_name1" || columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкотегории" || columns[1].Order != 2 {
+		t.Fatalf("subcategory was not inserted directly after category: %+v", columns[:2])
+	}
+	if columns[12].Key != noveltyColumnKey || columns[12].Order != 13 {
+		t.Fatalf("novelty field did not retain its position after category migration: %+v", columns[12])
+	}
+	if columns[13].Key != "delivery" || columns[13].Order != 14 || columns[13].Name != "Дата поставки пользователя" {
+		t.Fatalf("delivery setting was not preserved after migration: %+v", columns[13])
+	}
+	if cfg.Settings.ColumnWidths["name"] != 245 {
+		t.Fatalf("column width preference was lost: %+v", cfg.Settings.ColumnWidths)
+	}
+
+	storedData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read migrated config: %v", err)
+	}
+	var stored Config
+	if err := json.Unmarshal(storedData, &stored); err != nil {
+		t.Fatalf("unmarshal migrated config: %v", err)
+	}
+	if len(stored.AllColumnsSorted()) != 25 || stored.AllColumnsSorted()[1].Key != subcategoryColumnKey {
+		t.Fatalf("subcategory migration was not persisted: %+v", stored.AllColumnsSorted())
 	}
 }

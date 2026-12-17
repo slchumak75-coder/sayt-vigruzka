@@ -417,17 +417,17 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("expected header and two product rows, got %d: %v", len(rows), rows)
 	}
-	if len(rows[0]) != 25 {
-		t.Fatalf("expected 25 output columns including supplier, got %d", len(rows[0]))
+	if len(rows[0]) != 26 {
+		t.Fatalf("expected 26 output columns including supplier, got %d", len(rows[0]))
 	}
-	if rows[0][0] != "Поставщик" || rows[0][12] != "Новинка" || rows[0][13] != "Дата ближайшей поставки" {
-		t.Fatalf("expected supplier first, Новинка at position 13, and delivery at position 14, got A:M:N=%q:%q:%q", rows[0][0], rows[0][12], rows[0][13])
+	if rows[0][0] != "Поставщик" || rows[0][1] != "Название категории" || rows[0][2] != "Название подкотегории" || rows[0][13] != "Новинка" || rows[0][14] != "Дата ближайшей поставки" {
+		t.Fatalf("expected supplier first, category and subcategory next, Новинка at position 14, and delivery at position 15, got A:O=%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][13], rows[0][14])
 	}
-	if got, _ := out.GetCellValue(outSheet, "M2"); got != "1" {
-		t.Fatalf("expected new-item flag in M2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "N2"); got != "1" {
+		t.Fatalf("expected new-item flag in N2, got %q", got)
 	}
-	if got, _ := out.GetCellValue(outSheet, "N2"); got != "2027-06-01" {
-		t.Fatalf("expected delivery date shifted to N2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "O2"); got != "2027-06-01" {
+		t.Fatalf("expected delivery date shifted to O2, got %q", got)
 	}
 
 	rowStyle, err := out.GetCellStyle(outSheet, "A2")
@@ -437,7 +437,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if rowStyle == 0 {
 		t.Fatal("expected the row with Новинка=1 to have a fill style")
 	}
-	for _, cell := range []string{"M2", "Y2"} {
+	for _, cell := range []string{"N2", "Z2"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for %s: %v", cell, err)
@@ -446,7 +446,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 			t.Fatalf("expected %s to share the highlighted row style %d, got %d", cell, rowStyle, got)
 		}
 	}
-	for _, cell := range []string{"A3", "M3", "Y3"} {
+	for _, cell := range []string{"A3", "N3", "Z3"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for normal row %s: %v", cell, err)
