@@ -770,12 +770,18 @@ code {
 .stock-rule-row .input { width: 100%; min-width: 0; }
 #supplierSettingsTable {
   width: 100%;
+  min-width: 920px;
   table-layout: fixed;
 }
-#supplierSettingsTable .col-supplier-name { width: 60%; }
-#supplierSettingsTable .col-supplier-select { width: 120px; text-align: center; }
-#supplierSettingsTable .col-supplier-actions { width: 100px; text-align: center; }
-.supplier-select-btn { min-width: 96px; }
+#supplierSettingsTable .col-supplier-name { width: 17%; }
+#supplierSettingsTable .col-supplier-rule { width: 27%; }
+#supplierSettingsTable .col-supplier-unit { width: 12%; }
+#supplierSettingsTable .col-supplier-select { width: 100px; text-align: center; }
+#supplierSettingsTable .col-supplier-actions { width: 70px; text-align: center; }
+.supplier-rule-stack { display: flex; flex-direction: column; gap: 6px; }
+.supplier-setting-control { width: 100%; min-width: 0; font-size: 12px; }
+.supplier-rule-value.hidden { display: none; }
+.supplier-select-btn { min-width: 80px; }
 .supplier-selected-row td { background: #f0f6ff; }
 .supplier-badge {
   background: #eaf2ff;

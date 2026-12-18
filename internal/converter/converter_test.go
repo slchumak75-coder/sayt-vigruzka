@@ -354,7 +354,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	sourcePath := filepath.Join(dir, "novelty.xlsx")
 	f := excelize.NewFile()
 	sheet := f.GetSheetName(0)
-	headers := []string{"Наименование", "prop_new", "Дата ближайшей поставки"}
+	headers := []string{"Наименование", "prop_new", "Дата ближайшей поставки", "prop_length", "prop_width", "prop_height"}
 	for i, header := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		if err := f.SetCellStr(sheet, cell, header); err != nil {
@@ -362,8 +362,8 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 		}
 	}
 	data := [][]string{
-		{"Новая номенклатура", "1", "2027-06-01"},
-		{"Обычная номенклатура", "0", "2027-06-02"},
+		{"Новая номенклатура", "1", "2027-06-01", "0,17", "0,2", "1"},
+		{"Обычная номенклатура", "0", "2027-06-02", "0,12", "0,1", "2"},
 	}
 	for rowIndex, row := range data {
 		for colIndex, value := range row {
@@ -379,6 +379,15 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	_ = f.Close()
 
 	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"Поставщик тестовый"}
+	cfg.SelectedSupplier = "Поставщик тестовый"
+	cfg.SupplierSettings = map[string]config.SupplierExportSettings{
+		"Поставщик тестовый": {
+			LeadTimeMode: config.SupplierLeadTimeDays, LeadTimeDays: "3",
+			DeliveryMode: config.SupplierDeliveryFreeFrom, FreeDeliveryFrom: "1000",
+			DimensionUnit: config.SupplierDimensionMM,
+		},
+	}
 	inspect, err := Inspect(sourcePath, cfg, 1, sheet)
 	if err != nil {
 		t.Fatalf("inspect source: %v", err)
@@ -417,17 +426,31 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("expected header and two product rows, got %d: %v", len(rows), rows)
 	}
-	if len(rows[0]) != 26 {
-		t.Fatalf("expected 26 output columns including supplier, got %d", len(rows[0]))
+	if len(rows[0]) != 28 {
+		t.Fatalf("expected 28 output columns including supplier fields, got %d", len(rows[0]))
 	}
-	if rows[0][0] != "Поставщик" || rows[0][1] != "Название категории" || rows[0][2] != "Название подкотегории" || rows[0][13] != "Новинка" || rows[0][14] != "Дата ближайшей поставки" {
-		t.Fatalf("expected supplier first, category and subcategory next, Новинка at position 14, and delivery at position 15, got A:O=%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][13], rows[0][14])
+	if rows[0][0] != "Поставщик" || rows[0][1] != "Срок доставки" || rows[0][2] != "Стоимость доставки" || rows[0][3] != "Название категории" || rows[0][4] != "Название подкотегории" || rows[0][15] != "Новинка" || rows[0][16] != "Дата ближайшей поставки" {
+		t.Fatalf("unexpected fixed supplier columns or target order: A:Q=%q:%q:%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[0][4], rows[0][15], rows[0][16])
 	}
-	if got, _ := out.GetCellValue(outSheet, "N2"); got != "1" {
-		t.Fatalf("expected new-item flag in N2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "A2"); got != "Поставщик тестовый" {
+		t.Fatalf("supplier column = %q", got)
 	}
-	if got, _ := out.GetCellValue(outSheet, "O2"); got != "2027-06-01" {
-		t.Fatalf("expected delivery date shifted to O2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "B2"); got != "3" {
+		t.Fatalf("delivery lead time = %q, want 3", got)
+	}
+	if got, _ := out.GetCellValue(outSheet, "C2"); got != "Бесплатно от 1000 руб." {
+		t.Fatalf("delivery cost = %q", got)
+	}
+	if got, _ := out.GetCellValue(outSheet, "P2"); got != "1" {
+		t.Fatalf("expected new-item flag in P2, got %q", got)
+	}
+	if got, _ := out.GetCellValue(outSheet, "Q2"); got != "2027-06-01" {
+		t.Fatalf("expected delivery date in Q2, got %q", got)
+	}
+	for cell, want := range map[string]string{"Y2": "0,17 мм.", "Z2": "0,2 мм.", "AA2": "1 мм."} {
+		if got, _ := out.GetCellValue(outSheet, cell); got != want {
+			t.Fatalf("dimension %s = %q, want %q", cell, got, want)
+		}
 	}
 
 	rowStyle, err := out.GetCellStyle(outSheet, "A2")
@@ -437,7 +460,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if rowStyle == 0 {
 		t.Fatal("expected the row with Новинка=1 to have a fill style")
 	}
-	for _, cell := range []string{"N2", "Z2"} {
+	for _, cell := range []string{"P2", "AB2"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for %s: %v", cell, err)
@@ -446,7 +469,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 			t.Fatalf("expected %s to share the highlighted row style %d, got %d", cell, rowStyle, got)
 		}
 	}
-	for _, cell := range []string{"A3", "N3", "Z3"} {
+	for _, cell := range []string{"A3", "P3", "AB3"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for normal row %s: %v", cell, err)
@@ -585,5 +608,63 @@ func TestFirstNonEmptyColumnValueSkipsBlankRows(t *testing.T) {
 	want := `ООО "ТД Комплект", РБ, г.Минск`
 	if got != want {
 		t.Fatalf("first importer value = %q, want %q", got, want)
+	}
+}
+
+func TestSupplierLeadTimeValue(t *testing.T) {
+	wednesday := time.Date(2026, time.December, 9, 15, 30, 0, 0, time.UTC)
+	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeDays, LeadTimeDays: "3"}); got != "3" {
+		t.Fatalf("numeric lead time = %q, want 3", got)
+	}
+	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeDays, LeadTimeDays: "003"}); got != "003" {
+		t.Fatalf("numeric lead time should preserve the entered value, got %q", got)
+	}
+	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "thursday"}); got != "2026-12-10" {
+		t.Fatalf("next Thursday = %q, want 2026-12-10", got)
+	}
+	thursday := time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)
+	if got := supplierLeadTimeValue(thursday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "четверг"}); got != "2026-12-10" {
+		t.Fatalf("same-day Thursday = %q, want 2026-12-10", got)
+	}
+	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "unknown"}); got != "" {
+		t.Fatalf("invalid weekday should be blank, got %q", got)
+	}
+}
+
+func TestSupplierDeliveryCostValueOptions(t *testing.T) {
+	cases := []struct {
+		name string
+		rules config.SupplierExportSettings
+		want string
+	}{
+		{name: "free", rules: config.SupplierExportSettings{DeliveryMode: config.SupplierDeliveryFree}, want: "Бесплатно"},
+		{name: "free above threshold", rules: config.SupplierExportSettings{DeliveryMode: config.SupplierDeliveryFreeFrom, FreeDeliveryFrom: "150,50"}, want: "Бесплатно от 150,50 руб."},
+		{name: "paid", rules: config.SupplierExportSettings{DeliveryMode: config.SupplierDeliveryPaid, DeliveryCost: "25"}, want: "Стоимость доставки 25 руб."},
+		{name: "manager", rules: config.SupplierExportSettings{DeliveryMode: config.SupplierDeliveryManager}, want: "Стоимость доставки уточняйте у менеджера"},
+		{name: "missing amount", rules: config.SupplierExportSettings{DeliveryMode: config.SupplierDeliveryPaid}, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := supplierDeliveryCostValue(tc.rules); got != tc.want {
+				t.Fatalf("delivery cost = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAppendDimensionUnit(t *testing.T) {
+	cases := []struct{ value, unit, want string }{
+		{"0,17", config.SupplierDimensionMM, "0,17 мм."},
+		{"15 см.", config.SupplierDimensionMeter, "15 метр"},
+		{"1.25", config.SupplierDimensionCM, "1.25 см."},
+		{"", config.SupplierDimensionMM, ""},
+		{"уточнить", config.SupplierDimensionMM, "уточнить"},
+		{"item", config.SupplierDimensionMM, "item"},
+		{"10", "", "10"},
+	}
+	for _, tc := range cases {
+		if got := appendDimensionUnit(tc.value, tc.unit); got != tc.want {
+			t.Errorf("appendDimensionUnit(%q, %q) = %q, want %q", tc.value, tc.unit, got, tc.want)
+		}
 	}
 }

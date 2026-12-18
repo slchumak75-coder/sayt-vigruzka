@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>&#8203;</title>
-  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.36">
+  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.37">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -15,7 +15,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.36</span>
+            <span class="release-number">0.12.37</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -236,7 +236,7 @@
             <div class="settings-toolbar">
               <div class="settings-toolbar-left">
                 <div class="settings-title">Настройка поставщиков</div>
-                <div class="muted">Добавьте названия поставщиков и выберите активного. Его название отобразится на верхней панели и будет записано в первом столбце каждой строки выгрузки. Без выбора поставщика выгрузка не запускается. Индивидуальные правила добавим позже.</div>
+                <div class="muted">Добавьте поставщиков и выберите активного: его имя будет первым столбцом выгрузки, без выбора выгрузка блокируется. Для каждого поставщика задайте срок поставки, условия доставки и единицу измерения размеров. Срок и стоимость доставки попадут во второй и третий столбцы; выбранная единица будет добавлена к длине, ширине и высоте.</div>
               </div>
               <div class="settings-toolbar-right">
                 <button class="btn btn-secondary" id="btnAddSupplier">Добавить поставщика</button>
@@ -246,7 +246,10 @@
               <div class="table-wrap">
                 <table class="data-table settings-table supplier-settings-table" id="supplierSettingsTable">
                   <thead><tr>
-                    <th class="col-supplier-name">Название поставщика</th>
+                    <th class="col-supplier-name">Поставщик</th>
+                    <th class="col-supplier-rule">Срок поставки</th>
+                    <th class="col-supplier-rule">Доставка</th>
+                    <th class="col-supplier-unit">Ед. измерения</th>
                     <th class="col-supplier-select">Активный</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>

@@ -366,6 +366,116 @@ func hasDayUnit(value string) bool {
 		strings.Contains(value, "day")
 }
 
+func supplierLeadTimeValue(now time.Time, rules config.SupplierExportSettings) string {
+	switch strings.ToLower(strings.TrimSpace(rules.LeadTimeMode)) {
+	case config.SupplierLeadTimeDays:
+		days := strings.TrimSpace(rules.LeadTimeDays)
+		parsed, err := strconv.Atoi(days)
+		if err != nil || parsed < 0 {
+			return ""
+		}
+		return days
+	case config.SupplierLeadTimeWeekday:
+		weekday, ok := parseSupplierWeekday(rules.LeadTimeWeekday)
+		if !ok {
+			return ""
+		}
+		daysUntil := (int(weekday) - int(now.Weekday()) + 7) % 7
+		return now.AddDate(0, 0, daysUntil).Format("2006-01-02")
+	default:
+		return ""
+	}
+}
+
+func parseSupplierWeekday(value string) (time.Weekday, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "sunday", "воскресенье", "воскресенья":
+		return time.Sunday, true
+	case "monday", "понедельник", "понедельника":
+		return time.Monday, true
+	case "tuesday", "вторник", "вторника":
+		return time.Tuesday, true
+	case "wednesday", "среда", "среду":
+		return time.Wednesday, true
+	case "thursday", "четверг", "четверга":
+		return time.Thursday, true
+	case "friday", "пятница", "пятницу":
+		return time.Friday, true
+	case "saturday", "суббота", "субботу":
+		return time.Saturday, true
+	default:
+		return time.Sunday, false
+	}
+}
+
+var supplierAmountPattern = regexp.MustCompile(`^[0-9]+(?:[.,][0-9]+)?$`)
+
+func validSupplierAmount(value string) bool {
+	compact := strings.Join(strings.Fields(strings.TrimSpace(value)), "")
+	return supplierAmountPattern.MatchString(compact)
+}
+
+func supplierDeliveryCostValue(rules config.SupplierExportSettings) string {
+	switch strings.ToLower(strings.TrimSpace(rules.DeliveryMode)) {
+	case config.SupplierDeliveryFree:
+		return "Бесплатно"
+	case config.SupplierDeliveryFreeFrom:
+		amount := strings.TrimSpace(rules.FreeDeliveryFrom)
+		if amount == "" || !validSupplierAmount(amount) {
+			return ""
+		}
+		return "Бесплатно от " + amount + " руб."
+	case config.SupplierDeliveryPaid:
+		amount := strings.TrimSpace(rules.DeliveryCost)
+		if amount == "" || !validSupplierAmount(amount) {
+			return ""
+		}
+		return "Стоимость доставки " + amount + " руб."
+	case config.SupplierDeliveryManager:
+		return "Стоимость доставки уточняйте у менеджера"
+	default:
+		return ""
+	}
+}
+
+var dimensionNumberPattern = regexp.MustCompile(`^[+-]?[0-9]+(?:[.,][0-9]+)?$`)
+
+func appendDimensionUnit(value, unit string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return value
+	}
+
+	var suffix string
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case config.SupplierDimensionMM, "мм", "мм.":
+		suffix = "мм."
+	case config.SupplierDimensionCM, "см", "см.":
+		suffix = "см."
+	case config.SupplierDimensionMeter, "м", "м.", "метр", "метра", "метров":
+		suffix = "метр"
+	default:
+		return value
+	}
+
+	// Replace an existing known unit instead of stacking a second suffix.
+	original := value
+	lower := strings.ToLower(value)
+	for _, existing := range []string{"миллиметров", "миллиметра", "миллиметр", "сантиметров", "сантиметра", "сантиметр", "метров", "метра", "метр", "мм.", "см.", "м.", "мм", "см", "м", "millimeters", "millimeter", "centimeters", "centimeter", "meters", "meter", "mm", "cm", "m"} {
+		if strings.HasSuffix(lower, existing) {
+			candidate := strings.TrimSpace(value[:len(value)-len(existing)])
+			if dimensionNumberPattern.MatchString(candidate) {
+				value = candidate
+			}
+			break
+		}
+	}
+	if !dimensionNumberPattern.MatchString(value) {
+		return original
+	}
+	return value + " " + suffix
+}
+
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	// match against key
 	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
@@ -385,8 +495,10 @@ func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 }
 
 const (
-	noveltyColumnKey    = "prop_new"
-	supplierColumnKey   = "supplier"
+	noveltyColumnKey          = "prop_new"
+	supplierColumnKey         = "supplier"
+	supplierLeadTimeColumnKey = "supplier_delivery_time"
+	supplierDeliveryCostKey   = "supplier_delivery_cost"
 )
 
 func sourceColumnForTarget(key string, cfg config.Config, sourceCols []SourceColumn, mapping map[string]int) int {
@@ -644,10 +756,14 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		}
 	}
 
-	// Every product export begins with the selected supplier; its value is the
-	// same for every converted row.
-	supplierColumn := config.Column{Order: 1, Key: supplierColumnKey, Name: "Поставщик", Enabled: true}
-	targets = append([]config.Column{supplierColumn}, targets...)
+	// These supplier values occupy the first three output columns in every export.
+	supplierRules := cfg.SupplierSettingsFor(cfg.SelectedSupplier)
+	supplierColumns := []config.Column{
+		{Order: 1, Key: supplierColumnKey, Name: "Поставщик", Enabled: true},
+		{Order: 2, Key: supplierLeadTimeColumnKey, Name: "Срок доставки", Enabled: true},
+		{Order: 3, Key: supplierDeliveryCostKey, Name: "Стоимость доставки", Enabled: true},
+	}
+	targets = append(supplierColumns, targets...)
 
 	// Build output
 	out := excelize.NewFile()
@@ -693,6 +809,7 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	outRow := 2
 	rowsConverted := 0
 	warnings := []string{}
+	exportTime := time.Now()
 	for i := headerRow; i < len(rows); i++ {
 		srcRow := rows[i]
 		if !rowHasContent(srcRow) {
@@ -715,6 +832,10 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			val := ""
 			if t.Key == supplierColumnKey {
 				val = strings.TrimSpace(cfg.SelectedSupplier)
+			} else if t.Key == supplierLeadTimeColumnKey {
+				val = supplierLeadTimeValue(exportTime, supplierRules)
+			} else if t.Key == supplierDeliveryCostKey {
+				val = supplierDeliveryCostValue(supplierRules)
 			} else if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
 				val = srcRow[srcIdx]
 			} else if t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "" {
@@ -740,6 +861,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			}
 			if t.Key == "warehouse_all" {
 				val = transformWarehouseValue(val, cfg.StockSettings)
+			}
+			if t.Key == "prop_length" || t.Key == "prop_width" || t.Key == "prop_height" {
+				val = appendDimensionUnit(val, supplierRules.DimensionUnit)
 			}
 			if val == "" {
 				continue
@@ -808,8 +932,19 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	// Count mapped columns
 	mappedCount := 0
 	for _, t := range targets {
-		if t.Key == supplierColumnKey {
+		switch t.Key {
+		case supplierColumnKey:
 			if strings.TrimSpace(cfg.SelectedSupplier) != "" {
+				mappedCount++
+			}
+			continue
+		case supplierLeadTimeColumnKey:
+			if supplierLeadTimeValue(exportTime, supplierRules) != "" {
+				mappedCount++
+			}
+			continue
+		case supplierDeliveryCostKey:
+			if supplierDeliveryCostValue(supplierRules) != "" {
 				mappedCount++
 			}
 			continue

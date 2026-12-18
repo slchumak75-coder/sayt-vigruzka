@@ -393,20 +393,63 @@
     const addButton = document.getElementById('btnAddSupplier');
     if (!tbody || !state.config) return;
     if (!Array.isArray(state.config.suppliers)) state.config.suppliers = [];
+    if (!state.config.supplier_settings || typeof state.config.supplier_settings !== 'object') {
+      state.config.supplier_settings = {};
+    }
     const suppliers = state.config.suppliers;
+    const weekdayOptions = [
+      ['monday', 'Понедельник'], ['tuesday', 'Вторник'], ['wednesday', 'Среда'],
+      ['thursday', 'Четверг'], ['friday', 'Пятница'], ['saturday', 'Суббота'], ['sunday', 'Воскресенье'],
+    ];
+    const option = (value, label, current) => `<option value="${value}" ${current === value ? 'selected' : ''}>${label}</option>`;
     tbody.innerHTML = suppliers.length ? suppliers.map((name, index) => {
       const selected = String(state.config.selected_supplier || '').toLowerCase() === String(name || '').toLowerCase();
+      const rules = state.config.supplier_settings[name] || {};
+      const leadTimeMode = rules.lead_time_mode === 'weekday' ? 'weekday' : 'days';
+      const deliveryMode = rules.delivery_mode || '';
+      const dimensionUnit = rules.dimension_unit || '';
+      const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
           <td><input class="cell-input" type="text" data-supplier-field="name" value="${escapeHtml(name)}" placeholder="Например: Поставщик 1"></td>
+          <td><div class="supplier-rule-stack">
+            <select class="input supplier-setting-control" data-supplier-field="lead_time_mode" aria-label="Тип срока поставки">
+              ${option('days', 'Через количество дней', leadTimeMode)}
+              ${option('weekday', 'В день недели', leadTimeMode)}
+            </select>
+            <input class="input supplier-setting-control supplier-rule-value ${leadTimeMode === 'days' ? '' : 'hidden'}" type="number" min="0" step="1" inputmode="numeric" data-supplier-field="lead_time_days" value="${escapeHtml(rules.lead_time_days || '')}" placeholder="Например: 3" aria-label="Количество дней">
+            <select class="input supplier-setting-control supplier-rule-value ${leadTimeMode === 'weekday' ? '' : 'hidden'}" data-supplier-field="lead_time_weekday" aria-label="День недели">
+              <option value="">Выберите день</option>${weekdaySelect}
+            </select>
+          </div></td>
+          <td><div class="supplier-rule-stack">
+            <select class="input supplier-setting-control" data-supplier-field="delivery_mode" aria-label="Условия доставки">
+              <option value="">Выберите вариант</option>
+              ${option('free', 'Бесплатно', deliveryMode)}
+              ${option('free_from', 'Бесплатно от суммы', deliveryMode)}
+              ${option('paid', 'Стоимость доставки', deliveryMode)}
+              ${option('manager', 'Уточнять у менеджера', deliveryMode)}
+            </select>
+            <input class="input supplier-setting-control supplier-rule-value ${deliveryMode === 'free_from' ? '' : 'hidden'}" type="text" inputmode="decimal" data-supplier-field="free_delivery_from" value="${escapeHtml(rules.free_delivery_from || '')}" placeholder="Сумма, руб." aria-label="Сумма бесплатной доставки">
+            <input class="input supplier-setting-control supplier-rule-value ${deliveryMode === 'paid' ? '' : 'hidden'}" type="text" inputmode="decimal" data-supplier-field="delivery_cost" value="${escapeHtml(rules.delivery_cost || '')}" placeholder="Сумма, руб." aria-label="Стоимость доставки">
+          </div></td>
+          <td><select class="input supplier-setting-control" data-supplier-field="dimension_unit" aria-label="Единица измерения">
+            <option value="">Не добавлять</option>
+            ${option('mm', 'мм.', dimensionUnit)}
+            ${option('cm', 'см.', dimensionUnit)}
+            ${option('meter', 'метр', dimensionUnit)}
+          </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
+    });
+    tbody.querySelectorAll('[data-supplier-field]:not([data-supplier-field="name"])').forEach((input) => {
+      input.addEventListener('change', onSupplierRuleChange);
     });
     tbody.querySelectorAll('[data-action="select-supplier"]').forEach((button) => {
       button.addEventListener('click', onSelectSupplier);
@@ -417,13 +460,19 @@
     if (addButton) addButton.onclick = addSupplier;
   }
 
-  function renderSelectedSupplierBadge() {
-    const badge = document.getElementById('selectedSupplierBadge');
-    if (!badge) return;
-    const selected = String(state.config?.selected_supplier || '').trim();
-    badge.textContent = selected ? 'Поставщик: ' + selected : '';
-    badge.classList.toggle('hidden', !selected);
-    badge.title = selected ? 'Активный поставщик для будущих индивидуальных настроек выгрузки' : '';
+  function onSupplierRuleChange(event) {
+    const row = event.target.closest('[data-supplier-index]');
+    const index = Number(row?.getAttribute('data-supplier-index'));
+    const name = state.config?.suppliers?.[index];
+    const field = event.target.dataset.supplierField;
+    if (!name || !field) return;
+    const allRules = state.config.supplier_settings || (state.config.supplier_settings = {});
+    const rules = allRules[name] || (allRules[name] = {});
+    rules[field] = String(event.target.value || '').trim();
+    if (field === 'lead_time_mode' || field === 'delivery_mode') {
+      renderSupplierSettings();
+    }
+    markConfigDirty();
   }
 
   function addSupplier() {
@@ -458,6 +507,11 @@
       return;
     }
     suppliers[index] = next;
+    const supplierSettings = state.config.supplier_settings || (state.config.supplier_settings = {});
+    if (supplierSettings[previous]) {
+      supplierSettings[next] = supplierSettings[previous];
+      delete supplierSettings[previous];
+    }
     if (String(state.config.selected_supplier || '').toLowerCase() === String(previous).toLowerCase()) {
       state.config.selected_supplier = next;
     }
@@ -484,12 +538,22 @@
     if (!name) return;
     if (!confirm('Удалить поставщика «' + name + '»?')) return;
     state.config.suppliers.splice(index, 1);
+    if (state.config.supplier_settings) delete state.config.supplier_settings[name];
     if (String(state.config.selected_supplier || '').toLowerCase() === String(name).toLowerCase()) {
       state.config.selected_supplier = '';
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     markConfigDirty();
+  }
+
+  function renderSelectedSupplierBadge() {
+    const badge = document.getElementById('selectedSupplierBadge');
+    if (!badge) return;
+    const selected = String(state.config?.selected_supplier || '').trim();
+    badge.textContent = selected ? 'Поставщик: ' + selected : '';
+    badge.classList.toggle('hidden', !selected);
+    badge.title = selected ? 'Для выгрузки используются настройки выбранного поставщика' : '';
   }
 
   function renderCategorySettings() {

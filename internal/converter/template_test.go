@@ -71,25 +71,31 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 	if got, _ := output.GetCellValue(outSheet, "A2"); got != "Поставщик шаблона" {
 		t.Fatalf("exported supplier = %q, want selected supplier", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "B2"); got != "Категория из шаблона" {
+	if got, _ := output.GetCellValue(outSheet, "B1"); got != "Срок доставки" {
+		t.Fatalf("delivery lead-time header = %q", got)
+	}
+	if got, _ := output.GetCellValue(outSheet, "C1"); got != "Стоимость доставки" {
+		t.Fatalf("delivery cost header = %q", got)
+	}
+	if got, _ := output.GetCellValue(outSheet, "D2"); got != "Категория из шаблона" {
 		t.Fatalf("exported category = %q, want template category", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "C1"); got != "Название подкотегории" {
+	if got, _ := output.GetCellValue(outSheet, "E1"); got != "Название подкотегории" {
 		t.Fatalf("subcategory header = %q, want configured title", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "C2"); got != "Подкатегория из источника" {
+	if got, _ := output.GetCellValue(outSheet, "E2"); got != "Подкатегория из источника" {
 		t.Fatalf("exported subcategory = %q, want source subcategory", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "D2"); got != "00123" {
+	if got, _ := output.GetCellValue(outSheet, "F2"); got != "00123" {
 		t.Fatalf("exported barcode = %q, want leading-zero barcode", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "E2"); got != "ART-1" {
+	if got, _ := output.GetCellValue(outSheet, "G2"); got != "ART-1" {
 		t.Fatalf("exported article = %q, want ART-1", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "G2"); got != "Товар совпал" {
+	if got, _ := output.GetCellValue(outSheet, "I2"); got != "Товар совпал" {
 		t.Fatalf("exported name = %q, want matching item", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "G3"); got != "" {
+	if got, _ := output.GetCellValue(outSheet, "I3"); got != "" {
 		t.Fatalf("nonmatching product was exported: %q", got)
 	}
 }

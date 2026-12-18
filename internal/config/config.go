@@ -120,15 +120,41 @@ type StockSettings struct {
 	AtOrAboveReplacement        string `json:"at_or_above_replacement,omitempty"`
 }
 
+// SupplierExportSettings stores the delivery and dimension rules for one supplier.
+type SupplierExportSettings struct {
+	LeadTimeMode     string `json:"lead_time_mode,omitempty"` // days or weekday
+	LeadTimeDays     string `json:"lead_time_days,omitempty"`
+	LeadTimeWeekday  string `json:"lead_time_weekday,omitempty"`
+	DeliveryMode     string `json:"delivery_mode,omitempty"` // free, free_from, paid, manager
+	FreeDeliveryFrom string `json:"free_delivery_from,omitempty"`
+	DeliveryCost     string `json:"delivery_cost,omitempty"`
+	DimensionUnit    string `json:"dimension_unit,omitempty"` // mm, cm, meter
+}
+
+const (
+	SupplierLeadTimeDays    = "days"
+	SupplierLeadTimeWeekday = "weekday"
+
+	SupplierDeliveryFree     = "free"
+	SupplierDeliveryFreeFrom = "free_from"
+	SupplierDeliveryPaid     = "paid"
+	SupplierDeliveryManager  = "manager"
+
+	SupplierDimensionMM    = "mm"
+	SupplierDimensionCM    = "cm"
+	SupplierDimensionMeter = "meter"
+}
+
 // Config is the full application configuration.
 type Config struct {
 	Version          int               `json:"version"`
 	Columns          []Column          `json:"columns"`
 	CategoryMappings []CategoryMapping `json:"category_mappings,omitempty"`
 	StockSettings    StockSettings     `json:"stock_settings,omitempty"`
-	Suppliers        []string          `json:"suppliers,omitempty"`
-	SelectedSupplier string            `json:"selected_supplier,omitempty"`
-	Settings         Settings          `json:"settings"`
+	Suppliers        []string                          `json:"suppliers,omitempty"`
+	SelectedSupplier string                            `json:"selected_supplier,omitempty"`
+	SupplierSettings map[string]SupplierExportSettings `json:"supplier_settings,omitempty"`
+	Settings         Settings                          `json:"settings"`
 }
 
 var mu sync.RWMutex
@@ -402,6 +428,40 @@ func (c *Config) Normalize() {
 		c.SelectedSupplier = selected
 	}
 
+	cleanSupplierSettings := make(map[string]SupplierExportSettings, len(c.SupplierSettings))
+	for _, supplier := range c.Suppliers {
+		rules, exists := c.SupplierSettings[supplier]
+		if !exists {
+			for name, candidate := range c.SupplierSettings {
+				if strings.EqualFold(strings.TrimSpace(name), supplier) {
+					rules = candidate
+					exists = true
+					break
+				}
+			}
+		}
+		if !exists {
+			continue
+		}
+		rules.LeadTimeMode = strings.ToLower(strings.TrimSpace(rules.LeadTimeMode))
+		if rules.LeadTimeMode != SupplierLeadTimeDays && rules.LeadTimeMode != SupplierLeadTimeWeekday {
+			rules.LeadTimeMode = ""
+		}
+		rules.LeadTimeDays = strings.TrimSpace(rules.LeadTimeDays)
+		rules.LeadTimeWeekday = strings.ToLower(strings.TrimSpace(rules.LeadTimeWeekday))
+		rules.DeliveryMode = strings.ToLower(strings.TrimSpace(rules.DeliveryMode))
+		switch rules.DeliveryMode {
+		case SupplierDeliveryFree, SupplierDeliveryFreeFrom, SupplierDeliveryPaid, SupplierDeliveryManager:
+		default:
+			rules.DeliveryMode = ""
+		}
+		rules.FreeDeliveryFrom = strings.TrimSpace(rules.FreeDeliveryFrom)
+		rules.DeliveryCost = strings.TrimSpace(rules.DeliveryCost)
+		rules.DimensionUnit = normalizeSupplierDimensionUnit(rules.DimensionUnit)
+		cleanSupplierSettings[supplier] = rules
+	}
+	c.SupplierSettings = cleanSupplierSettings
+
 	// Stable sort by order, then normalize to sequential 1..N.
 	sort.SliceStable(c.Columns, func(i, j int) bool {
 		if c.Columns[i].Order != c.Columns[j].Order {
@@ -412,6 +472,33 @@ func (c *Config) Normalize() {
 	for i := range c.Columns {
 		c.Columns[i].Order = i + 1
 	}
+}
+
+func normalizeSupplierDimensionUnit(unit string) string {
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case SupplierDimensionMM, "мм", "мм.":
+		return SupplierDimensionMM
+	case SupplierDimensionCM, "см", "см.":
+		return SupplierDimensionCM
+	case SupplierDimensionMeter, "м", "м.", "метр", "метра", "метров":
+		return SupplierDimensionMeter
+	default:
+		return ""
+	}
+}
+
+// SupplierSettingsFor returns saved rules for a supplier name, case-insensitively.
+func (c Config) SupplierSettingsFor(name string) SupplierExportSettings {
+	name = strings.TrimSpace(name)
+	if rules, ok := c.SupplierSettings[name]; ok {
+		return rules
+	}
+	for supplier, rules := range c.SupplierSettings {
+		if strings.EqualFold(strings.TrimSpace(supplier), name) {
+			return rules
+		}
+	}
+	return SupplierExportSettings{}
 }
 
 // Path returns the default config path (next to the executable).
