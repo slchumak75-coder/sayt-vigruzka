@@ -143,7 +143,7 @@ const (
 	SupplierDimensionMM    = "mm"
 	SupplierDimensionCM    = "cm"
 	SupplierDimensionMeter = "meter"
-}
+)
 
 // Config is the full application configuration.
 type Config struct {
