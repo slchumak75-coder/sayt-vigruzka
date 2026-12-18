@@ -120,7 +120,7 @@ type StockSettings struct {
 	AtOrAboveReplacement        string `json:"at_or_above_replacement,omitempty"`
 }
 
-// SupplierExportSettings stores the delivery and dimension rules for one supplier.
+// SupplierExportSettings stores delivery, dimension, and weight rules for one supplier.
 type SupplierExportSettings struct {
 	LeadTimeMode     string `json:"lead_time_mode,omitempty"` // days or weekday
 	LeadTimeDays     string `json:"lead_time_days,omitempty"`
@@ -129,6 +129,7 @@ type SupplierExportSettings struct {
 	FreeDeliveryFrom string `json:"free_delivery_from,omitempty"`
 	DeliveryCost     string `json:"delivery_cost,omitempty"`
 	DimensionUnit    string `json:"dimension_unit,omitempty"` // mm, cm, meter
+	WeightUnit      string `json:"weight_unit,omitempty"`    // g, kg
 }
 
 const (
@@ -143,6 +144,9 @@ const (
 	SupplierDimensionMM    = "mm"
 	SupplierDimensionCM    = "cm"
 	SupplierDimensionMeter = "meter"
+
+	SupplierWeightGram     = "g"
+	SupplierWeightKilogram = "kg"
 )
 
 // Config is the full application configuration.
@@ -458,6 +462,7 @@ func (c *Config) Normalize() {
 		rules.FreeDeliveryFrom = strings.TrimSpace(rules.FreeDeliveryFrom)
 		rules.DeliveryCost = strings.TrimSpace(rules.DeliveryCost)
 		rules.DimensionUnit = normalizeSupplierDimensionUnit(rules.DimensionUnit)
+		rules.WeightUnit = normalizeSupplierWeightUnit(rules.WeightUnit)
 		cleanSupplierSettings[supplier] = rules
 	}
 	c.SupplierSettings = cleanSupplierSettings
@@ -482,6 +487,17 @@ func normalizeSupplierDimensionUnit(unit string) string {
 		return SupplierDimensionCM
 	case SupplierDimensionMeter, "м", "м.", "метр", "метра", "метров":
 		return SupplierDimensionMeter
+	default:
+		return ""
+	}
+}
+
+func normalizeSupplierWeightUnit(unit string) string {
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case SupplierWeightGram, "г", "г.", "гр", "гр.", "gram", "grams":
+		return SupplierWeightGram
+	case SupplierWeightKilogram, "кг", "кг.", "килограмм", "килограмма", "килограммов", "kilogram", "kilograms":
+		return SupplierWeightKilogram
 	default:
 		return ""
 	}

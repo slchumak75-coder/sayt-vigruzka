@@ -369,7 +369,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	sourcePath := filepath.Join(dir, "novelty.xlsx")
 	f := excelize.NewFile()
 	sheet := f.GetSheetName(0)
-	headers := []string{"Наименование", "prop_new", "Дата ближайшей поставки", "prop_length", "prop_width", "prop_height"}
+	headers := []string{"Наименование", "prop_new", "Дата ближайшей поставки", "prop_length", "prop_width", "prop_height", "prop_weight_gross"}
 	for i, header := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		if err := f.SetCellStr(sheet, cell, header); err != nil {
@@ -377,8 +377,8 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 		}
 	}
 	data := [][]string{
-		{"Новая номенклатура", "1", "2027-06-01", "0,17", "0,2", "1"},
-		{"Обычная номенклатура", "0", "2027-06-02", "0,12", "0,1", "2"},
+		{"Новая номенклатура", "1", "2027-06-01", "0,17", "0,2", "1", "0.5"},
+		{"Обычная номенклатура", "0", "2027-06-02", "0,12", "0,1", "2", "3"},
 	}
 	for rowIndex, row := range data {
 		for colIndex, value := range row {
@@ -400,7 +400,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 		"Поставщик тестовый": {
 			LeadTimeMode: config.SupplierLeadTimeDays, LeadTimeDays: "3",
 			DeliveryMode: config.SupplierDeliveryFreeFrom, FreeDeliveryFrom: "1000",
-			DimensionUnit: config.SupplierDimensionMM,
+			DimensionUnit: config.SupplierDimensionMM, WeightUnit: config.SupplierWeightKilogram,
 		},
 	}
 	inspect, err := Inspect(sourcePath, cfg, 1, sheet)
@@ -462,7 +462,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if got, _ := out.GetCellValue(outSheet, "Q2"); got != "2027-06-01" {
 		t.Fatalf("expected delivery date in Q2, got %q", got)
 	}
-	for cell, want := range map[string]string{"Y2": "0,17 мм.", "Z2": "0,2 мм.", "AA2": "1 мм."} {
+	for cell, want := range map[string]string{"Y2": "0,17 мм.", "Z2": "0,2 мм.", "AA2": "1 мм.", "AB2": "0.5 Кг."} {
 		if got, _ := out.GetCellValue(outSheet, cell); got != want {
 			t.Fatalf("dimension %s = %q, want %q", cell, got, want)
 		}
@@ -681,6 +681,22 @@ func TestAppendDimensionUnit(t *testing.T) {
 	for _, tc := range cases {
 		if got := appendDimensionUnit(tc.value, tc.unit); got != tc.want {
 			t.Errorf("appendDimensionUnit(%q, %q) = %q, want %q", tc.value, tc.unit, got, tc.want)
+		}
+	}
+}
+
+func TestAppendWeightUnit(t *testing.T) {
+	cases := []struct{ value, unit, want string }{
+		{"500", config.SupplierWeightGram, "500 Гр."},
+		{"1,25", config.SupplierWeightKilogram, "1,25 Кг."},
+		{"750 г.", config.SupplierWeightKilogram, "750 Кг."},
+		{"2 кг.", config.SupplierWeightGram, "2 Гр."},
+		{"уточнить", config.SupplierWeightGram, "уточнить"},
+		{"500", "", "500"},
+	}
+	for _, tc := range cases {
+		if got := appendWeightUnit(tc.value, tc.unit); got != tc.want {
+			t.Errorf("appendWeightUnit(%q, %q) = %q, want %q", tc.value, tc.unit, got, tc.want)
 		}
 	}
 }

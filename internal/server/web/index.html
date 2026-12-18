@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>&#8203;</title>
-  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.38">
+  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.39">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -15,7 +15,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.38</span>
+            <span class="release-number">0.12.39</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -236,7 +236,7 @@
             <div class="settings-toolbar">
               <div class="settings-toolbar-left">
                 <div class="settings-title">Настройка поставщиков</div>
-                <div class="muted">Добавьте поставщиков и выберите активного: его имя будет первым столбцом выгрузки, без выбора выгрузка блокируется. Для каждого поставщика задайте срок поставки, условия доставки и единицу измерения размеров. Срок и стоимость доставки попадут во второй и третий столбцы; день недели преобразуется в дату `ДД.ММ.ГГГГ`. Выбранная единица будет добавлена к длине, ширине и высоте.</div>
+                <div class="muted">Добавьте поставщиков и выберите активного: его имя будет первым столбцом выгрузки, без выбора выгрузка блокируется. Для каждого поставщика задайте срок поставки, условия доставки, единицы размеров и веса брутто. Срок и стоимость доставки попадут во второй и третий столбцы; день недели преобразуется в дату `ДД.ММ.ГГГГ`. Выбранные единицы добавляются к длине, ширине, высоте и весу брутто.</div>
               </div>
               <div class="settings-toolbar-right">
                 <button class="btn btn-secondary" id="btnAddSupplier">Добавить поставщика</button>
@@ -250,6 +250,7 @@
                     <th class="col-supplier-rule">Срок поставки</th>
                     <th class="col-supplier-rule">Доставка</th>
                     <th class="col-supplier-unit">Ед. измерения</th>
+                    <th class="col-supplier-weight">Вес брутто</th>
                     <th class="col-supplier-select">Активный</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>

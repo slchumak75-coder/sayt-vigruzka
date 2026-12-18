@@ -775,12 +775,13 @@ code {
 .stock-rule-row .input { width: 100%; min-width: 0; }
 #supplierSettingsTable {
   width: 100%;
-  min-width: 920px;
+  min-width: 1080px;
   table-layout: fixed;
 }
-#supplierSettingsTable .col-supplier-name { width: 17%; }
-#supplierSettingsTable .col-supplier-rule { width: 27%; }
-#supplierSettingsTable .col-supplier-unit { width: 12%; }
+#supplierSettingsTable .col-supplier-name { width: 15%; }
+#supplierSettingsTable .col-supplier-rule { width: 24%; }
+#supplierSettingsTable .col-supplier-unit { width: 10%; }
+#supplierSettingsTable .col-supplier-weight { width: 100px; }
 #supplierSettingsTable .col-supplier-select { width: 100px; text-align: center; }
 #supplierSettingsTable .col-supplier-actions { width: 70px; text-align: center; }
 .supplier-rule-stack { display: flex; flex-direction: column; gap: 6px; }

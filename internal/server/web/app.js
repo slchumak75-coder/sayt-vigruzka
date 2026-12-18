@@ -417,6 +417,7 @@
       const leadTimeMode = rules.lead_time_mode === 'weekday' ? 'weekday' : 'days';
       const deliveryMode = rules.delivery_mode || '';
       const dimensionUnit = rules.dimension_unit || '';
+      const weightUnit = rules.weight_unit || '';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -448,11 +449,16 @@
             ${option('cm', 'см.', dimensionUnit)}
             ${option('meter', 'метра', dimensionUnit)}
           </select></td>
+          <td><select class="input supplier-setting-control" data-supplier-field="weight_unit" aria-label="Единица веса брутто">
+            <option value="">Не добавлять</option>
+            ${option('g', 'Гр.', weightUnit)}
+            ${option('kg', 'Кг.', weightUnit)}
+          </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="6" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
@@ -1173,6 +1179,15 @@
     }
   }
 
+  function appendSupplierWeightUnitPreview(value) {
+    const original = String(value ?? '').trim();
+    const unit = String(getSupplierExportRules().weight_unit || '').trim().toLowerCase();
+    const suffix = unit === 'g' ? 'Гр.' : (unit === 'kg' ? 'Кг.' : '');
+    if (!suffix || !original) return original;
+    const numeric = original.replace(/\s*(?:килограммов|килограмма|килограмм|kilograms?|граммов|грамма|грамм|grams?|кг\.?|гр\.?|г\.?|kg|g)$/i, '').trim();
+    return /^[+-]?\d+(?:[.,]\d+)?$/.test(numeric) ? `${numeric} ${suffix}` : original;
+  }
+
   function getMinimumQuantityValue(row, rowNumber) {
     const key = String(rowNumber);
     return Object.prototype.hasOwnProperty.call(state.minimumQuantityOverrides, key)
@@ -1841,7 +1856,9 @@
           ? getSupplierLeadTimePreview()
           : (col.key === SUPPLIER_DELIVERY_COLUMN_KEY
             ? getSupplierDeliveryPreview()
-            : getMappedRowValue(row, col.key)));
+            : (col.key === 'prop_weight_gross'
+              ? appendSupplierWeightUnitPreview(getMappedRowValue(row, col.key))
+              : getMappedRowValue(row, col.key))));
       let rendered;
       if (col.key === MINIMUM_QUANTITY_COLUMN_KEY) {
         rendered = `<input class="input minimum-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${escapeHtml(val)}" data-action="minimum-quantity-edit" data-source-row="${rowNumber}" data-preview-index="${previewIndex}" aria-label="Минимальное количество для строки ${rowNumber}" title="Можно изменить минимальное количество для этой строки">`;

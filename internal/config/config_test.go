@@ -98,7 +98,7 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 	cfg.Suppliers = []string{" Поставщик А ", "поставщик а", "Поставщик Б"}
 	cfg.SelectedSupplier = " поставщик б "
 	cfg.SupplierSettings = map[string]SupplierExportSettings{
-		"поставщик а": {LeadTimeMode: " WEEKDAY ", LeadTimeWeekday: " Thursday ", DeliveryMode: " FREE_FROM ", FreeDeliveryFrom: " 500 ", DimensionUnit: "мм."},
+		"поставщик а": {LeadTimeMode: " WEEKDAY ", LeadTimeWeekday: " Thursday ", DeliveryMode: " FREE_FROM ", FreeDeliveryFrom: " 500 ", DimensionUnit: "мм.", WeightUnit: " КГ. "},
 		"Удалённый поставщик": {DeliveryMode: SupplierDeliveryFree},
 	}
 	cfg.Normalize()
@@ -113,7 +113,7 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 		t.Fatalf("supplier rules were not matched to existing suppliers: %+v", cfg.SupplierSettings)
 	}
 	rules := cfg.SupplierSettings["Поставщик А"]
-	if rules.LeadTimeMode != SupplierLeadTimeWeekday || rules.LeadTimeWeekday != "thursday" || rules.DeliveryMode != SupplierDeliveryFreeFrom || rules.FreeDeliveryFrom != "500" || rules.DimensionUnit != SupplierDimensionMM {
+	if rules.LeadTimeMode != SupplierLeadTimeWeekday || rules.LeadTimeWeekday != "thursday" || rules.DeliveryMode != SupplierDeliveryFreeFrom || rules.FreeDeliveryFrom != "500" || rules.DimensionUnit != SupplierDimensionMM || rules.WeightUnit != SupplierWeightKilogram {
 		t.Fatalf("supplier rules were not normalized: %+v", rules)
 	}
 
@@ -128,7 +128,7 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 	if loaded.StockSettings.DaysThreshold != 4 || loaded.StockSettings.AtOrAboveReplacement != "под заказ" || len(loaded.Suppliers) != 2 || loaded.SelectedSupplier != "Поставщик Б" {
 		t.Fatalf("stock or supplier settings did not survive round trip: %+v", loaded)
 	}
-	if loaded.SupplierSettings["Поставщик А"].DeliveryMode != SupplierDeliveryFreeFrom || loaded.SupplierSettings["Поставщик А"].DimensionUnit != SupplierDimensionMM {
+	if loaded.SupplierSettings["Поставщик А"].DeliveryMode != SupplierDeliveryFreeFrom || loaded.SupplierSettings["Поставщик А"].DimensionUnit != SupplierDimensionMM || loaded.SupplierSettings["Поставщик А"].WeightUnit != SupplierWeightKilogram {
 		t.Fatalf("per-supplier export settings did not survive round trip: %+v", loaded.SupplierSettings)
 	}
 }

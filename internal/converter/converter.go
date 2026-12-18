@@ -477,6 +477,39 @@ func appendDimensionUnit(value, unit string) string {
 	return value + " " + suffix
 }
 
+func appendWeightUnit(value, unit string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return value
+	}
+
+	var suffix string
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case config.SupplierWeightGram, "г", "г.", "гр", "гр.", "gram", "grams":
+		suffix = "Гр."
+	case config.SupplierWeightKilogram, "кг", "кг.", "килограмм", "килограмма", "килограммов", "kilogram", "kilograms":
+		suffix = "Кг."
+	default:
+		return value
+	}
+
+	original := value
+	lower := strings.ToLower(value)
+	for _, existing := range []string{"килограммов", "килограмма", "килограмм", "kilograms", "kilogram", "граммов", "грамма", "грамм", "grams", "gram", "кг.", "кг", "гр.", "гр", "г.", "г", "kg.", "kg", "g"} {
+		if strings.HasSuffix(lower, existing) {
+			candidate := strings.TrimSpace(value[:len(value)-len(existing)])
+			if dimensionNumberPattern.MatchString(candidate) {
+				value = candidate
+			}
+			break
+		}
+	}
+	if !dimensionNumberPattern.MatchString(value) {
+		return original
+	}
+	return value + " " + suffix
+}
+
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	// match against key
 	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
@@ -874,6 +907,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			}
 			if t.Key == "prop_length" || t.Key == "prop_width" || t.Key == "prop_height" {
 				val = appendDimensionUnit(val, supplierRules.DimensionUnit)
+			}
+			if t.Key == "prop_weight_gross" {
+				val = appendWeightUnit(val, supplierRules.WeightUnit)
 			}
 			if val == "" {
 				continue
