@@ -74,11 +74,12 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	includeLegend := false
 	outputPath := filepath.Join(dir, "warehouse-output.xlsx")
 	if _, err := Convert(cfg, ConvertRequest{
-		SourcePath:    sourcePath,
-		HeaderRow:     1,
-		SheetName:     sheet,
-		OutputPath:    outputPath,
-		IncludeLegend: &includeLegend,
+		SourcePath:                 sourcePath,
+		HeaderRow:                  1,
+		SheetName:                  sheet,
+		OutputPath:                 outputPath,
+		IncludeLegend:              &includeLegend,
+		MinimumQuantityOverrides: map[int]string{2: "6"},
 	}); err != nil {
 		t.Fatalf("convert source: %v", err)
 	}
@@ -98,8 +99,22 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 			break
 		}
 	}
-	if stockColumn < 2 {
+	if stockColumn < 4 {
 		t.Fatal("warehouse_all is not enabled for export")
+	}
+	minimumQuantityColumn := -1
+	for index, column := range cfg.ExportColumnsSorted() {
+		if column.Key == "prop_quantity_min" {
+			minimumQuantityColumn = index + 4
+			break
+		}
+	}
+	if minimumQuantityColumn < 4 {
+		t.Fatal("prop_quantity_min is not enabled for export")
+	}
+	quantityCell, _ := excelize.CoordinatesToCellName(minimumQuantityColumn, 2)
+	if got, err := out.GetCellValue(out.GetSheetName(0), quantityCell); err != nil || got != "6" {
+		t.Fatalf("minimum quantity in %s = %q, err=%v; want 6", quantityCell, got, err)
 	}
 	want := []string{"нет", "есть", "скоро", "ожидание"}
 	for rowIndex, expected := range want {
@@ -619,12 +634,12 @@ func TestSupplierLeadTimeValue(t *testing.T) {
 	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeDays, LeadTimeDays: "003"}); got != "003" {
 		t.Fatalf("numeric lead time should preserve the entered value, got %q", got)
 	}
-	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "thursday"}); got != "2026-12-10" {
-		t.Fatalf("next Thursday = %q, want 2026-12-10", got)
+	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "thursday"}); got != "10.12.2026" {
+		t.Fatalf("next Thursday = %q, want 10.12.2026", got)
 	}
 	thursday := time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)
-	if got := supplierLeadTimeValue(thursday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "четверг"}); got != "2026-12-10" {
-		t.Fatalf("same-day Thursday = %q, want 2026-12-10", got)
+	if got := supplierLeadTimeValue(thursday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "четверг"}); got != "10.12.2026" {
+		t.Fatalf("same-day Thursday = %q, want 10.12.2026", got)
 	}
 	if got := supplierLeadTimeValue(wednesday, config.SupplierExportSettings{LeadTimeMode: config.SupplierLeadTimeWeekday, LeadTimeWeekday: "unknown"}); got != "" {
 		t.Fatalf("invalid weekday should be blank, got %q", got)
@@ -655,7 +670,8 @@ func TestSupplierDeliveryCostValueOptions(t *testing.T) {
 func TestAppendDimensionUnit(t *testing.T) {
 	cases := []struct{ value, unit, want string }{
 		{"0,17", config.SupplierDimensionMM, "0,17 мм."},
-		{"15 см.", config.SupplierDimensionMeter, "15 метр"},
+		{"15 см.", config.SupplierDimensionMeter, "15 метра"},
+		{"15 метра", config.SupplierDimensionMeter, "15 метра"},
 		{"1.25", config.SupplierDimensionCM, "1.25 см."},
 		{"", config.SupplierDimensionMM, ""},
 		{"уточнить", config.SupplierDimensionMM, "уточнить"},

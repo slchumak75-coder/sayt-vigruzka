@@ -21,6 +21,7 @@
     categoryPopoverFilterKey: 'parentid_name1',
     categoryEditingRow: null,
     categoryOverrides: {},    // original worksheet row number -> replacement category
+    minimumQuantityOverrides: {}, // original worksheet row number -> minimum quantity
     categoryOptions: [],      // complete category list returned for the mapped source column
     categoryOptionsKey: '',
     categoryOptionsLoading: false,
@@ -47,6 +48,9 @@
   const TABLE_ROW_HEIGHT = 150;
   const TABLE_OVERSCAN_ROWS = 8;
   const ROW_NUMBER_COLUMN_KEY = '__row_number__';
+  const MINIMUM_QUANTITY_COLUMN_KEY = 'prop_quantity_min';
+  const SUPPLIER_LEAD_TIME_COLUMN_KEY = '__supplier_delivery_time__';
+  const SUPPLIER_DELIVERY_COLUMN_KEY = '__supplier_delivery__';
   let tableImageObserver = null;
   // The app canvas is deliberately 125% of the viewport and scaled to 80%.
   // Keep DOM geometry used for popovers and resizing in that canvas coordinate space.
@@ -261,8 +265,13 @@
   }
 
   function getTargetColumnsForTable() {
-    // Show all columns in configured order.
-    return getColumnsSorted();
+    // Show all configured columns, then the active supplier's delivery values.
+    const columns = getColumnsSorted();
+    if (!state.config) return columns;
+    return columns.concat([
+      { key: SUPPLIER_LEAD_TIME_COLUMN_KEY, name: 'Срок поставки' },
+      { key: SUPPLIER_DELIVERY_COLUMN_KEY, name: 'Доставка' },
+    ]);
   }
 
   function getExportColumns() {
@@ -437,7 +446,7 @@
             <option value="">Не добавлять</option>
             ${option('mm', 'мм.', dimensionUnit)}
             ${option('cm', 'см.', dimensionUnit)}
-            ${option('meter', 'метр', dimensionUnit)}
+            ${option('meter', 'метра', dimensionUnit)}
           </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
@@ -472,6 +481,7 @@
     if (field === 'lead_time_mode' || field === 'delivery_mode') {
       renderSupplierSettings();
     }
+    renderDataTable();
     markConfigDirty();
   }
 
@@ -517,6 +527,7 @@
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
+    renderDataTable();
     markConfigDirty();
   }
 
@@ -528,6 +539,7 @@
     state.config.selected_supplier = name;
     renderSupplierSettings();
     renderSelectedSupplierBadge();
+    renderDataTable();
     markConfigDirty();
   }
 
@@ -544,6 +556,7 @@
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
+    renderDataTable();
     markConfigDirty();
   }
 
@@ -1109,6 +1122,62 @@
     if (sourceIndex === undefined || sourceIndex === null || sourceIndex < 0 || sourceIndex >= row.length) return '';
     const value = String(row[sourceIndex] ?? '');
     return targetKey === 'parentid_name1' ? mapConfiguredCategory(value) : value;
+  }
+
+  function getSupplierExportRules() {
+    const selected = String(state.config?.selected_supplier || '').trim();
+    const rulesBySupplier = state.config?.supplier_settings || {};
+    if (rulesBySupplier[selected]) return rulesBySupplier[selected];
+    const key = Object.keys(rulesBySupplier).find((name) => name.trim().toLowerCase() === selected.toLowerCase());
+    return key ? rulesBySupplier[key] : {};
+  }
+
+  function getSupplierLeadTimePreview() {
+    const rules = getSupplierExportRules();
+    if (rules.lead_time_mode === 'days') {
+      const days = String(rules.lead_time_days || '').trim();
+      return /^\d+$/.test(days) ? days : '';
+    }
+    if (rules.lead_time_mode !== 'weekday') return '';
+    const weekdays = {
+      sunday: 0, 'воскресенье': 0, 'воскресенья': 0, monday: 1, 'понедельник': 1, 'понедельника': 1,
+      tuesday: 2, 'вторник': 2, 'вторника': 2, wednesday: 3, 'среда': 3, 'среду': 3,
+      thursday: 4, 'четверг': 4, 'четверга': 4, friday: 5, 'пятница': 5, 'пятницу': 5,
+      saturday: 6, 'суббота': 6, 'субботу': 6,
+    };
+    const targetDay = weekdays[String(rules.lead_time_weekday || '').trim().toLowerCase()];
+    if (targetDay === undefined) return '';
+    const date = new Date();
+    date.setDate(date.getDate() + ((targetDay - date.getDay() + 7) % 7));
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    return `${day}.${month}.${date.getFullYear()}`;
+  }
+
+  function getSupplierDeliveryPreview() {
+    const rules = getSupplierExportRules();
+    switch (rules.delivery_mode) {
+      case 'free': return 'Бесплатно';
+      case 'free_from': {
+        const amount = String(rules.free_delivery_from || '').trim();
+        return amount && /^\d+(?:[.,]\d+)?$/.test(amount.replace(/\s+/g, ''))
+          ? `Бесплатно от ${amount} руб.` : '';
+      }
+      case 'paid': {
+        const amount = String(rules.delivery_cost || '').trim();
+        return amount && /^\d+(?:[.,]\d+)?$/.test(amount.replace(/\s+/g, ''))
+          ? `Стоимость доставки ${amount} руб.` : '';
+      }
+      case 'manager': return 'Стоимость доставки уточняйте у менеджера';
+      default: return '';
+    }
+  }
+
+  function getMinimumQuantityValue(row, rowNumber) {
+    const key = String(rowNumber);
+    return Object.prototype.hasOwnProperty.call(state.minimumQuantityOverrides, key)
+      ? String(state.minimumQuantityOverrides[key] ?? '')
+      : getMappedRowValue(row, MINIMUM_QUANTITY_COLUMN_KEY);
   }
 
   function getUniqueFilterValues(targetKey) {
@@ -1766,9 +1835,17 @@
     const barcode = normalizeBarcode(getMappedRowValue(row, 'barcode'));
     const templateSelected = !!getTemplateItem(barcode);
     targets.forEach((col) => {
-      const val = getMappedRowValue(row, col.key);
+      const val = col.key === MINIMUM_QUANTITY_COLUMN_KEY
+        ? getMinimumQuantityValue(row, rowNumber)
+        : (col.key === SUPPLIER_LEAD_TIME_COLUMN_KEY
+          ? getSupplierLeadTimePreview()
+          : (col.key === SUPPLIER_DELIVERY_COLUMN_KEY
+            ? getSupplierDeliveryPreview()
+            : getMappedRowValue(row, col.key)));
       let rendered;
-      if (col.key === 'parentid_name1') {
+      if (col.key === MINIMUM_QUANTITY_COLUMN_KEY) {
+        rendered = `<input class="input minimum-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${escapeHtml(val)}" data-action="minimum-quantity-edit" data-source-row="${rowNumber}" data-preview-index="${previewIndex}" aria-label="Минимальное количество для строки ${rowNumber}" title="Можно изменить минимальное количество для этой строки">`;
+      } else if (col.key === 'parentid_name1') {
         rendered = renderCategoryCell(val, row, rowNumber, previewIndex);
       } else if (col.key === 'name' && val.trim() && state.templateEditMode) {
         const selectedClass = templateSelected ? ' is-selected' : '';
@@ -1889,6 +1966,33 @@
       const modal = document.getElementById('imgModal');
       if (modal && modal._anchorEl === image && modal.contains(event.relatedTarget)) return;
       scheduleImagePreviewClose(modal, 180);
+    });
+
+    tbody.addEventListener('input', (event) => {
+      const input = event.target?.closest?.('[data-action="minimum-quantity-edit"]');
+      if (!input || !tbody.contains(input)) return;
+      const rowNumber = Number(input.getAttribute('data-source-row'));
+      const value = String(input.value || '').trim();
+      if (Number.isInteger(rowNumber) && rowNumber > 0 && (value === '' || /^\d+$/.test(value))) {
+        state.minimumQuantityOverrides[String(rowNumber)] = value;
+      }
+    });
+
+    tbody.addEventListener('change', (event) => {
+      const input = event.target?.closest?.('[data-action="minimum-quantity-edit"]');
+      if (!input || !tbody.contains(input)) return;
+      const rowNumber = Number(input.getAttribute('data-source-row'));
+      if (!Number.isInteger(rowNumber) || rowNumber < 1) return;
+      const value = String(input.value || '').trim();
+      if (value !== '' && (!/^\d+$/.test(value) || Number(value) < 0)) {
+        input.value = getMinimumQuantityValue(
+          state.inspect?.source?.preview_rows?.[Number(input.dataset.previewIndex)] || [],
+          rowNumber,
+        );
+        showToast('Укажите целое неотрицательное количество', 'error');
+        return;
+      }
+      state.minimumQuantityOverrides[String(rowNumber)] = value;
     });
 
     tbody.addEventListener('click', (event) => {
@@ -2226,6 +2330,8 @@
       description: 320,
       prop_warranty: 110,
       prop_quantity_min: 120,
+      [SUPPLIER_LEAD_TIME_COLUMN_KEY]: 140,
+      [SUPPLIER_DELIVERY_COLUMN_KEY]: 220,
       prop_length: 110,
       prop_width: 110,
       prop_height: 110,
@@ -2625,6 +2731,7 @@
     state.categoryPopoverFilterKey = 'parentid_name1';
     state.categoryEditingRow = null;
     state.categoryOverrides = {};
+    state.minimumQuantityOverrides = {};
     state.categoryOptions = [];
     state.categoryOptionsKey = '';
     state.categoryOptionsLoading = false;
@@ -2787,6 +2894,7 @@
       state.categoryPopoverFilterKey = 'parentid_name1';
       state.categoryEditingRow = null;
       state.categoryOverrides = {};
+      state.minimumQuantityOverrides = {};
       state.categoryOptions = [];
       state.categoryOptionsKey = '';
       state.categoryOptionsLoading = false;
@@ -2859,6 +2967,7 @@
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
         category_overrides: state.categoryOverrides,
+        minimum_quantity_overrides: state.minimumQuantityOverrides,
         template_mode: state.templateItems.length > 0,
       };
 

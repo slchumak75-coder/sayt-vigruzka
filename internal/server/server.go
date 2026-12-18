@@ -383,14 +383,15 @@ func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 type convertRequest struct {
-	SourceToken          string            `json:"source_token"`
-	HeaderRow            int               `json:"header_row"`
-	SheetName            string            `json:"sheet_name"`
-	Mapping              map[string]int    `json:"mapping"`
-	IncludeLegend        *bool             `json:"include_legend"`
-	CategoryReplacements map[string]string `json:"category_replacements"`
-	CategoryOverrides    map[int]string    `json:"category_overrides"`
-	TemplateMode         bool              `json:"template_mode"`
+	SourceToken                string            `json:"source_token"`
+	HeaderRow                  int               `json:"header_row"`
+	SheetName                  string            `json:"sheet_name"`
+	Mapping                    map[string]int    `json:"mapping"`
+	IncludeLegend              *bool             `json:"include_legend"`
+	CategoryReplacements       map[string]string `json:"category_replacements"`
+	CategoryOverrides          map[int]string    `json:"category_overrides"`
+	MinimumQuantityOverrides   map[int]string    `json:"minimum_quantity_overrides"`
+	TemplateMode               bool              `json:"template_mode"`
 }
 
 func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
@@ -476,16 +477,17 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	savedPath := outPath
 
 	result, err := converter.Convert(cfg, converter.ConvertRequest{
-		SourcePath:           entry.Path,
-		HeaderRow:            req.HeaderRow,
-		SheetName:            req.SheetName,
-		Mapping:              req.Mapping,
-		OutputPath:           outPath,
-		IncludeLegend:        req.IncludeLegend,
-		CategoryReplacements: req.CategoryReplacements,
-		CategoryOverrides:    req.CategoryOverrides,
-		TemplateMode:         req.TemplateMode,
-		TemplateCategories:   templateCategories,
+		SourcePath:                 entry.Path,
+		HeaderRow:                  req.HeaderRow,
+		SheetName:                  req.SheetName,
+		Mapping:                    req.Mapping,
+		OutputPath:                 outPath,
+		IncludeLegend:              req.IncludeLegend,
+		CategoryReplacements:       req.CategoryReplacements,
+		CategoryOverrides:          req.CategoryOverrides,
+		MinimumQuantityOverrides:   req.MinimumQuantityOverrides,
+		TemplateMode:               req.TemplateMode,
+		TemplateCategories:         templateCategories,
 	})
 	if err != nil {
 		_ = os.Remove(outPath)

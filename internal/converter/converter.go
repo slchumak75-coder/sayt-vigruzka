@@ -55,16 +55,17 @@ type InspectResult struct {
 
 // ConvertRequest is the input for conversion.
 type ConvertRequest struct {
-	SourcePath           string            `json:"source_path"`
-	HeaderRow            int               `json:"header_row"`
-	SheetName            string            `json:"sheet_name"` // empty = first sheet
-	Mapping              map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
-	OutputPath           string            `json:"output_path"`
-	IncludeLegend        *bool             `json:"include_legend"`        // nil = use config default
-	CategoryReplacements map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
-	CategoryOverrides    map[int]string    `json:"category_overrides"`    // worksheet row number -> category (applied to one product)
-	TemplateMode         bool              `json:"template_mode"`
-	TemplateCategories   map[string]string `json:"template_categories,omitempty"` // barcode -> category; also filters rows when TemplateMode is enabled
+	SourcePath                 string            `json:"source_path"`
+	HeaderRow                  int               `json:"header_row"`
+	SheetName                  string            `json:"sheet_name"` // empty = first sheet
+	Mapping                    map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
+	OutputPath                 string            `json:"output_path"`
+	IncludeLegend              *bool             `json:"include_legend"`        // nil = use config default
+	CategoryReplacements       map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
+	CategoryOverrides          map[int]string    `json:"category_overrides"` // worksheet row number -> category (applied to one product)
+	MinimumQuantityOverrides   map[int]string    `json:"minimum_quantity_overrides"` // worksheet row number -> minimum quantity
+	TemplateMode               bool              `json:"template_mode"`
+	TemplateCategories         map[string]string `json:"template_categories,omitempty"` // barcode -> category; also filters rows when TemplateMode is enabled
 }
 
 // ConvertResult is the outcome of conversion.
@@ -381,7 +382,7 @@ func supplierLeadTimeValue(now time.Time, rules config.SupplierExportSettings) s
 			return ""
 		}
 		daysUntil := (int(weekday) - int(now.Weekday()) + 7) % 7
-		return now.AddDate(0, 0, daysUntil).Format("2006-01-02")
+		return now.AddDate(0, 0, daysUntil).Format("02.01.2006")
 	default:
 		return ""
 	}
@@ -453,7 +454,7 @@ func appendDimensionUnit(value, unit string) string {
 	case config.SupplierDimensionCM, "см", "см.":
 		suffix = "см."
 	case config.SupplierDimensionMeter, "м", "м.", "метр", "метра", "метров":
-		suffix = "метр"
+		suffix = "метра"
 	default:
 		return value
 	}
@@ -496,6 +497,7 @@ func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 
 const (
 	noveltyColumnKey          = "prop_new"
+	minimumQuantityColumnKey  = "prop_quantity_min"
 	supplierColumnKey         = "supplier"
 	supplierLeadTimeColumnKey = "supplier_delivery_time"
 	supplierDeliveryCostKey   = "supplier_delivery_cost"
@@ -836,6 +838,14 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				val = supplierLeadTimeValue(exportTime, supplierRules)
 			} else if t.Key == supplierDeliveryCostKey {
 				val = supplierDeliveryCostValue(supplierRules)
+			} else if t.Key == minimumQuantityColumnKey {
+				if override, exists := req.MinimumQuantityOverrides[i+1]; exists {
+					val = override
+				} else if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
+					val = srcRow[srcIdx]
+				} else {
+					continue
+				}
 			} else if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
 				val = srcRow[srcIdx]
 			} else if t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "" {
@@ -945,6 +955,11 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			continue
 		case supplierDeliveryCostKey:
 			if supplierDeliveryCostValue(supplierRules) != "" {
+				mappedCount++
+			}
+			continue
+		case minimumQuantityColumnKey:
+			if (finalMapping[t.Key] >= 0) || len(req.MinimumQuantityOverrides) > 0 {
 				mappedCount++
 			}
 			continue

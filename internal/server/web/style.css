@@ -436,6 +436,11 @@ code {
   max-height: 125px;
   overflow: hidden;
 }
+.minimum-quantity-input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
 /* Keep virtualized rows at a predictable visual height at the compact app scale. */
 .data-table tbody tr.data-row,
 .data-table tbody tr.data-row > td {
