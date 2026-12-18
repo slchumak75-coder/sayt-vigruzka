@@ -39,8 +39,9 @@ type Mapping struct {
 	TargetName   string `json:"target_name"`
 	TargetOrder  int    `json:"target_order"`
 	Enabled      bool   `json:"enabled"`
-	SourceIndex  int    `json:"source_index"`  // -1 if not mapped
-	SourceHeader string `json:"source_header"` // empty if not mapped
+	SourceIndex   int    `json:"source_index"`  // -1 if not mapped
+	SourceIndices []int  `json:"source_indices,omitempty"`
+	SourceHeader  string `json:"source_header"` // empty if not mapped
 	SourceLetter string `json:"source_letter"` // empty if not mapped
 	Auto         bool   `json:"auto"`          // true if mapped automatically
 }
@@ -59,6 +60,7 @@ type ConvertRequest struct {
 	HeaderRow                  int               `json:"header_row"`
 	SheetName                  string            `json:"sheet_name"` // empty = first sheet
 	Mapping                    map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
+	CompositeMapping           map[string][]int  `json:"composite_mapping,omitempty"` // target key -> ordered source indices
 	OutputPath                 string            `json:"output_path"`
 	IncludeLegend              *bool             `json:"include_legend"`        // nil = use config default
 	CategoryReplacements       map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
@@ -80,6 +82,26 @@ type ConvertResult struct {
 
 // Inspect reads a source XLSX file and suggests mapping based on config.
 func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName string) (*InspectResult, error) {
+	return InspectForSupplier(sourcePath, cfg, headerRow, sheetName, "")
+}
+
+// InspectForSupplier applies the saved source-column profile after auto-mapping.
+func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, sheetName, supplierName string) (*InspectResult, error) {
+	profile := cfg.SupplierImportProfileFor(supplierName)
+	if len(profile.Aliases) > 0 {
+		cfg.Columns = append([]config.Column(nil), cfg.Columns...)
+		for i := range cfg.Columns {
+			if aliases, exists := profile.Aliases[cfg.Columns[i].Key]; exists {
+				cfg.Columns[i].Aliases = append([]string(nil), aliases...)
+			}
+		}
+	}
+	if headerRow < 1 && profile.HeaderRow > 0 {
+		headerRow = profile.HeaderRow
+	}
+	if strings.TrimSpace(sheetName) == "" && profile.SheetName != "" {
+		sheetName = profile.SheetName
+	}
 	if headerRow < 1 {
 		headerRow = cfg.Settings.HeaderRow
 	}
@@ -268,6 +290,41 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 			}
 		}
 		mappingByKey[t.Key] = m
+	}
+
+	// Explicit supplier source-column selections override inferred matches.
+	for key, refs := range profile.Columns {
+		m, ok := mappingByKey[key]
+		if !ok {
+			continue
+		}
+		indices := resolveSupplierColumnRefs(refs, info.Columns)
+		m.SourceIndices = indices
+		m.SourceIndex = -1
+		m.SourceHeader = ""
+		m.SourceLetter = ""
+		m.Auto = false
+		if len(indices) > 0 {
+			m.SourceIndex = indices[0]
+			m.SourceHeader = info.Columns[indices[0]].Header
+			m.SourceLetter = info.Columns[indices[0]].Letter
+		}
+		for _, index := range indices {
+			usedSources[index] = key
+		}
+		mappingByKey[key] = m
+	}
+	for index := range usedSources {
+		delete(usedSources, index)
+	}
+	for key, mapping := range mappingByKey {
+		indices := mapping.SourceIndices
+		if indices == nil && mapping.SourceIndex >= 0 {
+			indices = []int{mapping.SourceIndex}
+		}
+		for _, index := range indices {
+			usedSources[index] = key
+		}
 	}
 
 	// Return mapping in display order (all columns sorted by order).
@@ -510,6 +567,36 @@ func appendWeightUnit(value, unit string) string {
 	return value + " " + suffix
 }
 
+func resolveSupplierColumnRefs(refs []config.SupplierSourceColumn, sourceCols []SourceColumn) []int {
+	indices := make([]int, 0, len(refs))
+	seen := make(map[int]bool, len(refs))
+	for _, ref := range refs {
+		index := -1
+		if strings.TrimSpace(ref.Header) == "" {
+			if ref.Index >= 0 && ref.Index < len(sourceCols) {
+				index = ref.Index
+			}
+		} else {
+			want := config.NormalizeHeader(ref.Header)
+			if ref.Index >= 0 && ref.Index < len(sourceCols) && config.NormalizeHeader(sourceCols[ref.Index].Header) == want {
+				index = ref.Index
+			} else {
+				for _, source := range sourceCols {
+					if config.NormalizeHeader(source.Header) == want {
+						index = source.Index
+						break
+					}
+				}
+			}
+		}
+		if index >= 0 && !seen[index] {
+			seen[index] = true
+			indices = append(indices, index)
+		}
+	}
+	return indices
+}
+
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
 	// match against key
 	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
@@ -569,6 +656,20 @@ func rowHasContent(row []string) bool {
 		}
 	}
 	return false
+}
+
+func composeSourceValue(row []string, indices []int) string {
+	parts := make([]string, 0, len(indices))
+	for _, index := range indices {
+		if index < 0 || index >= len(row) {
+			continue
+		}
+		value := strings.TrimSpace(row[index])
+		if value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // UniqueColumnValues returns distinct non-empty values from a source worksheet column,
@@ -812,6 +913,13 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		Font:      &excelize.Font{Bold: true},
 		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
 	})
+	descriptionStyle, _ := out.NewStyle(&excelize.Style{
+		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+	})
+	descriptionNoveltyStyle, _ := out.NewStyle(&excelize.Style{
+		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"#FFF2CC"}},
+		Alignment: &excelize.Alignment{Vertical: "top", WrapText: true},
+	})
 	legendKeyStyle, _ := out.NewStyle(&excelize.Style{
 		Font: &excelize.Font{Bold: false},
 	})
@@ -871,6 +979,8 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				val = supplierLeadTimeValue(exportTime, supplierRules)
 			} else if t.Key == supplierDeliveryCostKey {
 				val = supplierDeliveryCostValue(supplierRules)
+			} else if sourceIndices, composite := req.CompositeMapping[t.Key]; composite {
+				val = composeSourceValue(srcRow, sourceIndices)
 			} else if t.Key == minimumQuantityColumnKey {
 				if override, exists := req.MinimumQuantityOverrides[i+1]; exists {
 					val = override
@@ -918,12 +1028,24 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			// Use SetCellStr to preserve values exactly (barcodes, dates, decimals with comma).
 			_ = out.SetCellStr(outSheetName, cell, val)
 		}
-		if isNoveltyRow(srcRow, noveltySourceIndex) {
+		noveltyRow := isNoveltyRow(srcRow, noveltySourceIndex)
+		if noveltyRow {
 			startCell, _ := excelize.CoordinatesToCellName(1, outRow)
 			endCell, _ := excelize.CoordinatesToCellName(len(targets), outRow)
 			if err := out.SetCellStyle(outSheetName, startCell, endCell, noveltyRowStyle); err != nil {
 				return nil, fmt.Errorf("highlight novelty row %d: %w", i+1, err)
 			}
+		}
+		for colIdx, target := range targets {
+			if _, composite := req.CompositeMapping[target.Key]; !composite {
+				continue
+			}
+			cell, _ := excelize.CoordinatesToCellName(colIdx+1, outRow)
+			style := descriptionStyle
+			if noveltyRow {
+				style = descriptionNoveltyStyle
+			}
+			_ = out.SetCellStyle(outSheetName, cell, cell, style)
 		}
 		outRow++
 		rowsConverted++

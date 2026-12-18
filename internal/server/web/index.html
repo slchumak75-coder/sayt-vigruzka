@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>&#8203;</title>
-  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.39">
+  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.40">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -15,7 +15,7 @@
           <div class="brand-mark">XLSX</div>
           <div class="brand-heading">
             <h1>Конвертер выгрузки для сайта</h1>
-            <span class="release-number">0.12.39</span>
+            <span class="release-number">0.12.40</span>
           </div>
         </div>
         <div class="header-status" id="headerStatus">
@@ -64,7 +64,6 @@
     <main class="main">
       <nav class="tabs">
         <button class="tab active" data-tab="table">Таблица</button>
-        <button class="tab" data-tab="settings">Настройка загрузки</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
         <button class="tab" data-tab="categories">Настройка категории</button>
         <button class="tab" data-tab="stock">Настройка остатков</button>
@@ -105,7 +104,11 @@
               <div class="settings-toolbar">
                 <div class="settings-toolbar-left">
                   <div class="settings-title">Настройка загрузки</div>
-                  <div class="muted">Настройте порядок (число №), названия и синонимы столбцов для загрузки/отображения. Изменения сохраняются автоматически.</div>
+                  <div class="muted" id="settingsSupplierContext">Выберите поставщика в разделе «Настройка поставщиков» — правила загрузки сохраняются отдельно для каждого.</div>
+                  <div class="supplier-import-actions">
+                    <button type="button" class="btn btn-secondary btn-small" id="btnLoadImportSample">Загрузить пример файла</button>
+                    <span class="muted small-note">После загрузки выберите исходные столбцы для каждого поля; для характеристик можно выбрать несколько.</span>
+                  </div>
                 </div>
               </div>
 
@@ -115,8 +118,9 @@
                     <thead>
                     <tr>
                       <th class="col-num">№</th>
-                      <th class="col-name">Название столбца</th>
-                      <th class="col-aliases">Синонимы (варианты названий во входном файле)</th>
+                      <th class="col-name">Название поля</th>
+                      <th class="col-source-columns">Столбцы источника</th>
+                      <th class="col-aliases">Синонимы</th>
                     </tr>
                     </thead>
                     <tbody id="settingsBody">
@@ -252,6 +256,7 @@
                     <th class="col-supplier-unit">Ед. измерения</th>
                     <th class="col-supplier-weight">Вес брутто</th>
                     <th class="col-supplier-select">Активный</th>
+                    <th class="col-supplier-import">Загрузка</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>
                   <tbody id="supplierSettingsBody"></tbody>

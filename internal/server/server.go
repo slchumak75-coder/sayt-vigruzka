@@ -322,8 +322,12 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sheetName := strings.TrimSpace(r.FormValue("sheet_name"))
+	supplierName := strings.TrimSpace(r.FormValue("supplier_name"))
+	if supplierName == "" {
+		supplierName = cfg.SelectedSupplier
+	}
 
-	result, err := converter.Inspect(savePath, cfg, headerRow, sheetName)
+	result, err := converter.InspectForSupplier(savePath, cfg, headerRow, sheetName, supplierName)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Ошибка чтения файла: " + err.Error()})
 		return
@@ -387,6 +391,7 @@ type convertRequest struct {
 	HeaderRow                  int               `json:"header_row"`
 	SheetName                  string            `json:"sheet_name"`
 	Mapping                    map[string]int    `json:"mapping"`
+	CompositeMapping           map[string][]int  `json:"composite_mapping"`
 	IncludeLegend              *bool             `json:"include_legend"`
 	CategoryReplacements       map[string]string `json:"category_replacements"`
 	CategoryOverrides          map[int]string    `json:"category_overrides"`
@@ -481,6 +486,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		HeaderRow:                  req.HeaderRow,
 		SheetName:                  req.SheetName,
 		Mapping:                    req.Mapping,
+		CompositeMapping:           req.CompositeMapping,
 		OutputPath:                 outPath,
 		IncludeLegend:              req.IncludeLegend,
 		CategoryReplacements:       req.CategoryReplacements,

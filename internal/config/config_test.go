@@ -101,6 +101,11 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 		"поставщик а": {LeadTimeMode: " WEEKDAY ", LeadTimeWeekday: " Thursday ", DeliveryMode: " FREE_FROM ", FreeDeliveryFrom: " 500 ", DimensionUnit: "мм.", WeightUnit: " КГ. "},
 		"Удалённый поставщик": {DeliveryMode: SupplierDeliveryFree},
 	}
+	cfg.SupplierImportProfiles = map[string]SupplierImportProfile{
+		"ПОСТАВЩИК А": {HeaderRow: 2, SheetName: "Товары", Columns: map[string][]SupplierSourceColumn{
+			"description_short": {{Index: 3, Header: "Материал"}, {Index: 5, Header: "Размер"}},
+		}, Aliases: map[string][]string{"name": {"Имя товара", "Наименование поставщика"}}},
+	}
 	cfg.Normalize()
 
 	if cfg.StockSettings.ZeroReplacement != "нет" || cfg.StockSettings.NonZeroReplacement != "в наличии" || cfg.StockSettings.DaysThreshold != 4 || cfg.StockSettings.BelowThresholdReplacement != "скоро" || cfg.StockSettings.AtOrAboveReplacement != "под заказ" {
@@ -130,6 +135,10 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 	}
 	if loaded.SupplierSettings["Поставщик А"].DeliveryMode != SupplierDeliveryFreeFrom || loaded.SupplierSettings["Поставщик А"].DimensionUnit != SupplierDimensionMM || loaded.SupplierSettings["Поставщик А"].WeightUnit != SupplierWeightKilogram {
 		t.Fatalf("per-supplier export settings did not survive round trip: %+v", loaded.SupplierSettings)
+	}
+	profile := loaded.SupplierImportProfileFor("поставщик а")
+	if profile.HeaderRow != 2 || profile.SheetName != "Товары" || len(profile.Columns["description_short"]) != 2 || profile.Columns["description_short"][1].Index != 5 || len(profile.Aliases["name"]) != 2 {
+		t.Fatalf("supplier import profile did not survive normalization/round trip: %+v", profile)
 	}
 }
 

@@ -717,9 +717,14 @@ code {
 }
 .settings-table .col-export-check { width: 110px; min-width: 110px; text-align: center; }
 .settings-table .col-num { width: 64px; min-width: 64px; text-align: center; }
-.settings-table .col-name { width: 280px; min-width: 180px; }
+.settings-table .col-name { width: 240px; min-width: 180px; }
 .settings-table .col-key { width: 220px; min-width: 140px; }
-.settings-table .col-aliases { min-width: 320px; }
+.settings-table .col-source-columns { width: 360px; min-width: 300px; }
+.settings-table .col-aliases { width: 140px; min-width: 120px; text-align: center; }
+.import-source-cell { display: flex; flex-direction: column; gap: 4px; }
+.import-source-select { width: 100%; min-width: 220px; }
+.import-source-multiple { min-height: 92px; }
+.supplier-import-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .settings-table .col-enabled { width: 56px; min-width: 56px; text-align: center; }
 .settings-table .col-actions { width: 90px; min-width: 90px; text-align: center; }
 
@@ -775,7 +780,7 @@ code {
 .stock-rule-row .input { width: 100%; min-width: 0; }
 #supplierSettingsTable {
   width: 100%;
-  min-width: 1080px;
+  min-width: 1240px;
   table-layout: fixed;
 }
 #supplierSettingsTable .col-supplier-name { width: 15%; }
@@ -783,7 +788,9 @@ code {
 #supplierSettingsTable .col-supplier-unit { width: 10%; }
 #supplierSettingsTable .col-supplier-weight { width: 100px; }
 #supplierSettingsTable .col-supplier-select { width: 100px; text-align: center; }
+#supplierSettingsTable .col-supplier-import { width: 120px; text-align: center; }
 #supplierSettingsTable .col-supplier-actions { width: 70px; text-align: center; }
+.supplier-import-config-btn { white-space: nowrap; }
 .supplier-rule-stack { display: flex; flex-direction: column; gap: 6px; }
 .supplier-setting-control { width: 100%; min-width: 0; font-size: 12px; }
 .supplier-rule-value.hidden { display: none; }

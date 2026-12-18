@@ -149,6 +149,20 @@ const (
 	SupplierWeightKilogram = "kg"
 )
 
+// SupplierImportProfile stores the source columns selected for a supplier's file format.
+// References keep both the source index and header so a profile survives column reordering.
+type SupplierImportProfile struct {
+	HeaderRow int                               `json:"header_row,omitempty"`
+	SheetName string                            `json:"sheet_name,omitempty"`
+	Columns   map[string][]SupplierSourceColumn `json:"columns,omitempty"`
+	Aliases   map[string][]string               `json:"aliases,omitempty"`
+}
+
+type SupplierSourceColumn struct {
+	Index  int    `json:"index"`
+	Header string `json:"header,omitempty"`
+}
+
 // Config is the full application configuration.
 type Config struct {
 	Version          int               `json:"version"`
@@ -157,8 +171,9 @@ type Config struct {
 	StockSettings    StockSettings     `json:"stock_settings,omitempty"`
 	Suppliers        []string                          `json:"suppliers,omitempty"`
 	SelectedSupplier string                            `json:"selected_supplier,omitempty"`
-	SupplierSettings map[string]SupplierExportSettings `json:"supplier_settings,omitempty"`
-	Settings         Settings                          `json:"settings"`
+	SupplierSettings       map[string]SupplierExportSettings `json:"supplier_settings,omitempty"`
+	SupplierImportProfiles map[string]SupplierImportProfile  `json:"supplier_import_profiles,omitempty"`
+	Settings               Settings                          `json:"settings"`
 }
 
 var mu sync.RWMutex
@@ -467,6 +482,66 @@ func (c *Config) Normalize() {
 	}
 	c.SupplierSettings = cleanSupplierSettings
 
+	cleanImportProfiles := make(map[string]SupplierImportProfile, len(c.SupplierImportProfiles))
+	for _, supplier := range c.Suppliers {
+		profile, exists := c.SupplierImportProfiles[supplier]
+		if !exists {
+			for name, candidate := range c.SupplierImportProfiles {
+				if strings.EqualFold(strings.TrimSpace(name), supplier) {
+					profile = candidate
+					exists = true
+					break
+				}
+			}
+		}
+		if !exists {
+			continue
+		}
+		if profile.HeaderRow < 1 {
+			profile.HeaderRow = 0
+		}
+		profile.SheetName = strings.TrimSpace(profile.SheetName)
+		columns := make(map[string][]SupplierSourceColumn, len(profile.Columns))
+		for key, refs := range profile.Columns {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			cleanRefs := make([]SupplierSourceColumn, 0, len(refs))
+			for _, ref := range refs {
+				if ref.Index < 0 {
+					continue
+				}
+				ref.Header = strings.TrimSpace(ref.Header)
+				cleanRefs = append(cleanRefs, ref)
+			}
+			columns[key] = cleanRefs
+		}
+		profile.Columns = columns
+		aliases := make(map[string][]string, len(profile.Aliases))
+		for key, values := range profile.Aliases {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			cleanValues := make([]string, 0, len(values))
+			seenAliases := make(map[string]bool, len(values))
+			for _, value := range values {
+				value = strings.TrimSpace(value)
+				normalized := NormalizeAlias(value)
+				if value == "" || seenAliases[normalized] {
+					continue
+				}
+				seenAliases[normalized] = true
+				cleanValues = append(cleanValues, value)
+			}
+			aliases[key] = cleanValues
+		}
+		profile.Aliases = aliases
+		cleanImportProfiles[supplier] = profile
+	}
+	c.SupplierImportProfiles = cleanImportProfiles
+
 	// Stable sort by order, then normalize to sequential 1..N.
 	sort.SliceStable(c.Columns, func(i, j int) bool {
 		if c.Columns[i].Order != c.Columns[j].Order {
@@ -515,6 +590,20 @@ func (c Config) SupplierSettingsFor(name string) SupplierExportSettings {
 		}
 	}
 	return SupplierExportSettings{}
+}
+
+// SupplierImportProfileFor returns the upload profile for a supplier, case-insensitively.
+func (c Config) SupplierImportProfileFor(name string) SupplierImportProfile {
+	name = strings.TrimSpace(name)
+	if profile, ok := c.SupplierImportProfiles[name]; ok {
+		return profile
+	}
+	for supplier, profile := range c.SupplierImportProfiles {
+		if strings.EqualFold(strings.TrimSpace(supplier), name) {
+			return profile
+		}
+	}
+	return SupplierImportProfile{}
 }
 
 // Path returns the default config path (next to the executable).

@@ -6,6 +6,9 @@
     sourceToken: null,
     inspect: null,        // InspectResult
     mapping: {},          // target_key -> source index (int, -1 = none)
+    compositeMapping: {}, // target_key -> ordered source indices for combined fields
+    importSettingsSupplier: '',
+    inspectSupplier: '',
     lastFile: null,
     lastOutputId: null,
     mailConfigured: false,
@@ -327,12 +330,95 @@
     renderDataTable();
   }
 
+  function getSupplierImportProfile(name, create = false) {
+    if (!state.config) return {};
+    const profiles = state.config.supplier_import_profiles || (create ? (state.config.supplier_import_profiles = {}) : {});
+    if (profiles[name]) return profiles[name];
+    const existing = Object.keys(profiles).find((key) => key.trim().toLowerCase() === String(name || '').trim().toLowerCase());
+    if (existing) return profiles[existing];
+    if (!create) return {};
+    return (profiles[name] = { columns: {} });
+  }
+
+  function getCurrentImportSourceColumns(name) {
+    return state.inspect && String(state.inspectSupplier || '').trim().toLowerCase() === String(name || '').trim().toLowerCase()
+      ? (state.inspect.source?.columns || []) : [];
+  }
+
+  function resolveSavedImportIndices(refs, columns) {
+    const resolved = [];
+    (Array.isArray(refs) ? refs : []).forEach((ref) => {
+      let index = -1;
+      if (String(ref?.header || '').trim()) {
+        const exact = columns.find((column) => Number(column.index) === Number(ref.index)
+          && normalizeForCompare(column.header) === normalizeForCompare(ref.header));
+        const byHeader = exact || columns.find((column) => normalizeForCompare(column.header) === normalizeForCompare(ref.header));
+        if (byHeader) index = Number(byHeader.index);
+      } else if (Number.isInteger(Number(ref?.index)) && columns.some((column) => Number(column.index) === Number(ref.index))) {
+        index = Number(ref.index);
+      }
+      if (index >= 0 && !resolved.includes(index)) resolved.push(index);
+    });
+    return resolved;
+  }
+
+  function onSupplierImportColumnChange(event) {
+    const select = event.currentTarget;
+    const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+    if (!supplierName || !state.inspect || !state.config) return;
+    const key = String(select.dataset.importTarget || '');
+    const profile = getSupplierImportProfile(supplierName, true);
+    profile.columns = profile.columns || {};
+    profile.header_row = Number(state.inspect.source?.header_row) || 1;
+    profile.sheet_name = String(state.inspect.source?.sheet_name || '');
+    const indices = select.multiple
+      ? Array.from(select.selectedOptions).map((option) => Number(option.value)).filter((index) => Number.isInteger(index) && index >= 0)
+      : (Number(select.value) >= 0 ? [Number(select.value)] : []);
+    const sourceColumns = getCurrentImportSourceColumns(supplierName);
+    profile.columns[key] = indices.map((index) => {
+      const source = sourceColumns.find((column) => Number(column.index) === index);
+      return { index, header: String(source?.header || '') };
+    });
+    state.mapping[key] = indices.length ? indices[0] : -1;
+    if (key === 'description_short' || key === 'description') state.compositeMapping[key] = indices;
+    markConfigDirty();
+    renderDataTable();
+    renderConfig();
+  }
+
   function renderConfig() {
     const cfg = state.config;
     if (!cfg) return;
     const tbody = $('settingsBody');
     const cols = getColumnsSorted();
+    const supplierName = String(state.importSettingsSupplier || cfg.selected_supplier || '').trim();
+    const sourceColumns = getCurrentImportSourceColumns(supplierName);
+    const profile = getSupplierImportProfile(supplierName);
+    const context = document.getElementById('settingsSupplierContext');
+    if (context) {
+      context.textContent = supplierName
+        ? `Профиль загрузки: ${supplierName}. Настройки источника независимы от других поставщиков.`
+        : 'Сначала добавьте и выберите поставщика в разделе «Настройка поставщиков».';
+    }
+    const sampleButton = document.getElementById('btnLoadImportSample');
+    if (sampleButton) sampleButton.disabled = !supplierName;
     tbody.innerHTML = cols.map((col) => {
+      const multi = col.key === 'description_short' || col.key === 'description';
+      let selectedIndices = [];
+      if (Object.prototype.hasOwnProperty.call(profile.columns || {}, col.key)) {
+        selectedIndices = resolveSavedImportIndices(profile.columns[col.key], sourceColumns);
+      } else if (multi && Array.isArray(state.compositeMapping[col.key])) {
+        selectedIndices = state.compositeMapping[col.key];
+      } else if (Number(state.mapping[col.key]) >= 0) {
+        selectedIndices = [Number(state.mapping[col.key])];
+      }
+      const options = sourceColumns.map((source) => {
+        const label = `${source.letter || ''} · ${String(source.header || '').trim() || '(без заголовка)'}`;
+        return `<option value="${Number(source.index)}" ${selectedIndices.includes(Number(source.index)) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+      const sourceSelector = multi
+        ? `<select class="input import-source-select import-source-multiple" multiple size="4" data-import-target="${escapeHtml(col.key)}" aria-label="Столбцы источника для ${escapeHtml(col.name)}" ${sourceColumns.length ? '' : 'disabled'}>${options}</select><span class="muted small-note">Можно выбрать несколько; они объединяются с новой строки.</span>`
+        : `<select class="input import-source-select" data-import-target="${escapeHtml(col.key)}" aria-label="Столбец источника для ${escapeHtml(col.name)}" ${sourceColumns.length ? '' : 'disabled'}><option value="-1">${sourceColumns.length ? 'Авто / не выбрано' : 'Сначала загрузите файл'}</option>${options}</select>`;
       return `
         <tr data-key="${escapeHtml(col.key)}">
           <td style="text-align:center;">
@@ -341,6 +427,7 @@
           <td>
             <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
           </td>
+          <td><div class="import-source-cell">${sourceSelector}</div></td>
           <td>
             <div class="alias-cell">
               <button class="btn btn-secondary btn-small alias-edit-btn" data-action="edit-aliases">Синонимы…</button>
@@ -350,6 +437,9 @@
       `;
     }).join('');
 
+    tbody.querySelectorAll('[data-import-target]').forEach(select => {
+      select.addEventListener('change', onSupplierImportColumnChange);
+    });
     tbody.querySelectorAll('tr[data-key]').forEach(tr => {
       tr.querySelectorAll('[data-field]').forEach(input => {
         input.addEventListener('change', onColumnFieldChange);
@@ -455,10 +545,11 @@
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
+          <td style="text-align:center"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настроить</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="7" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
@@ -468,6 +559,9 @@
     });
     tbody.querySelectorAll('[data-action="select-supplier"]').forEach((button) => {
       button.addEventListener('click', onSelectSupplier);
+    });
+    tbody.querySelectorAll('[data-action="configure-import"]').forEach((button) => {
+      button.addEventListener('click', onConfigureSupplierImport);
     });
     tbody.querySelectorAll('[data-action="remove-supplier"]').forEach((button) => {
       button.addEventListener('click', onRemoveSupplier);
@@ -528,13 +622,33 @@
       supplierSettings[next] = supplierSettings[previous];
       delete supplierSettings[previous];
     }
+    const importProfiles = state.config.supplier_import_profiles || (state.config.supplier_import_profiles = {});
+    if (importProfiles[previous]) {
+      importProfiles[next] = importProfiles[previous];
+      delete importProfiles[previous];
+    }
+    if (String(state.importSettingsSupplier || '').toLowerCase() === String(previous).toLowerCase()) state.importSettingsSupplier = next;
     if (String(state.config.selected_supplier || '').toLowerCase() === String(previous).toLowerCase()) {
       state.config.selected_supplier = next;
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     renderDataTable();
+    renderConfig();
     markConfigDirty();
+  }
+
+  function onConfigureSupplierImport(event) {
+    const row = event.currentTarget.closest('[data-supplier-index]');
+    const index = Number(row?.getAttribute('data-supplier-index'));
+    const name = state.config?.suppliers?.[index];
+    if (!name) return;
+    state.importSettingsSupplier = name;
+    renderConfig();
+    switchTab('settings');
+    if (!getCurrentImportSourceColumns(name).length) {
+      showToast('Загрузите пример файла этого поставщика, затем выберите исходные столбцы.', 'warn');
+    }
   }
 
   function onSelectSupplier(event) {
@@ -543,9 +657,11 @@
     const name = state.config?.suppliers?.[index];
     if (!name) return;
     state.config.selected_supplier = name;
+    state.importSettingsSupplier = name;
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     renderDataTable();
+    renderConfig();
     markConfigDirty();
   }
 
@@ -557,12 +673,15 @@
     if (!confirm('Удалить поставщика «' + name + '»?')) return;
     state.config.suppliers.splice(index, 1);
     if (state.config.supplier_settings) delete state.config.supplier_settings[name];
+    if (state.config.supplier_import_profiles) delete state.config.supplier_import_profiles[name];
+    if (String(state.importSettingsSupplier || '').toLowerCase() === String(name).toLowerCase()) state.importSettingsSupplier = '';
     if (String(state.config.selected_supplier || '').toLowerCase() === String(name).toLowerCase()) {
       state.config.selected_supplier = '';
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     renderDataTable();
+    renderConfig();
     markConfigDirty();
   }
 
@@ -903,9 +1022,16 @@
     if (!state.config) return;
     const col = state.config.columns.find(c => c.key === targetKey);
     if (!col) return;
+    if (state.importSettingsSupplier) {
+      const profile = getSupplierImportProfile(state.importSettingsSupplier, true);
+      profile.aliases = profile.aliases || {};
+      if (!Object.prototype.hasOwnProperty.call(profile.aliases, targetKey)) {
+        profile.aliases[targetKey] = [...(Array.isArray(col.aliases) ? col.aliases : [])];
+      }
+    }
     state.aliasEditorTargetKey = targetKey;
     state.aliasEditorCategoryIndex = null;
-    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key);
+    $('aliasPopoverSubtitle').textContent = 'Столбец: ' + (col.name || col.key) + (state.importSettingsSupplier ? ' · поставщик: ' + state.importSettingsSupplier : ' · общие правила');
     $('aliasNewInput').placeholder = 'Новый синоним (название колонки во входном файле)';
     renderAliasList();
     $('aliasPopover').classList.remove('hidden');
@@ -932,7 +1058,17 @@
       return state.config.category_mappings?.[state.aliasEditorCategoryIndex] || null;
     }
     if (!state.aliasEditorTargetKey) return null;
-    return state.config.columns.find(c => c.key === state.aliasEditorTargetKey) || null;
+    const column = state.config.columns.find(c => c.key === state.aliasEditorTargetKey);
+    if (!column) return null;
+    if (state.importSettingsSupplier) {
+      const profile = getSupplierImportProfile(state.importSettingsSupplier, true);
+      profile.aliases = profile.aliases || {};
+      if (!Object.prototype.hasOwnProperty.call(profile.aliases, column.key)) {
+        profile.aliases[column.key] = [...(Array.isArray(column.aliases) ? column.aliases : [])];
+      }
+      return { key: column.key, name: column.name, aliases: profile.aliases[column.key] };
+    }
+    return column;
   }
 
   function commitAliasInputs() {
@@ -1124,6 +1260,12 @@
   }
 
   function getMappedRowValue(row, targetKey) {
+    if (Object.prototype.hasOwnProperty.call(state.compositeMapping, targetKey)) {
+      return state.compositeMapping[targetKey]
+        .map((index) => String(row[index] ?? '').trim())
+        .filter(Boolean)
+        .join('\n');
+    }
     const sourceIndex = state.mapping[targetKey];
     if (sourceIndex === undefined || sourceIndex === null || sourceIndex < 0 || sourceIndex >= row.length) return '';
     const value = String(row[sourceIndex] ?? '');
@@ -2738,8 +2880,10 @@
     closeCategoryPopover();
     state.sourceToken = null;
     state.inspect = null;
+    state.inspectSupplier = '';
     state.lastFile = null;
     state.mapping = {};
+    state.compositeMapping = {};
     state.categoryFilter = '';
     state.importerFilter = '';
     state.noveltyOnly = false;
@@ -2846,6 +2990,15 @@
 
   function initUpload() {
     $('btnLoad').addEventListener('click', () => $('fileInput').click());
+    const loadImportSample = document.getElementById('btnLoadImportSample');
+    if (loadImportSample) loadImportSample.addEventListener('click', () => {
+      const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+      if (!supplierName) {
+        showToast('Сначала выберите поставщика.', 'error');
+        return;
+      }
+      $('fileInput').click();
+    });
     $('fileInput').addEventListener('change', () => {
       const f = $('fileInput').files && $('fileInput').files[0];
       if (f) handleFile(f);
@@ -2859,11 +3012,14 @@
   }
 
   function getHeaderRow() {
+    const profileName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+    const profileRow = Number(getSupplierImportProfile(profileName).header_row);
     const el = $('headerRowInput');
     if (el) {
       const v = parseInt(el.value, 10);
       if (v > 0) return v;
     }
+    if (profileRow > 0) return profileRow;
     if (state.config && state.config.settings && state.config.settings.header_row > 0) {
       return state.config.settings.header_row;
     }
@@ -2872,7 +3028,9 @@
 
   function getSelectedSheet() {
     const el = $('sheetSelect');
-    return el ? (el.value || '') : '';
+    if (el && el.value) return el.value;
+    const profileName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+    return String(getSupplierImportProfile(profileName).sheet_name || '');
   }
 
   async function handleFile(file, isReinspect = false) {
@@ -2889,10 +3047,13 @@
         try { await loadTemplate(); }
         catch (templateError) { showToast('Не удалось загрузить сохранённый шаблон: ' + templateError.message, 'error'); }
       }
+      await flushConfigSave({ silent: true });
       $('fileBadge').innerHTML = '<strong>Файл:</strong> ' + escapeHtml(name) + ' <span class="muted">(загрузка...)</span>';
 
       const form = new FormData();
       form.append('file', file);
+      const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+      if (supplierName) form.append('supplier_name', supplierName);
       const headerRow = getHeaderRow();
       form.append('header_row', String(headerRow));
       const sheet = getSelectedSheet();
@@ -2901,6 +3062,7 @@
       const res = await api('/api/inspect', { method: 'POST', body: form });
       state.sourceToken = res.source_token;
       state.inspect = res.result;
+      state.inspectSupplier = supplierName;
       state.templatePreview = false;
       updateTemplateToolbar();
       state.categoryFilter = '';
@@ -2917,6 +3079,7 @@
       state.categoryOptionsLoading = false;
       state.categoryRequest++;
       applyInspectResult(res.result);
+      renderConfig();
       switchTab('table');
       showToast('Файл загружен. Столбцы сопоставлены по правилам.', 'success');
     } catch (err) {
@@ -2955,8 +3118,15 @@
 
     // Mapping
     state.mapping = {};
+    state.compositeMapping = {};
     (result.mapping || []).forEach(m => {
-      state.mapping[m.target_key] = (m.source_index !== undefined && m.source_index !== null) ? m.source_index : -1;
+      const index = (m.source_index !== undefined && m.source_index !== null) ? m.source_index : -1;
+      state.mapping[m.target_key] = index;
+      if (m.target_key === 'description_short' || m.target_key === 'description') {
+        state.compositeMapping[m.target_key] = Array.isArray(m.source_indices)
+          ? m.source_indices.map(Number).filter(value => Number.isInteger(value) && value >= 0)
+          : (index >= 0 ? [index] : []);
+      }
     });
 
     renderDataTable();
@@ -2965,6 +3135,11 @@
   async function doConvert() {
     if (!state.sourceToken) {
       showToast('Сначала загрузите исходный файл', 'error');
+      return;
+    }
+    const activeSupplier = String(state.config?.selected_supplier || '').trim();
+    if (state.inspectSupplier && activeSupplier && state.inspectSupplier.toLowerCase() !== activeSupplier.toLowerCase()) {
+      showToast('Файл настроен для поставщика «' + state.inspectSupplier + '». Выберите его активным или загрузите файл заново.', 'error');
       return;
     }
     try {
@@ -2983,6 +3158,7 @@
         header_row: getHeaderRow(),
         sheet_name: getSelectedSheet(),
         mapping: state.mapping,
+        composite_mapping: state.compositeMapping,
         category_overrides: state.categoryOverrides,
         minimum_quantity_overrides: state.minimumQuantityOverrides,
         template_mode: state.templateItems.length > 0,
@@ -3017,6 +3193,25 @@
       return;
     }
     const sourceCols = state.inspect.source.columns || [];
+    if (state.importSettingsSupplier) {
+      const profile = getSupplierImportProfile(state.importSettingsSupplier, true);
+      profile.columns = profile.columns || {};
+      profile.header_row = Number(state.inspect.source.header_row) || 1;
+      profile.sheet_name = String(state.inspect.source.sheet_name || '');
+      state.config.columns.forEach((column) => {
+        const indices = Array.isArray(state.compositeMapping[column.key])
+          ? state.compositeMapping[column.key]
+          : (Number(state.mapping[column.key]) >= 0 ? [Number(state.mapping[column.key])] : []);
+        profile.columns[column.key] = indices.map((index) => {
+          const source = sourceCols.find((item) => Number(item.index) === Number(index));
+          return { index: Number(index), header: String(source?.header || '') };
+        });
+      });
+      markConfigDirty();
+      renderConfig();
+      showToast('Сопоставление сохранено для «' + state.importSettingsSupplier + '».', 'success');
+      return;
+    }
     let added = 0;
     let targetsTouched = 0;
 
