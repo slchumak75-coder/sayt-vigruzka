@@ -94,7 +94,7 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	stockColumn := -1
 	for index, column := range cfg.ExportColumnsSorted() {
 		if column.Key == "warehouse_all" {
-			stockColumn = index + 2 // one-based output column plus the new first supplier column
+			stockColumn = index + 4 // one-based output column plus the three supplier columns
 			break
 		}
 	}
