@@ -1,0 +1,41 @@
+=== Сбор фотографий u-plast.by ===
+  > HTTP 200 /katalog/klassicheskij-sajding
+  [dbg] первая страница: links=64 html=235289 байт
+  > HTTP 200 /wp-content/uploads/2021/09/up.png
+  > HTTP 200 /wp-content/uploads/2024/01/planken_klenovyy-1.png
+  > HTTP 200 /wp-content/uploads/2025/06/reyka-ugolnyy.png
+  > HTTP 200 /wp-content/uploads/2021/09/bh_kremovyj-1.png
+  > HTTP 200 /wp-content/uploads/2026/04/klassik-korabelnyy-brus-ozernyyik.png
+  > HTTP 200 /wp-content/uploads/2021/09/bez-imeni-1_0000_dub-zolotoj0-1.png
+  > HTTP 200 /wp-content/uploads/2021/09/bez-imeni-1_0000_yasen-belenyj-1.png
+  > HTTP 200 /wp-content/uploads/2021/09/bez-imeni-1_0004_el-skandinavskaya-1.png
+  > HTTP 200 /wp-content/uploads/2021/09/bez-imeni-1_0001_kedr-polyarnyj-1.png
+  > HTTP 200 /wp-content/uploads/2021/09/sahalinskaya-2.png
+  > HTTP 200 /wp-content/uploads/2021/08/kontur-94.png
+  > HTTP 404 /wp-content/uploads/2021/08/kontur-94-scaled.png
+  > HTTP 200 /wp-content/uploads/2021/08/kontur-95.png
+  > HTTP 404 /wp-content/uploads/2021/08/kontur-95-scaled.png
+  ... 25 картинок, 2 страниц, 24 в очереди
+  ... 50 картинок, 5 страниц, 39 в очереди
+  ... 75 картинок, 7 страниц, 47 в очереди
+  ... 100 картинок, 11 страниц, 71 в очереди
+  ... 125 картинок, 12 страниц, 92 в очереди
+  ... 150 картинок, 15 страниц, 94 в очереди
+  ... 175 картинок, 19 страниц, 99 в очереди
+Архив фотографий Ю-Пласт (u-plast.by)
+
+Водосточные системы: 1 файлов, 16 КБ
+Каталог: 22 файлов, 969 КБ
+Комплектующие: 25 файлов, 7945 КБ
+Сайдинг: 84 файлов, 39154 КБ
+Софиты: 4 файлов, 1106 КБ
+Ставни: 1 файлов, 12 КБ
+Фасадные панели: 58 файлов, 44844 КБ
+
+Итого: 195 файлов, 91 МБ
+Страниц просмотрено: 19 (товарных: 5)
+Картинок скачано: 195, мусор пропущен: 304, ошибок: 1913
+Суммарно скачано: 91 МБ
+!! Остановлено по лимиту размера (90 МБ) — сбор неполный
+
+Готово: yuplast-photos.zip (90 МБ)
