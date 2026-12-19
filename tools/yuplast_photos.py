@@ -47,7 +47,10 @@ MIN_IMAGE_BYTES = 1000
 REQUEST_DELAY = 0.12
 TIMEOUT = 15
 DEADLINE_SECONDS = 30 * 60  # общий лимит времени на сбор
+MAX_TOTAL_BYTES = 90 * 1024 * 1024  # лимит суммарного размера (чтобы zip влез в git)
 MIN_OK_IMAGES = 30
+
+_fetch_seen = 0  # счётчик запросов для отладочной печати
 
 SEEDS = [
     ("Сайдинг", f"{BASE}/katalog/klassicheskij-sajding"),
@@ -138,6 +141,7 @@ def timed_out() -> bool:
 
 
 def fetch(url: str, referer: str | None = None) -> bytes | None:
+    global _fetch_seen
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         return None
@@ -157,6 +161,9 @@ def fetch(url: str, referer: str | None = None) -> bytes | None:
             conn = _get_conn()
             conn.request("GET", path, headers=headers)
             resp = conn.getresponse()
+            _fetch_seen += 1
+            if _fetch_seen <= 15:
+                print(f"  > HTTP {resp.status} {path[:90]}", flush=True)
             if resp.status in (301, 302, 303, 307, 308):
                 loc = resp.getheader("Location")
                 resp.read()
@@ -304,9 +311,14 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
     queued: set[str] = set(queue)
     visited: set[str] = set()
     have: set[str] = set()
-    stats = {"pages": 0, "images": 0, "products": 0, "junk": 0, "failed": 0}
+    stats = {"pages": 0, "images": 0, "products": 0, "junk": 0, "failed": 0, "bytes": 0}
 
-    while queue and stats["pages"] < MAX_PAGES and stats["images"] < MAX_IMAGES:
+    while (
+        queue
+        and stats["pages"] < MAX_PAGES
+        and stats["images"] < MAX_IMAGES
+        and stats["bytes"] < MAX_TOTAL_BYTES
+    ):
         if timed_out():
             print("!! Лимит времени — останавливаем обход", flush=True)
             break
@@ -321,7 +333,16 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         page = data.decode("utf-8", errors="replace")
         stats["pages"] += 1
 
-        for href in LINK_RE.findall(page):
+        links = LINK_RE.findall(page)
+        if stats["pages"] == 1:
+            print(f"  [dbg] первая страница: links={len(links)} html={len(page)} байт", flush=True)
+            if not links:
+                print(
+                    "  [dbg] HTML head: " + re.sub(r"\s+", " ", page)[:1500],
+                    flush=True,
+                )
+
+        for href in links:
             abs_url = urllib.parse.urljoin(BASE, href).split("#")[0].split("?")[0].rstrip("/")
             if abs_url in visited or abs_url in queued:
                 continue
@@ -349,7 +370,7 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
             raws.append(og)
         local_seen: set[str] = set()
         for raw in raws:
-            if stats["images"] >= MAX_IMAGES or timed_out():
+            if stats["images"] >= MAX_IMAGES or timed_out() or stats["bytes"] >= MAX_TOTAL_BYTES:
                 break
             if product or force_product:
                 candidates = canonical_candidates(raw)
@@ -380,6 +401,7 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
             have.add(chosen)
             local_seen.add(chosen)
             stats["images"] += 1
+            stats["bytes"] += len(payload)
             if stats["images"] % 25 == 0:
                 print(
                     f"  ... {stats['images']} картинок, {stats['pages']} страниц, "
@@ -410,7 +432,10 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         f"Страниц просмотрено: {stats['pages']} (товарных: {stats['products']})",
         f"Картинок скачано: {stats['images']}, мусор пропущен: {stats['junk']}, "
         f"ошибок: {stats['failed']}",
+        f"Суммарно скачано: {stats['bytes'] // (1024 * 1024)} МБ",
     ]
+    if stats["bytes"] >= MAX_TOTAL_BYTES:
+        lines.append("!! Остановлено по лимиту размера (90 МБ) — сбор неполный")
     report = "\n".join(lines) + "\n"
     return stats, report
 

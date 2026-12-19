@@ -9,7 +9,7 @@ on:
       - '.github/workflows/yuplast-photos.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   collect:
@@ -22,13 +22,28 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download photos from u-plast.by
-        run: python3 -u tools/yuplast_photos.py
+        run: |
+          set -o pipefail
+          python3 -u tools/yuplast_photos.py 2>&1 | tee console.log
 
-      - name: Upload archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: yuplast-photos
-          path: yuplast-photos.zip
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+      # Логи и результат коммитятся в ветку: из песочницы доступен только git,
+      # артефакты/логи/релизы GitHub оттуда не скачиваются.
+      - name: Commit results to branch
+        if: always()
+        env:
+          BRANCH: arena/0af1c135-sayt-vigruzka
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p ci-logs
+          if [ -f console.log ]; then cp console.log "ci-logs/console-${{ github.run_id }}.log"; fi
+          if [ -f _yuplast_out/report.txt ]; then cp _yuplast_out/report.txt "ci-logs/report-${{ github.run_id }}.txt"; fi
+          git add ci-logs
+          if [ -f yuplast-photos.zip ]; then git add yuplast-photos.zip; fi
+          if git diff --cached --quiet; then
+            echo "Нечего коммитить"
+            exit 0
+          fi
+          git commit -m "CI photos run ${{ github.run_id }} [skip ci]"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"
