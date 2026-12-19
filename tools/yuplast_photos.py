@@ -41,13 +41,13 @@ PHOTOS_DIR = OUT_DIR / "photos"
 ZIP_PATH = Path("yuplast-photos.zip")
 
 MAX_PAGES = 450
-MAX_IMAGES = 1000
+MAX_IMAGES = 1600
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MIN_IMAGE_BYTES = 1000
 REQUEST_DELAY = 0.12
 TIMEOUT = 15
-DEADLINE_SECONDS = 40 * 60  # общий лимит времени на сбор
-MAX_TOTAL_BYTES = 400 * 1024 * 1024  # лимит суммарного размера скачанного «сырья»
+DEADLINE_SECONDS = 48 * 60  # общий лимит времени на сбор
+MAX_TOTAL_BYTES = 900 * 1024 * 1024  # лимит суммарного размера скачанного «сырья»
 ZIP_MAX_BYTES = 95 * 1024 * 1024  # больше этого — режем zip на части (лимит git 100 МБ)
 PART_BYTES = 90 * 1024 * 1024
 MAX_DIM = 1600  # максимальная сторона после оптимизации
@@ -436,7 +436,7 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         f"Суммарно скачано: {stats['bytes'] // (1024 * 1024)} МБ",
     ]
     if stats["bytes"] >= MAX_TOTAL_BYTES:
-        lines.append("!! Остановлено по лимиту сырья (400 МБ) — сбор неполный")
+        lines.append("!! Остановлено по лимиту сырья (900 МБ) — сбор неполный")
     report = "\n".join(lines) + "\n"
     return stats, report
 
@@ -457,6 +457,7 @@ def process_images() -> dict[str, int]:
         try:
             im = Image.open(f)
             im.load()
+            orig = f.suffix.lower()
             changed = False
             if max(im.size) > MAX_DIM:
                 ratio = MAX_DIM / max(im.size)
@@ -465,22 +466,15 @@ def process_images() -> dict[str, int]:
                     Image.LANCZOS,
                 )
                 changed = True
-            has_alpha = im.mode in ("RGBA", "LA") or (
+            # Прозрачность сплющиваем на белый — все фото становятся JPG.
+            if im.mode in ("RGBA", "LA") or (
                 im.mode == "P" and "transparency" in im.info
-            )
-            if has_alpha:
-                if changed:
-                    if f.suffix.lower() == ".png":
-                        im.save(f, format="PNG", optimize=True)
-                    else:
-                        png = unique_path(f.parent, f.stem + ".png")
-                        im.save(png, format="PNG", optimize=True)
-                        f.unlink()
-                    res["resized"] += 1
-                else:
-                    res["kept"] += 1
-                continue
-            if im.mode != "RGB":
+            ):
+                rgba = im.convert("RGBA")
+                flat = Image.new("RGB", rgba.size, (255, 255, 255))
+                flat.paste(rgba, mask=rgba.split()[3])
+                im = flat
+            elif im.mode != "RGB":
                 im = im.convert("RGB")
             jpg = f.with_suffix(".jpg")
             if jpg == f:
@@ -490,7 +484,9 @@ def process_images() -> dict[str, int]:
                     jpg = unique_path(f.parent, jpg.name)
                 im.save(jpg, format="JPEG", quality=88, optimize=True)
                 f.unlink()
-            if changed or f.suffix.lower() != ".jpg":
+            if changed:
+                res["resized"] += 1
+            if orig != ".jpg":
                 res["to_jpg"] += 1
             else:
                 res["kept"] += 1
