@@ -1,0 +1,46 @@
+=== Сбор фотографий u-plast.by ===
+  > HTTP 200 /katalog/klassicheskij-sajding
+  [dbg] первая страница: links=0 html=12032 байт
+  [dbg] HTML head: <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf8"> <meta name="viewport" content="width=device-width,initial-scale=1.0"> <script nonce="u+pezrbaKPmFhBQ7xy92Jg=="> (function(){ setTimeout(function(){ window.location.reload(); }, 5000); }()) </script> <link rel="icon" href="data:,"> <title>Секундочку…</title> <style nonce="u+pezrbaKPmFhBQ7xy92Jg=="> .spinner { -webkit-animation: spin 1s ease-out; animation: spin 1s ease-out; } @keyframes spin { 0% { -webkit-transform: rotate(0deg); -moz-transform: rotate(0deg); -ms-transform: rotate(0deg); -o-transform: rotate(0deg); transform: rotate(0deg); } 100% { -webkit-transform: rotate(360deg); -moz-transform: rotate(360deg); -ms-transform: rotate(360deg); -o-transform: rotate(360deg); transform: rotate(360deg); } } #outer-container { text-align: center; } #container { display: inline-block; height: 100px; } #text { float: left; height: 100px; line-height: 100px; font-size: 3rem; font-family: "Montserrat", sans-serif; font-optical-sizing: auto; font-weight: 400; font-style: normal; padding: 0 .4em 0 .2em; letter-spacing: 0.06em; color: rgba(38, 122, 72, 0.86); } @media (min-height: 180px) { #outer-container { margin-top: 0; } } @media (min-height: 360px) { #outer-container { margin-top: 5%; } } @media (min-height: 540px) { #outer-container { margin-top: 10%; } } @media (min-height: 720px) { #outer-container { margin-top: 20%; } } @media (min-width: 1450px) { .throbber { width: 90px; height: 90px; float: left; padding: 5px 0 5p
+  > HTTP 200 /katalog/fasadnye-paneli
+  > HTTP 200 /katalog/fasadnye-paneli/up-decor
+  > HTTP 200 /katalog/fasadnye-paneli/hokla
+  > HTTP 200 /katalog/fasadnye-paneli/hokla-s-lock
+  > HTTP 200 /katalog/fasadnye-paneli/stounhaus
+  > HTTP 200 /katalog/fasadnye-paneli/stoun-haus-s-lock
+  > HTTP 200 /katalog/sofity
+  > HTTP 200 /katalog/sofity/classic-sofity
+  > HTTP 200 /katalog/sofity/sofit-pro
+  > HTTP 200 /katalog/aksessuary
+Архив фотографий Ю-Пласт (u-plast.by)
+
+Комплектующие: 0 файлов, 0 КБ
+Сайдинг: 0 файлов, 0 КБ
+Софиты: 0 файлов, 0 КБ
+Фасадные панели: 0 файлов, 0 КБ
+
+Итого: 0 файлов, 0 МБ
+Страниц просмотрено: 11 (товарных: 0)
+Картинок скачано: 0, мусор пропущен: 0, ошибок: 0
+Суммарно скачано: 0 МБ
+
+!! Картинок нет — повторный обход без фильтра товаров
+  > HTTP 200 /katalog/klassicheskij-sajding
+  [dbg] первая страница: links=0 html=11957 байт
+  [dbg] HTML head: <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf8"> <meta name="viewport" content="width=device-width,initial-scale=1.0"> <script nonce="zGPBXcPZ8jlGuVKrXY4ijQ=="> (function(){ setTimeout(function(){ window.location.reload(); }, 5000); }()) </script> <link rel="icon" href="data:,"> <title>Секундочку…</title> <style nonce="zGPBXcPZ8jlGuVKrXY4ijQ=="> .spinner { -webkit-animation: spin 1s ease-out; animation: spin 1s ease-out; } @keyframes spin { 0% { -webkit-transform: rotate(0deg); -moz-transform: rotate(0deg); -ms-transform: rotate(0deg); -o-transform: rotate(0deg); transform: rotate(0deg); } 100% { -webkit-transform: rotate(360deg); -moz-transform: rotate(360deg); -ms-transform: rotate(360deg); -o-transform: rotate(360deg); transform: rotate(360deg); } } #outer-container { text-align: center; } #container { display: inline-block; height: 100px; } #text { float: left; height: 100px; line-height: 100px; font-size: 3rem; font-family: "Montserrat", sans-serif; font-optical-sizing: auto; font-weight: 400; font-style: normal; padding: 0 .4em 0 .2em; letter-spacing: 0.06em; color: rgba(38, 122, 72, 0.86); } @media (min-height: 180px) { #outer-container { margin-top: 0; } } @media (min-height: 360px) { #outer-container { margin-top: 5%; } } @media (min-height: 540px) { #outer-container { margin-top: 10%; } } @media (min-height: 720px) { #outer-container { margin-top: 20%; } } @media (min-width: 1450px) { .throbber { width: 90px; height: 90px; float: left; padding: 5px 0 5p
+  > HTTP 200 /katalog/fasadnye-paneli
+  > HTTP 200 /katalog/fasadnye-paneli/up-decor
+  > HTTP 200 /katalog/fasadnye-paneli/hokla
+Архив фотографий Ю-Пласт (u-plast.by)
+
+Комплектующие: 0 файлов, 0 КБ
+Сайдинг: 0 файлов, 0 КБ
+Софиты: 0 файлов, 0 КБ
+Фасадные панели: 0 файлов, 0 КБ
+
+Итого: 0 файлов, 0 МБ
+Страниц просмотрено: 11 (товарных: 0)
+Картинок скачано: 0, мусор пропущен: 0, ошибок: 0
+Суммарно скачано: 0 МБ
+
+!! Слишком мало картинок: 0 < 30
