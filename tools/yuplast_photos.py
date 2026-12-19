@@ -11,15 +11,17 @@
 
 from __future__ import annotations
 
+import http.client
 import html as html_lib
 import re
+import ssl
 import sys
 import time
 import zipfile
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
+HOST = "u-plast.by"
 BASE = "https://u-plast.by"
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -31,21 +33,22 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
     "Referer": BASE + "/",
+    "Connection": "keep-alive",
 }
 
 OUT_DIR = Path("_yuplast_out")
 PHOTOS_DIR = OUT_DIR / "photos"
 ZIP_PATH = Path("yuplast-photos.zip")
 
-MAX_PAGES = 500
-MAX_IMAGES = 1200
+MAX_PAGES = 450
+MAX_IMAGES = 1000
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MIN_IMAGE_BYTES = 1000
-REQUEST_DELAY = 0.15
-TIMEOUT = 40
+REQUEST_DELAY = 0.12
+TIMEOUT = 15
+DEADLINE_SECONDS = 30 * 60  # общий лимит времени на сбор
 MIN_OK_IMAGES = 30
 
-# Стартовые разделы каталога (отсюда начинаем обход).
 SEEDS = [
     ("Сайдинг", f"{BASE}/katalog/klassicheskij-sajding"),
     ("Фасадные панели", f"{BASE}/katalog/fasadnye-paneli"),
@@ -60,7 +63,6 @@ SEEDS = [
     ("Комплектующие", f"{BASE}/katalog/aksessuary"),
 ]
 
-# Точные префиксы подразделов -> коллекция (порядок важен: более длинные раньше).
 PREFIX_COLLECTIONS = [
     ("/katalog/fasadnye-paneli/up-decor", "Фасадные панели/UP Decor"),
     ("/katalog/fasadnye-paneli/hokla-s-lock", "Фасадные панели/Hokla S-Lock"),
@@ -106,25 +108,87 @@ JUNK_IMG_RE = re.compile(
 SIZE_SUFFIX_RE = re.compile(r"-\d+x\d+(?=\.(?:jpe?g|png|webp|gif)$)", re.I)
 TAG_RE = re.compile(r"<[^>]+>")
 
+# --- HTTP с постоянным соединением (keep-alive) ---------------------------
+
+_conn: http.client.HTTPSConnection | None = None
+_deadline = 0.0
+
+
+def _close_conn() -> None:
+    global _conn
+    if _conn is not None:
+        try:
+            _conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+        _conn = None
+
+
+def _get_conn() -> http.client.HTTPSConnection:
+    global _conn
+    if _conn is None:
+        _conn = http.client.HTTPSConnection(
+            HOST, timeout=TIMEOUT, context=ssl.create_default_context()
+        )
+    return _conn
+
+
+def timed_out() -> bool:
+    return time.monotonic() > _deadline
+
 
 def fetch(url: str, referer: str | None = None) -> bytes | None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if parsed.netloc and parsed.netloc != HOST:
+        return None
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
     headers = dict(HEADERS)
     if referer:
         headers["Referer"] = referer
-    req = urllib.request.Request(url, headers=headers)
+    redirects = 0
     for attempt in range(3):
+        if timed_out():
+            return None
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-                data = resp.read(MAX_IMAGE_BYTES + 1)
-            time.sleep(REQUEST_DELAY)
-            if len(data) > MAX_IMAGE_BYTES:
+            conn = _get_conn()
+            conn.request("GET", path, headers=headers)
+            resp = conn.getresponse()
+            if resp.status in (301, 302, 303, 307, 308):
+                loc = resp.getheader("Location")
+                resp.read()
+                if not loc:
+                    return None
+                redirects += 1
+                if redirects > 3:
+                    return None
+                url = urllib.parse.urljoin(url, loc)
+                parsed = urllib.parse.urlparse(url)
+                if parsed.netloc and parsed.netloc != HOST:
+                    return None
+                path = parsed.path or "/"
+                if parsed.query:
+                    path += "?" + parsed.query
+                continue
+            data = resp.read(MAX_IMAGE_BYTES + 1)
+            keep = resp.getheader("Connection", "").lower() != "close"
+            if len(data) > MAX_IMAGE_BYTES or not keep:
+                _close_conn()
+            if resp.status != 200:
                 return None
+            time.sleep(REQUEST_DELAY)
             return data
         except Exception as exc:  # noqa: BLE001
-            print(f"    ! {url} -> {type(exc).__name__}: {exc}")
-            time.sleep(2.0 * (attempt + 1))
+            _close_conn()
+            print(f"    ! {url} -> {type(exc).__name__}: {exc}", flush=True)
+            time.sleep(1.5 * (attempt + 1))
     return None
 
+
+# --- Разбор страниц --------------------------------------------------------
 
 def strip_tags(value: str) -> str:
     return re.sub(r"\s+", " ", TAG_RE.sub(" ", html_lib.unescape(value))).strip()
@@ -149,13 +213,11 @@ def og_image(html: str) -> str | None:
 
 
 def is_product_page(html: str) -> bool:
-    if BODY_PRODUCT_RE.search(html):
-        return True
-    if JSONLD_PRODUCT_RE.search(html):
-        return True
-    if SCHEMA_PRODUCT_RE.search(html):
-        return True
-    return False
+    return bool(
+        BODY_PRODUCT_RE.search(html)
+        or JSONLD_PRODUCT_RE.search(html)
+        or SCHEMA_PRODUCT_RE.search(html)
+    )
 
 
 def safe_name(value: str, limit: int = 70) -> str:
@@ -194,7 +256,6 @@ def image_filename(url: str) -> str | None:
 
 
 def canonical_candidates(raw: str) -> list[str]:
-    """Кандидаты для скачивания: оригинал (без -WxH), -scaled, затем как есть."""
     cleaned = raw.split("#")[0].split("?")[0].replace("&amp;", "&")
     url = urllib.parse.urljoin(BASE, cleaned)
     if not url.startswith(BASE + "/"):
@@ -227,7 +288,7 @@ def unique_path(folder: Path, filename: str) -> Path:
     candidate = folder / filename
     if not candidate.exists():
         return candidate
-    stem, dot, ext = filename.rpartition(".")
+    stem, _dot, ext = filename.rpartition(".")
     for i in range(2, 500):
         candidate = folder / f"{stem}_{i}.{ext}"
         if not candidate.exists():
@@ -235,15 +296,20 @@ def unique_path(folder: Path, filename: str) -> Path:
     return folder / f"{stem}_{int(time.time())}.{ext}"
 
 
+# --- Сбор ------------------------------------------------------------------
+
 def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
     PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
     queue: list[str] = [u for _, u in SEEDS]
     queued: set[str] = set(queue)
     visited: set[str] = set()
-    have: set[str] = set()  # уже скачанные URL
+    have: set[str] = set()
     stats = {"pages": 0, "images": 0, "products": 0, "junk": 0, "failed": 0}
 
     while queue and stats["pages"] < MAX_PAGES and stats["images"] < MAX_IMAGES:
+        if timed_out():
+            print("!! Лимит времени — останавливаем обход", flush=True)
+            break
         url = queue.pop(0)
         if url in visited:
             continue
@@ -255,7 +321,6 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         page = data.decode("utf-8", errors="replace")
         stats["pages"] += 1
 
-        # Ссылки на другие страницы каталога.
         for href in LINK_RE.findall(page):
             abs_url = urllib.parse.urljoin(BASE, href).split("#")[0].split("?")[0].rstrip("/")
             if abs_url in visited or abs_url in queued:
@@ -278,14 +343,13 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
             folder = folder / safe_name(title)
         folder.mkdir(parents=True, exist_ok=True)
 
-        # Изображения страницы.
         raws = IMG_RE.findall(page)
         og = og_image(page)
         if og:
             raws.append(og)
         local_seen: set[str] = set()
         for raw in raws:
-            if stats["images"] >= MAX_IMAGES:
+            if stats["images"] >= MAX_IMAGES or timed_out():
                 break
             if product or force_product:
                 candidates = canonical_candidates(raw)
@@ -302,7 +366,7 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
             payload = None
             for cand in candidates:
                 if cand in have or cand in local_seen:
-                    break  # уже скачано (где-то раньше)
+                    break
                 img = fetch(cand, referer=url)
                 if img and len(img) >= MIN_IMAGE_BYTES:
                     chosen, payload = cand, img
@@ -316,18 +380,30 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
             have.add(chosen)
             local_seen.add(chosen)
             stats["images"] += 1
-            print(f"  [{stats['images']}] {collection}/{target.name}")
+            if stats["images"] % 25 == 0:
+                print(
+                    f"  ... {stats['images']} картинок, {stats['pages']} страниц, "
+                    f"{len(queue)} в очереди",
+                    flush=True,
+                )
 
-    # Отчёт по коллекциям.
+        if stats["pages"] % 25 == 0:
+            print(
+                f"  == страница {stats['pages']}: {title[:60]!r} (товаров: "
+                f"{stats['products']})",
+                flush=True,
+            )
+
     lines = ["Архив фотографий Ю-Пласт (u-plast.by)", ""]
     total_files = 0
     total_bytes = 0
-    for col_dir in sorted(p for p in PHOTOS_DIR.iterdir() if p.is_dir()):
-        files = [f for f in col_dir.rglob("*") if f.is_file()]
-        size = sum(f.stat().st_size for f in files)
-        total_files += len(files)
-        total_bytes += size
-        lines.append(f"{col_dir.name}: {len(files)} файлов, {size // 1024} КБ")
+    if PHOTOS_DIR.exists():
+        for col_dir in sorted(p for p in PHOTOS_DIR.iterdir() if p.is_dir()):
+            files = [f for f in col_dir.rglob("*") if f.is_file()]
+            size = sum(f.stat().st_size for f in files)
+            total_files += len(files)
+            total_bytes += size
+            lines.append(f"{col_dir.name}: {len(files)} файлов, {size // 1024} КБ")
     lines += [
         "",
         f"Итого: {total_files} файлов, {total_bytes // (1024 * 1024)} МБ",
@@ -350,22 +426,27 @@ def make_zip(report: str) -> None:
 
 
 def main() -> int:
-    print("=== Сбор фотографий u-plast.by ===")
-    stats, report = collect()
-    print(report)
-    if stats["images"] == 0:
-        # Возможно, классификация товаров не сработала — повторяем без неё.
-        print("!! Товарных страниц не найдено — повторный обход без фильтра")
-        stats, report = collect(force_product=True)
-        print(report)
-    if stats["images"] < MIN_OK_IMAGES:
-        print(f"!! Слишком мало картинок: {stats['images']} < {MIN_OK_IMAGES}")
+    global _deadline
+    _deadline = time.monotonic() + DEADLINE_SECONDS
+    try:
+        print("=== Сбор фотографий u-plast.by ===", flush=True)
+        stats, report = collect()
+        print(report, flush=True)
+        if stats["images"] == 0:
+            print("!! Картинок нет — повторный обход без фильтра товаров", flush=True)
+            _deadline = time.monotonic() + DEADLINE_SECONDS
+            stats, report = collect(force_product=True)
+            print(report, flush=True)
+        if stats["images"] < MIN_OK_IMAGES:
+            print(f"!! Слишком мало картинок: {stats['images']} < {MIN_OK_IMAGES}", flush=True)
+            (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
+            return 1
+        make_zip(report)
         (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
-        return 1
-    make_zip(report)
-    (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
-    print(f"Готово: {ZIP_PATH} ({ZIP_PATH.stat().st_size // (1024 * 1024)} МБ)")
-    return 0
+        print(f"Готово: {ZIP_PATH} ({ZIP_PATH.stat().st_size // (1024 * 1024)} МБ)", flush=True)
+        return 0
+    finally:
+        _close_conn()
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download photos from u-plast.by
-        run: python3 tools/yuplast_photos.py
+        run: python3 -u tools/yuplast_photos.py
 
       - name: Upload archive
         uses: actions/upload-artifact@v4
