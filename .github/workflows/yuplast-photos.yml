@@ -38,8 +38,8 @@ jobs:
           mkdir -p ci-logs
           if [ -f console.log ]; then cp console.log "ci-logs/console-${{ github.run_id }}.log"; fi
           if [ -f _yuplast_out/report.txt ]; then cp _yuplast_out/report.txt "ci-logs/report-${{ github.run_id }}.txt"; fi
-          git add ci-logs
-          if [ -f yuplast-photos.zip ]; then git add yuplast-photos.zip; fi
+          git add -f ci-logs
+          if [ -f yuplast-photos.zip ]; then git add -f yuplast-photos.zip; fi
           if git diff --cached --quiet; then
             echo "Нечего коммитить"
             exit 0
