@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Сбор фотографий продукции Ю-Пласт с официального сайта u-plast.by.
+
+Обходит разделы каталога, скачивает изображения товаров, группирует их
+по коллекциям и упаковывает в yuplast-photos.zip.
+
+Запускается в GitHub Actions (см. .github/workflows/yuplast-photos.yml),
+так как из рабочей песочницы прямой доступ к u-plast.by закрыт.
+"""
+
+from __future__ import annotations
+
+import html as html_lib
+import re
+import sys
+import time
+import zipfile
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+BASE = "https://u-plast.by"
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/125.0.0.0 Safari/537.36"
+)
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
+    "Referer": BASE + "/",
+}
+
+OUT_DIR = Path("_yuplast_out")
+PHOTOS_DIR = OUT_DIR / "photos"
+ZIP_PATH = Path("yuplast-photos.zip")
+
+MAX_PAGES = 500
+MAX_IMAGES = 1200
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MIN_IMAGE_BYTES = 1000
+REQUEST_DELAY = 0.15
+TIMEOUT = 40
+MIN_OK_IMAGES = 30
+
+# Стартовые разделы каталога (отсюда начинаем обход).
+SEEDS = [
+    ("Сайдинг", f"{BASE}/katalog/klassicheskij-sajding"),
+    ("Фасадные панели", f"{BASE}/katalog/fasadnye-paneli"),
+    ("Фасадные панели/UP Decor", f"{BASE}/katalog/fasadnye-paneli/up-decor"),
+    ("Фасадные панели/Hokla", f"{BASE}/katalog/fasadnye-paneli/hokla"),
+    ("Фасадные панели/Hokla S-Lock", f"{BASE}/katalog/fasadnye-paneli/hokla-s-lock"),
+    ("Фасадные панели/Stone House", f"{BASE}/katalog/fasadnye-paneli/stounhaus"),
+    ("Фасадные панели/Stone House S-Lock", f"{BASE}/katalog/fasadnye-paneli/stoun-haus-s-lock"),
+    ("Софиты", f"{BASE}/katalog/sofity"),
+    ("Софиты/Classic", f"{BASE}/katalog/sofity/classic-sofity"),
+    ("Софиты/PRO", f"{BASE}/katalog/sofity/sofit-pro"),
+    ("Комплектующие", f"{BASE}/katalog/aksessuary"),
+]
+
+# Точные префиксы подразделов -> коллекция (порядок важен: более длинные раньше).
+PREFIX_COLLECTIONS = [
+    ("/katalog/fasadnye-paneli/up-decor", "Фасадные панели/UP Decor"),
+    ("/katalog/fasadnye-paneli/hokla-s-lock", "Фасадные панели/Hokla S-Lock"),
+    ("/katalog/fasadnye-paneli/stoun-haus-s-lock", "Фасадные панели/Stone House S-Lock"),
+    ("/katalog/fasadnye-paneli/stounhaus", "Фасадные панели/Stone House"),
+    ("/katalog/fasadnye-paneli/hokla", "Фасадные панели/Hokla"),
+    ("/katalog/sofity/classic-sofity", "Софиты/Classic"),
+    ("/katalog/sofity/sofit-pro", "Софиты/PRO"),
+]
+
+SECTION_NAMES = {
+    "klassicheskij-sajding": "Сайдинг",
+    "fasadnye-paneli": "Фасадные панели",
+    "sofity": "Софиты",
+    "aksessuary": "Комплектующие",
+    "vodostochnaya-sistema": "Водосточные системы",
+    "stavni": "Ставни",
+    "sistema-utepleniya": "Обрешетка и пленка",
+}
+
+LINK_RE = re.compile(r"""href=["']((?:https://u-plast\.by)?/katalog/[^"'#?]*)["']""", re.I)
+IMG_RE = re.compile(
+    r"""(?:(?:https:)?//u-plast\.by)?/wp-content/uploads/[^\s"'<>,\\)]+?\.(?:jpe?g|png|webp|gif)""",
+    re.I,
+)
+OG_IMG_RE = re.compile(
+    r"""<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']"""
+    r"""|<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']""",
+    re.I,
+)
+TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.I | re.S)
+OG_TITLE_RE = re.compile(
+    r"""<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']""", re.I
+)
+BODY_PRODUCT_RE = re.compile(r"<body[^>]*\bsingle-product\b", re.I)
+JSONLD_PRODUCT_RE = re.compile(r'"@type"\s*:\s*"Product"')
+SCHEMA_PRODUCT_RE = re.compile(r"""itemtype=["']https://schema\.org/Product["']""", re.I)
+JUNK_IMG_RE = re.compile(
+    r"(logo|favicon|sprite|wheel|pointer|avatar|placeholder|loading|blank|transparent|1x1|vhp|gravatar)",
+    re.I,
+)
+SIZE_SUFFIX_RE = re.compile(r"-\d+x\d+(?=\.(?:jpe?g|png|webp|gif)$)", re.I)
+TAG_RE = re.compile(r"<[^>]+>")
+
+
+def fetch(url: str, referer: str | None = None) -> bytes | None:
+    headers = dict(HEADERS)
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(url, headers=headers)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                data = resp.read(MAX_IMAGE_BYTES + 1)
+            time.sleep(REQUEST_DELAY)
+            if len(data) > MAX_IMAGE_BYTES:
+                return None
+            return data
+        except Exception as exc:  # noqa: BLE001
+            print(f"    ! {url} -> {type(exc).__name__}: {exc}")
+            time.sleep(2.0 * (attempt + 1))
+    return None
+
+
+def strip_tags(value: str) -> str:
+    return re.sub(r"\s+", " ", TAG_RE.sub(" ", html_lib.unescape(value))).strip()
+
+
+def page_title(html: str) -> str:
+    for pattern in (OG_TITLE_RE, TITLE_RE, H1_RE):
+        m = pattern.search(html)
+        if m:
+            title = strip_tags(m.group(1))
+            title = re.sub(r"\s*[|—–-]\s*Ю[-\s]?Пласт.*$", "", title, flags=re.I).strip()
+            if title:
+                return title[:100]
+    return ""
+
+
+def og_image(html: str) -> str | None:
+    m = OG_IMG_RE.search(html)
+    if not m:
+        return None
+    return (m.group(1) or m.group(2) or "").strip() or None
+
+
+def is_product_page(html: str) -> bool:
+    if BODY_PRODUCT_RE.search(html):
+        return True
+    if JSONLD_PRODUCT_RE.search(html):
+        return True
+    if SCHEMA_PRODUCT_RE.search(html):
+        return True
+    return False
+
+
+def safe_name(value: str, limit: int = 70) -> str:
+    value = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", value or "")
+    value = re.sub(r"\s+", " ", value).strip(" .")
+    return value[:limit].strip(" .") or "без-имени"
+
+
+def collection_for(url: str, title: str) -> str:
+    path = urllib.parse.urlparse(url).path.rstrip("/")
+    for prefix, col in PREFIX_COLLECTIONS:
+        if path == prefix or path.startswith(prefix + "/"):
+            return col
+    m = re.match(r"^/katalog/([^/]+)", path)
+    slug = m.group(1) if m else ""
+    if slug == "klassicheskij-sajding":
+        t = title.lower()
+        if "корабельн" in t:
+            return "Сайдинг/Корабельный брус"
+        if "блок" in t and "хаус" in t:
+            return "Сайдинг/Блок-хаус"
+        if "имберблок" in t or "timberblock" in t:
+            return "Сайдинг/Timberblock"
+        return "Сайдинг"
+    if slug in SECTION_NAMES:
+        return SECTION_NAMES[slug]
+    return "Каталог/" + safe_name(slug, 40)
+
+
+def image_filename(url: str) -> str | None:
+    path = urllib.parse.urlparse(url).path
+    name = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+    if not name or "." not in name:
+        return None
+    return safe_name(name, 90)
+
+
+def canonical_candidates(raw: str) -> list[str]:
+    """Кандидаты для скачивания: оригинал (без -WxH), -scaled, затем как есть."""
+    cleaned = raw.split("#")[0].split("?")[0].replace("&amp;", "&")
+    url = urllib.parse.urljoin(BASE, cleaned)
+    if not url.startswith(BASE + "/"):
+        return []
+    canon = SIZE_SUFFIX_RE.sub("", url)
+    out = [canon]
+    m = re.match(r"(.*)(\.\w+)$", canon)
+    if m and not canon.endswith("-scaled" + m.group(2)):
+        out.append(m.group(1) + "-scaled" + m.group(2))
+    if url not in out:
+        out.append(url)
+    seen: set[str] = set()
+    result = []
+    for item in out:
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def as_is_candidate(raw: str) -> str | None:
+    cleaned = raw.split("#")[0].split("?")[0].replace("&amp;", "&")
+    url = urllib.parse.urljoin(BASE, cleaned)
+    if not url.startswith(BASE + "/"):
+        return None
+    return url
+
+
+def unique_path(folder: Path, filename: str) -> Path:
+    candidate = folder / filename
+    if not candidate.exists():
+        return candidate
+    stem, dot, ext = filename.rpartition(".")
+    for i in range(2, 500):
+        candidate = folder / f"{stem}_{i}.{ext}"
+        if not candidate.exists():
+            return candidate
+    return folder / f"{stem}_{int(time.time())}.{ext}"
+
+
+def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
+    PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
+    queue: list[str] = [u for _, u in SEEDS]
+    queued: set[str] = set(queue)
+    visited: set[str] = set()
+    have: set[str] = set()  # уже скачанные URL
+    stats = {"pages": 0, "images": 0, "products": 0, "junk": 0, "failed": 0}
+
+    while queue and stats["pages"] < MAX_PAGES and stats["images"] < MAX_IMAGES:
+        url = queue.pop(0)
+        if url in visited:
+            continue
+        visited.add(url)
+        data = fetch(url)
+        if data is None:
+            stats["failed"] += 1
+            continue
+        page = data.decode("utf-8", errors="replace")
+        stats["pages"] += 1
+
+        # Ссылки на другие страницы каталога.
+        for href in LINK_RE.findall(page):
+            abs_url = urllib.parse.urljoin(BASE, href).split("#")[0].split("?")[0].rstrip("/")
+            if abs_url in visited or abs_url in queued:
+                continue
+            if "/tag/" in abs_url or "/news/" in abs_url:
+                continue
+            segs = [s for s in urllib.parse.urlparse(abs_url).path.split("/") if s]
+            if not 2 <= len(segs) <= 5:
+                continue
+            queued.add(abs_url)
+            queue.append(abs_url)
+
+        product = is_product_page(page)
+        if product:
+            stats["products"] += 1
+        title = page_title(page) or url.rsplit("/", 1)[-1]
+        collection = collection_for(url, title)
+        folder = PHOTOS_DIR / collection
+        if product:
+            folder = folder / safe_name(title)
+        folder.mkdir(parents=True, exist_ok=True)
+
+        # Изображения страницы.
+        raws = IMG_RE.findall(page)
+        og = og_image(page)
+        if og:
+            raws.append(og)
+        local_seen: set[str] = set()
+        for raw in raws:
+            if stats["images"] >= MAX_IMAGES:
+                break
+            if product or force_product:
+                candidates = canonical_candidates(raw)
+            else:
+                cand = as_is_candidate(raw)
+                candidates = [cand] if cand else []
+            if not candidates:
+                continue
+            name_guess = image_filename(candidates[-1]) or image_filename(candidates[0])
+            if not name_guess or JUNK_IMG_RE.search(name_guess):
+                stats["junk"] += 1
+                continue
+            chosen = None
+            payload = None
+            for cand in candidates:
+                if cand in have or cand in local_seen:
+                    break  # уже скачано (где-то раньше)
+                img = fetch(cand, referer=url)
+                if img and len(img) >= MIN_IMAGE_BYTES:
+                    chosen, payload = cand, img
+                    break
+            if not chosen or payload is None:
+                stats["failed"] += 1
+                continue
+            fname = image_filename(chosen) or "image.jpg"
+            target = unique_path(folder, fname)
+            target.write_bytes(payload)
+            have.add(chosen)
+            local_seen.add(chosen)
+            stats["images"] += 1
+            print(f"  [{stats['images']}] {collection}/{target.name}")
+
+    # Отчёт по коллекциям.
+    lines = ["Архив фотографий Ю-Пласт (u-plast.by)", ""]
+    total_files = 0
+    total_bytes = 0
+    for col_dir in sorted(p for p in PHOTOS_DIR.iterdir() if p.is_dir()):
+        files = [f for f in col_dir.rglob("*") if f.is_file()]
+        size = sum(f.stat().st_size for f in files)
+        total_files += len(files)
+        total_bytes += size
+        lines.append(f"{col_dir.name}: {len(files)} файлов, {size // 1024} КБ")
+    lines += [
+        "",
+        f"Итого: {total_files} файлов, {total_bytes // (1024 * 1024)} МБ",
+        f"Страниц просмотрено: {stats['pages']} (товарных: {stats['products']})",
+        f"Картинок скачано: {stats['images']}, мусор пропущен: {stats['junk']}, "
+        f"ошибок: {stats['failed']}",
+    ]
+    report = "\n".join(lines) + "\n"
+    return stats, report
+
+
+def make_zip(report: str) -> None:
+    if ZIP_PATH.exists():
+        ZIP_PATH.unlink()
+    with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in sorted(PHOTOS_DIR.rglob("*")):
+            if f.is_file():
+                zf.write(f, f.relative_to(PHOTOS_DIR).as_posix())
+        zf.writestr("ОТЧЁТ.txt", report)
+
+
+def main() -> int:
+    print("=== Сбор фотографий u-plast.by ===")
+    stats, report = collect()
+    print(report)
+    if stats["images"] == 0:
+        # Возможно, классификация товаров не сработала — повторяем без неё.
+        print("!! Товарных страниц не найдено — повторный обход без фильтра")
+        stats, report = collect(force_product=True)
+        print(report)
+    if stats["images"] < MIN_OK_IMAGES:
+        print(f"!! Слишком мало картинок: {stats['images']} < {MIN_OK_IMAGES}")
+        (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
+        return 1
+    make_zip(report)
+    (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
+    print(f"Готово: {ZIP_PATH} ({ZIP_PATH.stat().st_size // (1024 * 1024)} МБ)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

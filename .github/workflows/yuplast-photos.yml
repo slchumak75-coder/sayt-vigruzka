@@ -1,0 +1,34 @@
+name: Yuplast photos
+
+on:
+  push:
+    branches:
+      - 'arena/0af1c135-sayt-vigruzka'
+    paths:
+      - 'tools/yuplast_photos.py'
+      - '.github/workflows/yuplast-photos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    name: Collect u-plast.by catalog photos
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download photos from u-plast.by
+        run: python3 tools/yuplast_photos.py
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuplast-photos
+          path: yuplast-photos.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

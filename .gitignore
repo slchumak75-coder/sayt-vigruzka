@@ -20,3 +20,7 @@ Thumbs.db
 # Temp
 *.tmp
 *.log
+
+# Yuplast photos archive (CI artifact)
+/yuplast-photos.zip
+/_yuplast_out/
