@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Выгрузка на сайт — конвертер Excel</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>Выгрузка на сайт</h1>
+    <span class="muted">Конвертер Excel-таблиц в формат выгрузки</span>
+  </div>
+  <div class="topbar-right">
+    <span id="appVersion" class="muted"></span>
+  </div>
+</header>
+
+<main>
+  <!-- 1. ИСХОДНЫЙ ФАЙЛ -->
+  <section class="card">
+    <h2><span class="step">1</span> Исходный файл</h2>
+    <div id="dropzone" class="dropzone">
+      <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xltx" hidden />
+      <p><strong>Перетащите Excel-файл сюда</strong> или
+        <button type="button" id="browseBtn" class="link">выберите файл</button></p>
+      <p class="muted">Одна загрузка — одна обработка. Форматы: .xlsx, .xlsm</p>
+    </div>
+    <div id="fileInfo" class="file-info hidden">
+      <span id="fileName"></span>
+      <button type="button" id="clearFile" class="ghost">Убрать файл</button>
+    </div>
+    <div id="sourceControls" class="controls hidden">
+      <label>Лист:
+        <select id="sheetSelect"></select>
+      </label>
+      <label>Строка заголовков:
+        <select id="headerRowSelect"></select>
+      </label>
+      <span id="sourceStats" class="muted"></span>
+    </div>
+    <div id="rawWrap" class="table-wrap hidden">
+      <table id="rawTable" class="grid compact"></table>
+    </div>
+    <p id="parseError" class="error hidden"></p>
+  </section>
+
+  <!-- 2. СОПОСТАВЛЕНИЕ -->
+  <section class="card">
+    <h2><span class="step">2</span> Сопоставление столбцов</h2>
+    <p class="muted">У каждого столбца выгрузки постоянный <b>номер</b> — сохранённые
+      настройки не ломаются при перестановке. <b>Правило («путь»)</b>: если в новом
+      файле есть столбец с указанным названием, его значения попадут в этот столбец.
+      Столбец источника можно и закрепить вручную.</p>
+    <div class="toolbar">
+      <button type="button" id="resetMap" class="ghost">Автосопоставить заново</button>
+      <span class="sep"></span>
+      <label>Профиль:
+        <select id="profileSelect"><option value="">— не выбран —</option></select>
+      </label>
+      <button type="button" id="loadProfile" class="ghost">Загрузить</button>
+      <button type="button" id="saveProfile" class="ghost">Сохранить как…</button>
+      <button type="button" id="deleteProfile" class="ghost danger">Удалить</button>
+    </div>
+    <div class="table-wrap">
+      <table id="mapTable" class="grid">
+        <thead>
+          <tr>
+            <th class="c-num">№</th>
+            <th>Столбец выгрузки</th>
+            <th>Источник</th>
+            <th>Правила — названия в исходном файле</th>
+            <th>Если пусто</th>
+            <th>Тип</th>
+            <th class="c-order">Порядок</th>
+          </tr>
+        </thead>
+        <tbody id="mapBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 3. НАСТРОЙКИ -->
+  <section class="card">
+    <h2><span class="step">3</span> Настройки выгрузки</h2>
+    <div class="opts">
+      <label class="check">
+        <input type="checkbox" id="optExplanations" />
+        Блок пояснений внизу файла (как в шаблоне)
+      </label>
+      <label class="check">
+        <input type="checkbox" id="optFraction" />
+        Дробные числа записывать текстом с запятой («213,30»)
+      </label>
+      <label>Знаков после запятой:
+        <select id="optDecimals">
+          <option value="auto">авто</option>
+          <option value="0">0</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="optStopEmpty" />
+        Останавливаться на первой пустой строке (отделяет блок пояснений)
+      </label>
+    </div>
+  </section>
+
+  <!-- 4. ПРЕДПРОСМОТР И ВЫГРУЗКА -->
+  <section class="card">
+    <h2><span class="step">4</span> Предпросмотр и выгрузка</h2>
+    <div class="toolbar">
+      <button type="button" id="previewBtn" class="primary" disabled>Предпросмотр</button>
+      <button type="button" id="convertBtn" class="accent" disabled>Конвертировать и скачать .xlsx</button>
+      <span id="resultInfo" class="muted"></span>
+    </div>
+    <ul id="warnings" class="warnings"></ul>
+    <div id="previewWrap" class="table-wrap hidden">
+      <table id="previewTable" class="grid"></table>
+    </div>
+  </section>
+</main>
+
+<footer class="muted">
+  Документация: README.md · docs/ARCHITECTURE.md · docs/CHANGELOG.md · docs/DEVELOPMENT.md
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>
