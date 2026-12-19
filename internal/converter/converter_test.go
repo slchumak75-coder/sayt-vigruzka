@@ -1,8 +1,11 @@
 package converter
 
 import (
-	"encoding/base64"
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,11 +233,13 @@ func TestInspectIncludesEmbeddedImageInPreview(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "embedded-image.xlsx")
 	imagePath := filepath.Join(dir, "pixel.png")
-	pngBytes, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZsAAAAASUVORK5CYII=")
-	if err != nil {
+	var pngBytes bytes.Buffer
+	pixel := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	pixel.Set(0, 0, color.RGBA{R: 20, G: 120, B: 220, A: 255})
+	if err := png.Encode(&pngBytes, pixel); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(imagePath, pngBytes, 0o600); err != nil {
+	if err := os.WriteFile(imagePath, pngBytes.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
