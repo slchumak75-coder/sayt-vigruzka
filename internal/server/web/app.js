@@ -283,8 +283,23 @@
 
   function isImageUrl(value) {
     const s = String(value || '').trim();
+    if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/]+=*$/i.test(s)) return true;
     if (!/^https?:\/\/\S+/i.test(s)) return false;
     if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)(\?|#|$)/i.test(s)) return true;
+
+    // Google Drive download/view links omit the image extension. Recognize only
+    // file-shaped Drive URLs with an ID; the thumbnail endpoint still validates
+    // the destination and the downloaded bytes before serving them.
+    try {
+      const parsed = new URL(s);
+      if (parsed.hostname.toLowerCase() === 'drive.google.com') {
+        if ((parsed.pathname === '/uc' || parsed.pathname === '/open') && parsed.searchParams.has('id')) return true;
+        if (/^\/file\/d\/[^/]+(?:\/|$)/.test(parsed.pathname)) return true;
+      }
+    } catch (_) {
+      return false;
+    }
+
     // common image CDNs/paths without extension
     if (/\/images?\//i.test(s)) return true;
     return false;
@@ -1902,7 +1917,9 @@
   }
 
   function getTableThumbnailURL(source) {
-    return '/api/image-thumbnail?url=' + encodeURIComponent(source);
+    const value = String(source || '').trim();
+    if (/^data:image\//i.test(value)) return value;
+    return '/api/image-thumbnail?url=' + encodeURIComponent(value);
   }
 
   function resetQueuedTableImagePreloads() {

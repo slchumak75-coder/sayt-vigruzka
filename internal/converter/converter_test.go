@@ -1,9 +1,11 @@
 package converter
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,6 +223,51 @@ func TestInspectIncludesAllSourceRows(t *testing.T) {
 	}
 	if result.Source.PreviewRowNumbers[0] != 2 || result.Source.PreviewRowNumbers[dataRows-1] != dataRows+1 {
 		t.Fatalf("expected source row numbers 2 through %d, got first=%d last=%d", dataRows+1, result.Source.PreviewRowNumbers[0], result.Source.PreviewRowNumbers[dataRows-1])
+	}
+}
+
+func TestInspectIncludesEmbeddedImageInPreview(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "embedded-image.xlsx")
+	imagePath := filepath.Join(dir, "pixel.png")
+	pngBytes, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZsAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imagePath, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	book := excelize.NewFile()
+	sheet := book.GetSheetName(0)
+	if err := book.SetCellStr(sheet, "A1", "Наименование"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetCellStr(sheet, "B1", "Ссылка на картинку"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetCellStr(sheet, "A2", "Товар с фото"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.AddPicture(sheet, "B2", imagePath, &excelize.GraphicOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SaveAs(sourcePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Inspect(sourcePath, config.DefaultConfig(), 1, sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Source.PreviewRows) != 1 || len(result.Source.PreviewRows[0]) < 2 {
+		t.Fatalf("preview rows = %#v, want one row with image column", result.Source.PreviewRows)
+	}
+	if got := result.Source.PreviewRows[0][1]; !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Fatalf("embedded image preview = %q, want data:image/png;base64 URL", got)
 	}
 }
 

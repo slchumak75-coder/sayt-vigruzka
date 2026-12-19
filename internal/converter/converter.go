@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -198,6 +199,22 @@ func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, she
 		})
 	}
 
+	// Find the source image column so embedded Excel pictures can be shown in
+	// the preview table even when the cell itself contains no URL.
+	imageColumnIndex := -1
+	for _, sourceColumn := range info.Columns {
+		normalizedHeader := config.NormalizeHeader(sourceColumn.Header)
+		for _, target := range cfg.AllColumnsSorted() {
+			if target.Key == "media_img" && targetMatches(target, normalizedHeader) {
+				imageColumnIndex = sourceColumn.Index
+				break
+			}
+		}
+		if imageColumnIndex >= 0 {
+			break
+		}
+	}
+
 	// Include every non-empty data row so the main table shows the full source file.
 	for i := headerRow; i < len(rows); i++ {
 		if !rowHasContent(rows[i]) {
@@ -206,6 +223,10 @@ func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, she
 		row := make([]string, maxCols)
 		for j := 0; j < maxCols && j < len(rows[i]); j++ {
 			row[j] = rows[i][j]
+		}
+		if imageColumnIndex >= 0 && strings.TrimSpace(row[imageColumnIndex]) == "" {
+			rowNumber := i + 1 // worksheet row numbers are one-based
+			row[imageColumnIndex] = embeddedImageDataURL(f, sheetName, rowNumber, imageColumnIndex)
 		}
 		info.TotalRows++
 		info.PreviewRows = append(info.PreviewRows, row)
@@ -727,6 +748,43 @@ func UniqueColumnValues(sourcePath string, headerRow int, sheetName string, colu
 		values = append(values, value)
 	}
 	return values, nil
+}
+
+const maxEmbeddedPreviewImageBytes = 2 << 20
+
+func embeddedImageDataURL(workbook *excelize.File, sheet string, rowNumber, columnIndex int) string {
+	cell, err := excelize.CoordinatesToCellName(columnIndex+1, rowNumber)
+	if err != nil {
+		return ""
+	}
+	pictures, err := workbook.GetPictures(sheet, cell)
+	if err != nil {
+		return ""
+	}
+	for _, picture := range pictures {
+		if len(picture.File) == 0 || len(picture.File) > maxEmbeddedPreviewImageBytes {
+			continue
+		}
+		extension := strings.TrimPrefix(strings.ToLower(picture.Extension), ".")
+		mimeType := ""
+		switch extension {
+		case "png":
+			mimeType = "image/png"
+		case "jpg", "jpeg":
+			mimeType = "image/jpeg"
+		case "gif":
+			mimeType = "image/gif"
+		case "webp":
+			mimeType = "image/webp"
+		case "bmp":
+			mimeType = "image/bmp"
+		}
+		if mimeType == "" {
+			continue
+		}
+		return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(picture.File)
+	}
+	return ""
 }
 
 // splitDimension splits "A1:Z100" into "A1", "Z100"
