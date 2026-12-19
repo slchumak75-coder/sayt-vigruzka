@@ -1,0 +1,22 @@
+# Build artifacts
+/dist/
+/build/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Local runtime config and saved product template (created next to exe)
+/config.json
+/template.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temp
+*.tmp
+*.log

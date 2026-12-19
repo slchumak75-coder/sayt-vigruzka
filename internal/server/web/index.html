@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>&#8203;</title>
+  <link rel="icon" type="image/png" href="/favicon.png?v=0.12.40">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-mark">XLSX</div>
+          <div class="brand-heading">
+            <h1>Конвертер выгрузки для сайта</h1>
+            <span class="release-number">0.12.40</span>
+          </div>
+        </div>
+        <div class="header-status" id="headerStatus">
+          <span id="fileBadge" class="status-item muted">Файл не загружен</span>
+          <span id="selectedSupplierBadge" class="status-item supplier-badge hidden"></span>
+        </div>
+        <div class="toolbar">
+          <input type="file" id="fileInput" accept=".xlsx" hidden>
+          <input type="file" id="templateFileInput" accept=".xlsx" hidden>
+          <input type="file" id="updateFileInput" accept=".zip" hidden>
+          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
+          <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
+          <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
+          <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
+          <div class="template-menu-container" id="templateMenuContainer">
+            <button class="btn btn-secondary template-menu-trigger" id="btnTemplateMenu" aria-expanded="false" aria-controls="templateMenu" aria-haspopup="true">
+              <span>Шаблон</span>
+              <span class="template-menu-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="template-menu hidden" id="templateMenu" role="group" aria-label="Действия с шаблоном">
+              <button class="btn btn-secondary" id="btnLoadTemplate">Загрузить шаблон</button>
+              <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
+              <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
+            </div>
+          </div>
+          <div class="template-menu-container" id="settingsMenuContainer">
+            <button class="btn btn-secondary template-menu-trigger" id="btnSettingsMenu" aria-expanded="false" aria-controls="settingsMenu" aria-haspopup="true">
+              <span>Настройка</span>
+              <span class="template-menu-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="template-menu settings-dropdown hidden" id="settingsMenu" role="group" aria-label="Действия с настройками">
+              <button class="btn btn-secondary" id="btnSaveFields">Сохранить поля таблицы</button>
+              <button class="btn btn-secondary" id="btnSaveSettings">Сохранить настройки</button>
+              <button class="btn btn-secondary" id="btnClearTable" title="Очистить предпросмотр; настройки и шаблон сохранятся" disabled>Очистить таблицу</button>
+              <button class="btn btn-secondary" id="btnStorageSettings" title="Выбрать папку для готовых файлов">Путь сохранения</button>
+              <button class="btn btn-secondary" id="btnMailSettings">Настройка почты</button>
+              <button class="btn btn-secondary" id="btnSaveToEmail" disabled>Сохранить на почту шаблон</button>
+              <button class="btn btn-secondary" id="btnAppUpdate" title="Выберите архив sayt-vigruzka-*-update.zip; программа заменит текущий файл без переустановки">Обновить программу</button>
+            </div>
+          </div>
+          <button class="btn btn-secondary" id="btnShutdown" title="Остановить локальный сервер приложения">Выход</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <nav class="tabs">
+        <button class="tab active" data-tab="table">Таблица</button>
+        <button class="tab" data-tab="export">Настройка выгрузки</button>
+        <button class="tab" data-tab="categories">Настройка категории</button>
+        <button class="tab" data-tab="stock">Настройка остатков</button>
+        <button class="tab" data-tab="suppliers">Настройка поставщиков</button>
+      </nav>
+
+      <!-- TABLE TAB -->
+      <section class="tab-panel active" id="tab-table">
+        <div id="tableNotice" class="notice hidden"></div>
+
+        <div class="card card-table">
+          <div class="table-wrap table-wrap-main" id="dataTableWrap">
+            <table class="data-table" id="dataTable">
+              <thead id="dataHead">
+                <tr class="head-numbers" id="headNumbersRow"></tr>
+                <tr class="head-names" id="headNamesRow"></tr>
+              </thead>
+              <tbody id="dataBody">
+                <tr class="empty-row">
+                  <td colspan="26" class="empty-cell">
+                    <div class="empty-state">
+                      <div class="empty-title">Нет данных</div>
+                      <div class="empty-text">Нажмите «Загрузить» и выберите .xlsx файл. Столбцы разложатся автоматически по правилам.</div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS TAB (загрузка) -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-columns">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка загрузки</div>
+                  <div class="muted" id="settingsSupplierContext">Выберите поставщика в разделе «Настройка поставщиков» — правила загрузки сохраняются отдельно для каждого.</div>
+                  <div class="supplier-import-actions">
+                    <button type="button" class="btn btn-secondary btn-small" id="btnLoadImportSample">Загрузить пример файла</button>
+                    <span class="muted small-note">После загрузки выберите исходные столбцы для каждого поля; для характеристик можно выбрать несколько.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="settingsTable">
+                    <thead>
+                    <tr>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название поля</th>
+                      <th class="col-source-columns">Столбцы источника</th>
+                      <th class="col-aliases">Синонимы</th>
+                    </tr>
+                    </thead>
+                    <tbody id="settingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXPORT SETTINGS TAB -->
+      <section class="tab-panel" id="tab-export">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-export">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка выгрузки</div>
+                  <div class="muted">Отметьте столбцы, которые нужно выгружать. Порядок и названия берутся из таблицы (настройка загрузки). Изменения сохраняются автоматически.</div>
+                </div>
+              </div>
+
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table" id="exportSettingsTable">
+                    <thead>
+                    <tr>
+                      <th class="col-num">№</th>
+                      <th class="col-name">Название столбца</th>
+                      <th class="col-export-check">Выгружать</th>
+                    </tr>
+                    </thead>
+                    <tbody id="exportSettingsBody">
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CATEGORY NAME REPLACEMENT SETTINGS -->
+      <section class="tab-panel" id="tab-categories">
+        <div class="settings-layout">
+          <div class="settings-content">
+            <div class="settings-section active" id="settings-section-categories">
+              <div class="settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Настройка категории</div>
+                  <div class="muted">Задайте своё название категории и варианты названий из входного файла. При загрузке синоним будет заменён на заданное название.</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary" id="btnAddCategoryMapping">Добавить категорию</button>
+                </div>
+              </div>
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table category-settings-table" id="categorySettingsTable">
+                    <thead><tr>
+                      <th class="col-category-name">Название категории</th>
+                      <th class="col-category-aliases">Синонимы (варианты названий во входном файле)</th>
+                    </tr></thead>
+                    <tbody id="categorySettingsBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STOCK VALUE REPLACEMENT SETTINGS -->
+      <section class="tab-panel" id="tab-stock">
+        <div class="settings-layout stock-settings-layout">
+          <div class="settings-content">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left">
+                <div class="settings-title">Настройка остатков</div>
+                <div class="muted">Во входном столбце три вида значений: 0, число без слова «дней» и число со словом «дней». Порог применяется только к третьему виду, который делится на «меньше порога» и «порог или больше». Если поле замены пустое, исходное значение сохраняется.</div>
+              </div>
+            </div>
+            <div class="card stock-settings-card">
+              <label class="stock-threshold-field">
+                <span>Порог для значений в днях</span>
+                <span class="stock-threshold-input"><input class="input input-tiny" id="stockDaysThreshold" type="number" min="1" step="1"><span>дней</span></span>
+              </label>
+              <div class="stock-rules-list">
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Входное значение равно 0</span>
+                  <input class="input" type="text" data-stock-field="zero_replacement" placeholder="Чем заменить 0">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число без указания дней, не равное 0</span>
+                  <input class="input" type="text" data-stock-field="nonzero_replacement" placeholder="Чем заменить любое другое число">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число дней меньше порога</span>
+                  <input class="input" type="text" data-stock-field="below_threshold_replacement" placeholder="Чем заменить значение ниже порога">
+                </label>
+                <label class="stock-rule-row">
+                  <span class="stock-rule-condition">Число дней равно порогу или больше</span>
+                  <input class="input" type="text" data-stock-field="at_or_above_replacement" placeholder="Чем заменить значение от порога и выше">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUPPLIER SETTINGS -->
+      <section class="tab-panel" id="tab-suppliers">
+        <div class="settings-layout suppliers-settings-layout">
+          <div class="settings-content">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left">
+                <div class="settings-title">Настройка поставщиков</div>
+                <div class="muted">Добавьте поставщиков и выберите активного: его имя будет первым столбцом выгрузки, без выбора выгрузка блокируется. Для каждого поставщика задайте срок поставки, условия доставки, единицы размеров и веса брутто. Срок и стоимость доставки попадут во второй и третий столбцы; день недели преобразуется в дату `ДД.ММ.ГГГГ`. Выбранные единицы добавляются к длине, ширине, высоте и весу брутто.</div>
+              </div>
+              <div class="settings-toolbar-right">
+                <button class="btn btn-secondary" id="btnAddSupplier">Добавить поставщика</button>
+              </div>
+            </div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <table class="data-table settings-table supplier-settings-table" id="supplierSettingsTable">
+                  <thead><tr>
+                    <th class="col-supplier-name">Поставщик</th>
+                    <th class="col-supplier-rule">Срок поставки</th>
+                    <th class="col-supplier-rule">Доставка</th>
+                    <th class="col-supplier-unit">Ед. измерения</th>
+                    <th class="col-supplier-weight">Вес брутто</th>
+                    <th class="col-supplier-select">Активный</th>
+                    <th class="col-supplier-import">Загрузка</th>
+                    <th class="col-supplier-actions">Действие</th>
+                  </tr></thead>
+                  <tbody id="supplierSettingsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="footer">
+      <span>sayt-vigruzka • локальный конвертер .xlsx</span>
+    </footer>
+
+    <div class="modal-backdrop hidden" id="mailSettingsDialog" role="presentation">
+      <section class="mail-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="mailSettingsTitle">
+        <header class="mail-settings-dialog-header">
+          <div>
+            <h2 class="settings-title" id="mailSettingsTitle">Настройка почты</h2>
+            <div class="muted">Отправка выполняется вручную через меню «Настройка» → «Сохранить на почту шаблон» после выгрузки.</div>
+          </div>
+          <button class="btn btn-ghost btn-small" id="btnCloseMailSettings" aria-label="Закрыть настройки почты">✕</button>
+        </header>
+        <div class="card mail-settings-card">
+          <div class="mail-settings-grid">
+            <label class="mail-field">
+              <span>SMTP-сервер</span>
+              <input class="input" type="text" id="mailHost" autocomplete="off" placeholder="smtp.example.com">
+            </label>
+            <label class="mail-field">
+              <span>Порт</span>
+              <input class="input" type="number" id="mailPort" min="1" max="65535" value="587">
+            </label>
+            <label class="mail-field">
+              <span>Защита соединения</span>
+              <select class="input" id="mailSecurity">
+                <option value="starttls">STARTTLS (обычно порт 587)</option>
+                <option value="ssl">TLS/SSL (обычно порт 465)</option>
+              </select>
+            </label>
+            <label class="mail-field">
+              <span>Логин SMTP (необязательно)</span>
+              <input class="input" type="text" id="mailUsername" autocomplete="username" placeholder="Адрес учётной записи">
+            </label>
+            <label class="mail-field">
+              <span>Пароль SMTP</span>
+              <input class="input" type="password" id="mailPassword" autocomplete="new-password" placeholder="Оставьте пустым, чтобы не менять сохранённый">
+            </label>
+            <label class="mail-field">
+              <span>Адрес отправителя</span>
+              <input class="input" type="email" id="mailFrom" autocomplete="email" placeholder="Пусто — использовать логин SMTP">
+            </label>
+            <label class="mail-field">
+              <span>Адрес получателя</span>
+              <input class="input" type="email" id="mailRecipient" autocomplete="off" placeholder="Куда отправлять файл">
+            </label>
+          </div>
+          <div class="mail-password-status" id="mailPasswordStatus" role="status"></div>
+          <div class="mail-settings-actions">
+            <button class="btn btn-secondary" id="btnSaveMailSettings">Сохранить настройки почты</button>
+            <button class="btn btn-ghost" id="btnClearMailPassword" disabled>Удалить сохранённый пароль</button>
+            <button class="btn btn-ghost" id="btnCloseMailSettingsFooter">Закрыть</button>
+          </div>
+          <div class="settings-save-status" id="mailSettingsStatus" role="status" aria-live="polite"></div>
+          <div class="muted small-note">Пароль хранится в зашифрованном виде средствами Windows для текущей учётной записи. Его не нужно отправлять в чат.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Column-value filter and category editor -->
+    <div id="categoryPopover" class="category-dropdown hidden" role="dialog" aria-label="Выбор значения столбца">
+      <div class="category-prompt" id="categoryPrompt"></div>
+      <select class="category-list" id="categoryList" size="14" aria-label="Все значения столбца"></select>
+      <div class="category-footer">
+        <span class="category-count" id="categoryCount">Вариантов: 0</span>
+        <button class="btn btn-secondary" id="categoryOkBtn">Ок</button>
+      </div>
+    </div>
+
+    <!-- Aliases editor popover -->
+    <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Синонимы">
+      <div class="popover-header">
+        <div>
+          <div class="popover-title">Синонимы (правила)</div>
+          <div class="popover-subtitle" id="aliasPopoverSubtitle"></div>
+        </div>
+        <button class="btn btn-ghost btn-small" id="aliasPopoverClose">✕</button>
+      </div>
+      <div class="popover-body">
+        <div class="alias-list" id="aliasList"></div>
+        <div class="alias-add-row">
+          <input type="text" id="aliasNewInput" class="input" placeholder="Новый синоним (название колонки во входном файле)">
+          <button class="btn btn-secondary btn-small" id="aliasAddBtn">Добавить</button>
+        </div>
+      </div>
+      <div class="popover-footer">
+        <span class="muted">Каждый синоним — с новой строки. Удалите лишние крестиком.</span>
+      </div>
+    </div>
+    <div id="popoverBackdrop" class="popover-backdrop hidden"></div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
