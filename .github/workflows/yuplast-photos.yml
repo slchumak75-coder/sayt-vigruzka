@@ -21,6 +21,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+
       - name: Download photos from u-plast.by
         run: |
           set -o pipefail
@@ -39,7 +42,11 @@ jobs:
           if [ -f console.log ]; then cp console.log "ci-logs/console-${{ github.run_id }}.log"; fi
           if [ -f _yuplast_out/report.txt ]; then cp _yuplast_out/report.txt "ci-logs/report-${{ github.run_id }}.txt"; fi
           git add -f ci-logs
-          if [ -f yuplast-photos.zip ]; then git add -f yuplast-photos.zip; fi
+          # убрать прошлые зипы, если сейчас собраны другие
+          git rm -f --ignore-unmatch yuplast-photos.zip yuplast-photos-part*.zip > /dev/null 2>&1 || true
+          for z in yuplast-photos*.zip; do
+            if [ -f "$z" ]; then git add -f "$z"; fi
+          done
           if git diff --cached --quiet; then
             echo "Нечего коммитить"
             exit 0

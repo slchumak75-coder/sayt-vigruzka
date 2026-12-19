@@ -46,8 +46,11 @@ MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MIN_IMAGE_BYTES = 1000
 REQUEST_DELAY = 0.12
 TIMEOUT = 15
-DEADLINE_SECONDS = 30 * 60  # общий лимит времени на сбор
-MAX_TOTAL_BYTES = 90 * 1024 * 1024  # лимит суммарного размера (чтобы zip влез в git)
+DEADLINE_SECONDS = 40 * 60  # общий лимит времени на сбор
+MAX_TOTAL_BYTES = 400 * 1024 * 1024  # лимит суммарного размера скачанного «сырья»
+ZIP_MAX_BYTES = 95 * 1024 * 1024  # больше этого — режем zip на части (лимит git 100 МБ)
+PART_BYTES = 90 * 1024 * 1024
+MAX_DIM = 1600  # максимальная сторона после оптимизации
 MIN_OK_IMAGES = 30
 
 _fetch_seen = 0  # счётчик запросов для отладочной печати
@@ -433,12 +436,71 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         f"Суммарно скачано: {stats['bytes'] // (1024 * 1024)} МБ",
     ]
     if stats["bytes"] >= MAX_TOTAL_BYTES:
-        lines.append("!! Остановлено по лимиту размера (90 МБ) — сбор неполный")
+        lines.append("!! Остановлено по лимиту сырья (400 МБ) — сбор неполный")
     report = "\n".join(lines) + "\n"
     return stats, report
 
 
-def make_zip(report: str) -> None:
+def process_images() -> dict[str, int]:
+    """Оптимизация: масштаб до MAX_DIM, фото без прозрачности — в JPG."""
+    res = {"resized": 0, "to_jpg": 0, "kept": 0, "failed": 0}
+    try:
+        from PIL import Image
+    except ImportError:
+        print("!! Pillow не установлен — обработка пропущена", flush=True)
+        return res
+    Image.MAX_IMAGE_PIXELS = 150_000_000
+    files = [f for f in sorted(PHOTOS_DIR.rglob("*")) if f.is_file()]
+    for f in files:
+        if f.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+            continue
+        try:
+            im = Image.open(f)
+            im.load()
+            changed = False
+            if max(im.size) > MAX_DIM:
+                ratio = MAX_DIM / max(im.size)
+                im = im.resize(
+                    (max(1, round(im.size[0] * ratio)), max(1, round(im.size[1] * ratio))),
+                    Image.LANCZOS,
+                )
+                changed = True
+            has_alpha = im.mode in ("RGBA", "LA") or (
+                im.mode == "P" and "transparency" in im.info
+            )
+            if has_alpha:
+                if changed:
+                    if f.suffix.lower() == ".png":
+                        im.save(f, format="PNG", optimize=True)
+                    else:
+                        png = unique_path(f.parent, f.stem + ".png")
+                        im.save(png, format="PNG", optimize=True)
+                        f.unlink()
+                    res["resized"] += 1
+                else:
+                    res["kept"] += 1
+                continue
+            if im.mode != "RGB":
+                im = im.convert("RGB")
+            jpg = f.with_suffix(".jpg")
+            if jpg == f:
+                im.save(f, format="JPEG", quality=88, optimize=True)
+            else:
+                if jpg.exists():
+                    jpg = unique_path(f.parent, jpg.name)
+                im.save(jpg, format="JPEG", quality=88, optimize=True)
+                f.unlink()
+            if changed or f.suffix.lower() != ".jpg":
+                res["to_jpg"] += 1
+            else:
+                res["kept"] += 1
+        except Exception as exc:  # noqa: BLE001
+            print(f"    ! обработка {f.name}: {exc}", flush=True)
+            res["failed"] += 1
+    return res
+
+
+def make_zip(report: str) -> list[Path]:
     if ZIP_PATH.exists():
         ZIP_PATH.unlink()
     with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -446,6 +508,23 @@ def make_zip(report: str) -> None:
             if f.is_file():
                 zf.write(f, f.relative_to(PHOTOS_DIR).as_posix())
         zf.writestr("ОТЧЁТ.txt", report)
+    size = ZIP_PATH.stat().st_size
+    if size <= ZIP_MAX_BYTES:
+        return [ZIP_PATH]
+    # Слишком большой для git — режем на байтовые части (склеиваются через cat).
+    parts = []
+    index = 1
+    with ZIP_PATH.open("rb") as src:
+        while True:
+            chunk = src.read(PART_BYTES)
+            if not chunk:
+                break
+            part = ZIP_PATH.with_name(f"yuplast-photos-part{index}.zip")
+            part.write_bytes(chunk)
+            parts.append(part)
+            index += 1
+    ZIP_PATH.unlink()
+    return parts
 
 
 def main() -> int:
@@ -464,9 +543,16 @@ def main() -> int:
             print(f"!! Слишком мало картинок: {stats['images']} < {MIN_OK_IMAGES}", flush=True)
             (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
             return 1
-        make_zip(report)
+        print("Оптимизация изображений...", flush=True)
+        proc = process_images()
+        report += (
+            f"Оптимизация: масштабировано {proc['resized']}, в JPG {proc['to_jpg']}, "
+            f"без изменений {proc['kept']}, ошибок {proc['failed']}\n"
+        )
+        parts = make_zip(report)
         (OUT_DIR / "report.txt").write_text(report, encoding="utf-8")
-        print(f"Готово: {ZIP_PATH} ({ZIP_PATH.stat().st_size // (1024 * 1024)} МБ)", flush=True)
+        for part in parts:
+            print(f"Готово: {part} ({part.stat().st_size // (1024 * 1024)} МБ)", flush=True)
         return 0
     finally:
         _close_conn()
