@@ -105,7 +105,8 @@ BODY_PRODUCT_RE = re.compile(r"<body[^>]*\bsingle-product\b", re.I)
 JSONLD_PRODUCT_RE = re.compile(r'"@type"\s*:\s*"Product"')
 SCHEMA_PRODUCT_RE = re.compile(r"""itemtype=["']https://schema\.org/Product["']""", re.I)
 JUNK_IMG_RE = re.compile(
-    r"(logo|favicon|sprite|wheel|pointer|avatar|placeholder|loading|blank|transparent|1x1|vhp|gravatar)",
+    r"(logo|favicon|cropped-fav|[^a-z]fav[^a-z]|sprite|wheel|pointer|avatar|"
+    r"placeholder|loading|blank|transparent|1x1|vhp|gravatar)",
     re.I,
 )
 SIZE_SUFFIX_RE = re.compile(r"-\d+x\d+(?=\.(?:jpe?g|png|webp|gif)$)", re.I)
@@ -372,11 +373,8 @@ def collect(force_product: bool = False) -> tuple[dict[str, int], str]:
         for raw in raws:
             if stats["images"] >= MAX_IMAGES or timed_out() or stats["bytes"] >= MAX_TOTAL_BYTES:
                 break
-            if product or force_product:
-                candidates = canonical_candidates(raw)
-            else:
-                cand = as_is_candidate(raw)
-                candidates = [cand] if cand else []
+            # Всегда берём оригинал (без -WxH), чтобы не плодить копии размеров.
+            candidates = canonical_candidates(raw)
             if not candidates:
                 continue
             name_guess = image_filename(candidates[-1]) or image_filename(candidates[0])
