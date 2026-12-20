@@ -410,21 +410,29 @@ func normalizeTemplateItems(items []templateItem) ([]templateItem, error) {
 		}
 		duplicate := false
 		newIdentifier := false
+		conflictingIdentifier := false
 		for _, key := range keys {
 			if previous, exists := seen[key]; exists {
 				duplicate = true
 				if previous.Category != item.Category || previous.Subcategory != item.Subcategory {
-					return nil, fmt.Errorf("идентификатор %q встречается в шаблоне с разными категориями", strings.TrimPrefix(key, "barcode:"))
+					if strings.HasPrefix(key, "barcode:") {
+						return nil, fmt.Errorf("штрихкод %q встречается в шаблоне с разными категориями", strings.TrimPrefix(key, "barcode:"))
+					}
+					// Articles and names are not guaranteed to be unique. Keep both
+					// rows, but do not use this conflicting identifier for matching.
+					conflictingIdentifier = true
 				}
 			} else {
 				newIdentifier = true
 			}
 		}
-		if duplicate && !newIdentifier {
+		if duplicate && !newIdentifier && !conflictingIdentifier {
 			continue
 		}
 		for _, key := range keys {
-			seen[key] = item
+			if _, exists := seen[key]; !exists {
+				seen[key] = item
+			}
 		}
 		out = append(out, item)
 	}

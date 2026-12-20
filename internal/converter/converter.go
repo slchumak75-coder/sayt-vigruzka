@@ -639,16 +639,29 @@ func templateLookupKey(kind, value string) string {
 
 func indexTemplateItems(items []TemplateItem) map[string]TemplateItem {
 	lookup := make(map[string]TemplateItem, len(items)*3)
+	ambiguous := make(map[string]struct{})
+	add := func(kind, value string, item TemplateItem) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		key := templateLookupKey(kind, value)
+		if _, isAmbiguous := ambiguous[key]; isAmbiguous {
+			return
+		}
+		if previous, exists := lookup[key]; exists {
+			if previous.Category != item.Category || previous.Subcategory != item.Subcategory {
+				delete(lookup, key)
+				ambiguous[key] = struct{}{}
+			}
+			return
+		}
+		lookup[key] = item
+	}
 	for _, item := range items {
-		if value := strings.TrimSpace(item.Barcode); value != "" {
-			lookup[templateLookupKey("barcode", value)] = item
-		}
-		if value := strings.TrimSpace(item.Article); value != "" {
-			lookup[templateLookupKey("article", value)] = item
-		}
-		if value := strings.TrimSpace(item.Name); value != "" {
-			lookup[templateLookupKey("name", value)] = item
-		}
+		add("barcode", item.Barcode, item)
+		add("article", item.Article, item)
+		add("name", item.Name, item)
 	}
 	return lookup
 }
