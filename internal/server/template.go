@@ -98,6 +98,10 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 	if supplier == "" {
 		return supplierTemplate{}, nil
 	}
+	s.mu.Lock()
+	configuredSuppliers := append([]string(nil), s.cfg.Suppliers...)
+	s.mu.Unlock()
+
 	s.templateMu.Lock()
 	defer s.templateMu.Unlock()
 	path := s.supplierTemplatesPath()
@@ -110,18 +114,21 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 			return item, nil
 		}
 	}
-	// Migrate the previous single-template file lazily to the first supplier
-	// that opens it; keep the old file untouched for rollback compatibility.
-	legacyPath, _ := s.templatePaths()
-	legacyData, readErr := os.ReadFile(legacyPath)
-	if readErr == nil {
-		var legacy templateFile
-		if json.Unmarshal(legacyData, &legacy) == nil && len(legacy.Items) > 0 {
-			items, normalizeErr := normalizeTemplateItems(legacy.Items)
-			if normalizeErr != nil {
-				return supplierTemplate{}, normalizeErr
+	// A legacy template has no supplier metadata. Reuse it only when the
+	// configuration has exactly one supplier; otherwise attributing it to the
+	// active supplier could silently apply another supplier's categories.
+	if len(configuredSuppliers) == 1 && strings.EqualFold(configuredSuppliers[0], supplier) {
+		legacyPath, _ := s.templatePaths()
+		legacyData, readErr := os.ReadFile(legacyPath)
+		if readErr == nil {
+			var legacy templateFile
+			if json.Unmarshal(legacyData, &legacy) == nil && len(legacy.Items) > 0 {
+				items, normalizeErr := normalizeTemplateItems(legacy.Items)
+				if normalizeErr != nil {
+					return supplierTemplate{}, normalizeErr
+				}
+				return supplierTemplate{Supplier: supplier, Items: items}, nil
 			}
-			return supplierTemplate{Supplier: supplier, Items: items}, nil
 		}
 	}
 	return supplierTemplate{Supplier: supplier, Items: []templateItem{}}, nil

@@ -256,6 +256,62 @@ func TestSupplierTemplatesAPIRequiresDateAndReturnsSupplierTemplate(t *testing.T
 	}
 }
 
+func TestLegacyTemplateIsNotAssignedToArbitrarySupplier(t *testing.T) {
+	dir := t.TempDir()
+	legacyItems := []templateItem{{Category: "Категория ТД Комплект", Barcode: "001657"}}
+	legacyData, err := json.Marshal(templateFile{Version: 1, Items: legacyItems})
+	if err != nil {
+		t.Fatalf("encode legacy template: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "template.json"), legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy template: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"БоМакСтрой", "ТД Комплект"}
+	cfg.SelectedSupplier = "БоМакСтрой"
+	srv, err := New(filepath.Join(dir, "config.json"), cfg, "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
+	got, err := srv.readSupplierTemplate("БоМакСтрой")
+	if err != nil {
+		t.Fatalf("read supplier template: %v", err)
+	}
+	if got.Supplier != "БоМакСтрой" || len(got.Items) != 0 {
+		t.Fatalf("legacy template was incorrectly assigned to БоМакСтрой: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "template.json")); err != nil {
+		t.Fatalf("legacy template should be preserved for manual import: %v", err)
+	}
+}
+
+func TestLegacyTemplateIsCompatibleWhenThereIsOnlyOneSupplier(t *testing.T) {
+	dir := t.TempDir()
+	legacyItems := []templateItem{{Category: "Старая категория", Barcode: "001"}}
+	legacyData, err := json.Marshal(templateFile{Version: 1, Items: legacyItems})
+	if err != nil {
+		t.Fatalf("encode legacy template: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "template.json"), legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy template: %v", err)
+	}
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"Один поставщик"}
+	srv, err := New(filepath.Join(dir, "config.json"), cfg, "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	got, err := srv.readSupplierTemplate("Один поставщик")
+	if err != nil {
+		t.Fatalf("read supplier template: %v", err)
+	}
+	if len(got.Items) != 1 || got.Items[0].Barcode != "001" {
+		t.Fatalf("legacy template was not preserved for the only supplier: %+v", got)
+	}
+}
+
 func TestSupplierTemplatesAreIndependent(t *testing.T) {
 	dir := t.TempDir()
 	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
