@@ -36,23 +36,23 @@ type SourceInfo struct {
 
 // Mapping describes how one target column is mapped.
 type Mapping struct {
-	TargetKey    string `json:"target_key"`
-	TargetName   string `json:"target_name"`
-	TargetOrder  int    `json:"target_order"`
-	Enabled      bool   `json:"enabled"`
-	SourceIndex   int    `json:"source_index"`  // -1 if not mapped
+	TargetKey     string `json:"target_key"`
+	TargetName    string `json:"target_name"`
+	TargetOrder   int    `json:"target_order"`
+	Enabled       bool   `json:"enabled"`
+	SourceIndex   int    `json:"source_index"` // -1 if not mapped
 	SourceIndices []int  `json:"source_indices,omitempty"`
 	SourceHeader  string `json:"source_header"` // empty if not mapped
-	SourceLetter string `json:"source_letter"` // empty if not mapped
-	Auto         bool   `json:"auto"`          // true if mapped automatically
+	SourceLetter  string `json:"source_letter"` // empty if not mapped
+	Auto          bool   `json:"auto"`          // true if mapped automatically
 }
 
 // InspectResult combines source info with auto-mapping suggestion.
 type InspectResult struct {
-	Source      SourceInfo `json:"source"`
-	Mapping     []Mapping  `json:"mapping"`
-	Unmapped    []SourceColumn `json:"unmapped_source_columns"`
-	Conflicts   []string   `json:"conflicts"` // human-readable warnings
+	Source    SourceInfo     `json:"source"`
+	Mapping   []Mapping      `json:"mapping"`
+	Unmapped  []SourceColumn `json:"unmapped_source_columns"`
+	Conflicts []string       `json:"conflicts"` // human-readable warnings
 }
 
 // ConvertRequest is the input for conversion.
@@ -65,20 +65,20 @@ type TemplateItem struct {
 }
 
 type ConvertRequest struct {
-	SourcePath                 string            `json:"source_path"`
-	HeaderRow                  int               `json:"header_row"`
-	SheetName                  string            `json:"sheet_name"` // empty = first sheet
-	Mapping                    map[string]int    `json:"mapping"`    // target key -> source column index (-1 = none)
-	CompositeMapping           map[string][]int  `json:"composite_mapping,omitempty"` // target key -> ordered source indices
-	OutputPath                 string            `json:"output_path"`
-	IncludeLegend              *bool             `json:"include_legend"`        // nil = use config default
-	CategoryReplacements       map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
-	CategoryOverrides          map[int]string    `json:"category_overrides"` // worksheet row number -> category (applied to one product)
-	SubcategoryOverrides       map[int]string    `json:"subcategory_overrides,omitempty"`
-	MinimumQuantityOverrides   map[int]string    `json:"minimum_quantity_overrides"` // worksheet row number -> minimum quantity
-	TemplateMode               bool              `json:"template_mode"`
-	TemplateCategories         map[string]string `json:"template_categories,omitempty"` // legacy barcode -> category
-	TemplateItems              []TemplateItem    `json:"template_items,omitempty"`
+	SourcePath               string            `json:"source_path"`
+	HeaderRow                int               `json:"header_row"`
+	SheetName                string            `json:"sheet_name"`                  // empty = first sheet
+	Mapping                  map[string]int    `json:"mapping"`                     // target key -> source column index (-1 = none)
+	CompositeMapping         map[string][]int  `json:"composite_mapping,omitempty"` // target key -> ordered source indices
+	OutputPath               string            `json:"output_path"`
+	IncludeLegend            *bool             `json:"include_legend"`        // nil = use config default
+	CategoryReplacements     map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
+	CategoryOverrides        map[int]string    `json:"category_overrides"`    // worksheet row number -> category (applied to one product)
+	SubcategoryOverrides     map[int]string    `json:"subcategory_overrides,omitempty"`
+	MinimumQuantityOverrides map[int]string    `json:"minimum_quantity_overrides"` // worksheet row number -> minimum quantity
+	TemplateMode             bool              `json:"template_mode"`
+	TemplateCategories       map[string]string `json:"template_categories,omitempty"` // legacy barcode -> category
+	TemplateItems            []TemplateItem    `json:"template_items,omitempty"`
 }
 
 // ConvertResult is the outcome of conversion.
@@ -1066,6 +1066,21 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	outRow := 2
 	rowsConverted := 0
 	warnings := []string{}
+	mediaSourceIndex, mediaColumnMapped := finalMapping["media_img"]
+	mediaOutputColumn := 0
+	if mediaColumnMapped && mediaSourceIndex >= 0 {
+		for index, target := range targets {
+			if target.Key == "media_img" {
+				mediaOutputColumn = index + 1
+				break
+			}
+		}
+	}
+	var sourcePictures map[string]embeddedPicture
+	if mediaOutputColumn > 0 {
+		sourcePictures = embeddedPicturesFromXLSX(req.SourcePath, sheetName)
+	}
+	exportedPictures := make([]exportedPicture, 0)
 	exportTime := time.Now()
 	templateIndex := indexTemplateItems(req.TemplateItems)
 	for i := headerRow; i < len(rows); i++ {
@@ -1164,6 +1179,23 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			endCell, _ := excelize.CoordinatesToCellName(len(targets), outRow)
 			if err := out.SetCellStyle(outSheetName, startCell, endCell, noveltyRowStyle); err != nil {
 				return nil, fmt.Errorf("highlight novelty row %d: %w", i+1, err)
+			}
+		}
+		if mediaOutputColumn > 0 {
+			sourceCell, cellErr := excelize.CoordinatesToCellName(mediaSourceIndex+1, i+1)
+			if cellErr == nil {
+				if picture, exists := sourcePictures[sourceCell]; exists {
+					exportedPictures = append(exportedPictures, exportedPicture{picture: picture, row: outRow, column: mediaOutputColumn})
+					if picture.HeightEMU > 0 {
+						rowHeight := float64(picture.HeightEMU) / 12700 // EMU to points
+						if rowHeight > 409 {
+							rowHeight = 409
+						}
+						if rowHeight > 15 {
+							_ = out.SetRowHeight(outSheetName, outRow, rowHeight)
+						}
+					}
+				}
 			}
 		}
 		for colIdx, target := range targets {
@@ -1269,6 +1301,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	if err := out.Close(); err != nil {
 		// SaveAs already wrote the file; close error is non-critical but log-worthy.
 		_ = err
+	}
+	if err := attachExportedPictures(req.OutputPath, exportedPictures); err != nil {
+		return nil, fmt.Errorf("insert source images into output xlsx: %w", err)
 	}
 
 	return &ConvertResult{

@@ -15,11 +15,32 @@ const (
 	relationshipNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 )
 
+type embeddedPicture struct {
+	Data      []byte
+	MIMEType  string
+	Extension string
+	WidthEMU  int64
+	HeightEMU int64
+}
+
+func (picture embeddedPicture) dataURL() string {
+	return "data:" + picture.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(picture.Data)
+}
+
 // embeddedImageDataURLs reads picture bytes directly from the XLSX package. This
 // avoids relying on the image decoder in the spreadsheet library, which may not
 // recognize newer formats such as WebP even though the browser can display them.
 func embeddedImageDataURLs(xlsxPath, sheetName string) map[string]string {
-	result := make(map[string]string)
+	pictures := embeddedPicturesFromXLSX(xlsxPath, sheetName)
+	result := make(map[string]string, len(pictures))
+	for cell, picture := range pictures {
+		result[cell] = picture.dataURL()
+	}
+	return result
+}
+
+func embeddedPicturesFromXLSX(xlsxPath, sheetName string) map[string]embeddedPicture {
+	result := make(map[string]embeddedPicture)
 	book, err := zip.OpenReader(xlsxPath)
 	if err != nil {
 		return result
@@ -128,6 +149,10 @@ func embeddedImageDataURLs(xlsxPath, sheetName string) map[string]string {
 				Column int `xml:"col"`
 				Row    int `xml:"row"`
 			} `xml:"from"`
+			Extent struct {
+				Width  int64 `xml:"cx,attr"`
+				Height int64 `xml:"cy,attr"`
+			} `xml:"ext"`
 			Picture struct {
 				BlipFill struct {
 					Blip struct {
@@ -157,7 +182,10 @@ func embeddedImageDataURLs(xlsxPath, sheetName string) map[string]string {
 			continue
 		}
 		if _, exists := result[cell]; !exists {
-			result[cell] = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(media)
+			result[cell] = embeddedPicture{
+				Data: media, MIMEType: mimeType, Extension: strings.ToLower(path.Ext(mediaPath)),
+				WidthEMU: anchor.Extent.Width, HeightEMU: anchor.Extent.Height,
+			}
 		}
 	}
 	return result
