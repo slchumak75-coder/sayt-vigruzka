@@ -99,10 +99,6 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 	if supplier == "" {
 		return supplierTemplate{}, nil
 	}
-	s.mu.Lock()
-	configuredSuppliers := append([]string(nil), s.cfg.Suppliers...)
-	s.mu.Unlock()
-
 	s.templateMu.Lock()
 	defer s.templateMu.Unlock()
 	path := s.supplierTemplatesPath()
@@ -115,14 +111,10 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 			return item, nil
 		}
 	}
-	// A legacy template has no supplier metadata. Reuse it automatically only
-	// when there is one configured supplier, or after the user explicitly
-	// assigns the legacy template to this supplier.
+	// A legacy template has no supplier metadata. Never infer its owner from
+	// the currently configured supplier; only reuse it after explicit assignment.
 	legacyOwner := strings.TrimSpace(saved.LegacyTemplateSupplier)
 	mayUseLegacy := legacyOwner != "" && strings.EqualFold(legacyOwner, supplier)
-	if legacyOwner == "" && len(configuredSuppliers) == 1 && strings.EqualFold(configuredSuppliers[0], supplier) {
-		mayUseLegacy = true
-	}
 	if mayUseLegacy {
 		path, legacyPath := s.templatePaths()
 		candidates := []string{path}
@@ -249,6 +241,62 @@ func (s *Server) saveSupplierTemplateWithLegacyMarker(template supplierTemplate,
 		return fmt.Errorf("write supplier Excel template: %w", err)
 	}
 	return nil
+}
+
+func (s *Server) transferSupplierTemplate(source, destination string) (supplierTemplate, error) {
+	source = strings.TrimSpace(source)
+	destination = strings.TrimSpace(destination)
+	if source == "" || destination == "" || strings.EqualFold(source, destination) {
+		return supplierTemplate{}, errors.New("выберите другого поставщика для переноса шаблона")
+	}
+
+	s.templateMu.Lock()
+	defer s.templateMu.Unlock()
+	path := s.supplierTemplatesPath()
+	saved, err := readSupplierTemplateFile(path)
+	if err != nil {
+		return supplierTemplate{}, err
+	}
+	sourceIndex := -1
+	for i := range saved.Templates {
+		if strings.EqualFold(saved.Templates[i].Supplier, destination) {
+			return supplierTemplate{}, fmt.Errorf("у поставщика «%s» уже есть шаблон", destination)
+		}
+		if strings.EqualFold(saved.Templates[i].Supplier, source) {
+			sourceIndex = i
+		}
+	}
+	if sourceIndex < 0 || len(saved.Templates[sourceIndex].Items) == 0 {
+		return supplierTemplate{}, fmt.Errorf("у поставщика «%s» нет шаблона для переноса", source)
+	}
+
+	template := saved.Templates[sourceIndex]
+	template.Supplier = destination
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return supplierTemplate{}, fmt.Errorf("create template directory: %w", err)
+	}
+	workbookPath := filepath.Join(filepath.Dir(path), supplierTemplateWorkbookName(destination))
+	if err := writeTemplateWorkbook(workbookPath, template.Items); err != nil {
+		return supplierTemplate{}, fmt.Errorf("write Excel template for new supplier: %w", err)
+	}
+	saved.Templates = append(saved.Templates[:sourceIndex], saved.Templates[sourceIndex+1:]...)
+	saved.Templates = append(saved.Templates, template)
+	if strings.EqualFold(saved.LegacyTemplateSupplier, source) {
+		saved.LegacyTemplateSupplier = destination
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return supplierTemplate{}, fmt.Errorf("encode supplier templates: %w", err)
+	}
+	data = append(data, '\n')
+	tmp := path + "." + randomID() + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return supplierTemplate{}, fmt.Errorf("write supplier templates: %w", err)
+	}
+	if err := replaceTemplateFile(tmp, path); err != nil {
+		return supplierTemplate{}, fmt.Errorf("replace supplier templates: %w", err)
+	}
+	return template, nil
 }
 
 func (s *Server) readTemplate() ([]templateItem, error) {
@@ -547,6 +595,28 @@ func (s *Server) handleLegacyTemplateImport(w http.ResponseWriter, r *http.Reque
 	template := supplierTemplate{Supplier: request.Supplier, Items: items}
 	if err := s.saveSupplierTemplateWithLegacyMarker(template, true); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось перенести старый шаблон: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "template": template})
+}
+
+func (s *Server) handleSupplierTemplateTransfer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var request struct {
+		Source      string `json:"source"`
+		Destination string `json:"destination"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось прочитать поставщиков: " + err.Error()})
+		return
+	}
+	template, err := s.transferSupplierTemplate(request.Source, request.Destination)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "template": template})

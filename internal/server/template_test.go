@@ -355,6 +355,48 @@ func TestLegacyTemplateCanBeAssignedExplicitlyToSupplier(t *testing.T) {
 	}
 }
 
+func TestSupplierTemplateTransferChangesOwnerAndPreservesLegacyMarker(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	original := supplierTemplate{Supplier: "БоМакСтрой", Date: "2026-12-20", Items: []templateItem{{Category: "Крепёж", Barcode: "001657"}}}
+	if err := srv.saveSupplierTemplateWithLegacyMarker(original, true); err != nil {
+		t.Fatalf("save source template: %v", err)
+	}
+	requestBody, err := json.Marshal(map[string]string{"source": "БоМакСтрой", "destination": "ТД Комплект"})
+	if err != nil {
+		t.Fatalf("encode transfer request: %v", err)
+	}
+	response := httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/templates/transfer", bytes.NewReader(requestBody)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("transfer status = %d, body=%s", response.Code, response.Body.String())
+	}
+	from, err := srv.readSupplierTemplate("БоМакСтрой")
+	if err != nil {
+		t.Fatalf("read source after transfer: %v", err)
+	}
+	if len(from.Items) != 0 {
+		t.Fatalf("source supplier still has template items: %+v", from)
+	}
+	to, err := srv.readSupplierTemplate("ТД Комплект")
+	if err != nil {
+		t.Fatalf("read destination after transfer: %v", err)
+	}
+	if to.Supplier != "ТД Комплект" || to.Date != original.Date || len(to.Items) != 1 || to.Items[0].Barcode != "001657" {
+		t.Fatalf("destination template = %+v, want transferred template %+v", to, original)
+	}
+	persisted, err := readSupplierTemplateFile(filepath.Join(dir, "supplier-templates.json"))
+	if err != nil {
+		t.Fatalf("read transferred supplier file: %v", err)
+	}
+	if persisted.LegacyTemplateSupplier != "ТД Комплект" {
+		t.Fatalf("legacy template owner = %q, want TD Komplekt", persisted.LegacyTemplateSupplier)
+	}
+}
+
 func TestLegacyTemplateIsNotAssignedToArbitrarySupplier(t *testing.T) {
 	dir := t.TempDir()
 	legacyItems := []templateItem{{Category: "Категория ТД Комплект", Barcode: "001657"}}
@@ -386,9 +428,9 @@ func TestLegacyTemplateIsNotAssignedToArbitrarySupplier(t *testing.T) {
 	}
 }
 
-func TestLegacyTemplateIsCompatibleWhenThereIsOnlyOneSupplier(t *testing.T) {
+func TestLegacyTemplateRequiresExplicitAssignmentEvenWithOneSupplier(t *testing.T) {
 	dir := t.TempDir()
-	legacyItems := []templateItem{{Category: "Старая категория", Barcode: "001"}}
+	legacyItems := []templateItem{{Category: "Категория ТД Комплект", Barcode: "001"}}
 	legacyData, err := json.Marshal(templateFile{Version: 1, Items: legacyItems})
 	if err != nil {
 		t.Fatalf("encode legacy template: %v", err)
@@ -397,17 +439,22 @@ func TestLegacyTemplateIsCompatibleWhenThereIsOnlyOneSupplier(t *testing.T) {
 		t.Fatalf("write legacy template: %v", err)
 	}
 	cfg := config.DefaultConfig()
-	cfg.Suppliers = []string{"Один поставщик"}
+	cfg.Suppliers = []string{"БоМакСтрой"}
 	srv, err := New(filepath.Join(dir, "config.json"), cfg, "test")
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}
-	got, err := srv.readSupplierTemplate("Один поставщик")
+	got, err := srv.readSupplierTemplate("БоМакСтрой")
 	if err != nil {
 		t.Fatalf("read supplier template: %v", err)
 	}
-	if len(got.Items) != 1 || got.Items[0].Barcode != "001" {
-		t.Fatalf("legacy template was not preserved for the only supplier: %+v", got)
+	if got.Supplier != "БоМакСтрой" || len(got.Items) != 0 {
+		t.Fatalf("legacy TD Komplekt template was assigned to sole supplier БоМакСтрой: %+v", got)
+	}
+	response := httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/templates?supplier=%D0%91%D0%BE%D0%9C%D0%B0%D0%BA%D0%A1%D1%82%D1%80%D0%BE%D0%B9", nil))
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"legacy_template_available":true`)) {
+		t.Fatalf("legacy template should remain available for explicit assignment: %d, %s", response.Code, response.Body.String())
 	}
 }
 
