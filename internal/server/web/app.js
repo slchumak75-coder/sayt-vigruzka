@@ -40,6 +40,7 @@
     templateDate: '',
     pendingTemplateFile: null,
     templateLoaded: false,
+    templateLoadError: false,
     templateLoadPromise: null,
     templateEditMode: false,
     templatePreview: false,
@@ -189,9 +190,11 @@
     }
     const label = $('currentTemplateLabel');
     if (label) {
-      const status = !state.templateLoaded
-        ? 'загрузка…'
-        : (state.templateItems.length > 0 ? (state.templateDate || 'без даты') : 'не найден');
+      const status = state.templateLoadError
+        ? 'ошибка загрузки'
+        : (!state.templateLoaded
+          ? 'загрузка…'
+          : (state.templateItems.length > 0 ? (state.templateDate || 'без даты') : 'не найден'));
       label.textContent = state.templateSupplier ? `Шаблон: ${state.templateSupplier} · ${status}` : 'Шаблон: не выбран';
     }
     const editButton = $('btnTemplateMode');
@@ -220,9 +223,29 @@
       picker.value = suppliers.includes(selected) ? selected : '';
     }
     if (!state.templateSupplier && selected) state.templateSupplier = selected;
-    const saveSupplierLabel = $('templateSaveSupplierLabel');
-    if (saveSupplierLabel) saveSupplierLabel.textContent = selected || 'Сначала выберите поставщика';
+    const saveSupplier = $('templateSaveSupplier');
+    if (saveSupplier) {
+      const selectedSaveSupplier = state.pendingTemplateFile ? (saveSupplier.value || selected) : selected;
+      saveSupplier.innerHTML = suppliers.length
+        ? '<option value="">Выберите поставщика</option>' + options
+        : '<option value="">Сначала добавьте поставщика</option>';
+      saveSupplier.disabled = suppliers.length === 0 || !state.pendingTemplateFile;
+      saveSupplier.value = suppliers.includes(selectedSaveSupplier) ? selectedSaveSupplier : '';
+    }
+    updateTemplateSaveDialogMode();
     updateTemplateToolbar();
+  }
+
+  function updateTemplateSaveDialogMode() {
+    const importing = !!state.pendingTemplateFile;
+    const title = $('templateSaveTitle');
+    const description = $('templateSaveDescription');
+    const confirm = $('btnConfirmTemplateSave');
+    if (title) title.textContent = importing ? 'Импортировать шаблон' : 'Сохранение шаблона поставщика';
+    if (description) description.textContent = importing
+      ? 'Выберите поставщика для загруженного Excel-шаблона.'
+      : 'Шаблон хранит категорию, подкатегорию, артикул, штрихкод и наименование.';
+    if (confirm) confirm.textContent = importing ? 'Импортировать' : 'Сохранить';
   }
 
   async function loadTemplate(supplier = '', force = false) {
@@ -232,6 +255,7 @@
       state.templateDate = '';
       setTemplateItems([], false);
       state.templateLoaded = true;
+      state.templateLoadError = false;
       renderSupplierPicker();
       return true;
     }
@@ -242,21 +266,41 @@
       return false;
     }
     if (!force && state.templateLoaded && state.templateSupplier.toLowerCase() === selectedSupplier.toLowerCase()) return true;
-    if (state.templateLoadPromise) await state.templateLoadPromise;
+    if (state.templateLoadPromise) {
+      try { await state.templateLoadPromise; } catch (_) { /* retry for the currently selected supplier below */ }
+    }
     if (!force && state.templateLoaded && state.templateSupplier.toLowerCase() === selectedSupplier.toLowerCase()) return true;
-    const request = api('/api/templates?supplier=' + encodeURIComponent(selectedSupplier)).then((result) => {
+    state.templateLoadError = false;
+    const request = api('/api/templates?supplier=' + encodeURIComponent(selectedSupplier)).then(async (result) => {
       if (String(state.config?.selected_supplier || '').toLowerCase() !== selectedSupplier.toLowerCase()) return false;
-      const template = result.template || {};
+      let template = result.template || {};
+      if (!(template.items || []).length && result.legacy_template_available
+        && window.confirm(`Найден старый шаблон без названия поставщика. Перенести его для «${selectedSupplier}»?`)) {
+        const migrated = await api('/api/templates/import-legacy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ supplier: selectedSupplier }),
+        });
+        template = migrated.template || {};
+      }
+      if (String(state.config?.selected_supplier || '').toLowerCase() !== selectedSupplier.toLowerCase()) return false;
       state.templateSupplier = selectedSupplier;
       state.templateDate = String(template.date || '');
       setTemplateItems(template.items || [], false);
       state.templateLoaded = true;
+      state.templateLoadError = false;
       state.categoryOverrides = {};
       state.subcategoryOverrides = {};
       state.columnFilters = {};
       renderSupplierPicker();
       renderDataTable();
       return true;
+    }).catch((err) => {
+      if (String(state.config?.selected_supplier || '').toLowerCase() === selectedSupplier.toLowerCase()) {
+        state.templateLoadError = true;
+        updateTemplateToolbar();
+      }
+      throw err;
     }).finally(() => {
       if (state.templateLoadPromise === request) state.templateLoadPromise = null;
     });
@@ -265,8 +309,8 @@
   }
 
   function scheduleTemplateSave(delay = 300) {
-    if (!state.templateSupplier || !state.templateDate) {
-      showToast('Шаблон пока не сохранён: нажмите «Сохранить шаблон…» и укажите поставщика и дату', 'warn');
+    if (!state.templateSupplier) {
+      showToast('Сначала выберите поставщика для шаблона', 'warn');
       return;
     }
     clearTimeout(state.templateSaveTimer);
@@ -292,8 +336,8 @@
       return true;
     }
     if (!state.templateDirty && !force) return true;
-    if (!state.templateSupplier || !state.templateDate) {
-      if (!silent) showToast('Нажмите «Сохранить шаблон…» и укажите поставщика и дату', 'warn');
+    if (!state.templateSupplier) {
+      if (!silent) showToast('Выберите поставщика для шаблона', 'warn');
       return false;
     }
 
@@ -764,7 +808,7 @@
     renderDataTable();
     renderConfig();
     markConfigDirty();
-    if (state.templateDirty && state.templateDate) scheduleTemplateSave();
+    if (state.templateDirty) scheduleTemplateSave();
   }
 
   function onConfigureSupplierImport(event) {
@@ -2875,48 +2919,52 @@
   }
 
   // ---------- File upload / inspect / convert ----------
-  function todayISODate() {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }
-
   function openTemplateSaveDialog(file = null) {
     const supplier = String(state.config?.selected_supplier || '').trim();
-    if (!supplier) {
+    if (!supplier && !file) {
       showToast('Сначала выберите поставщика кнопкой «Поставщики»', 'error');
+      return;
+    }
+    if (!Array.isArray(state.config?.suppliers) || state.config.suppliers.length === 0) {
+      showToast('Сначала добавьте поставщика в настройках', 'error');
       return;
     }
     state.pendingTemplateFile = file;
     renderSupplierPicker();
-    $('templateSaveSupplierLabel').textContent = supplier;
-    $('templateSaveDate').value = state.templateDate || todayISODate();
+    const supplierSelect = $('templateSaveSupplier');
+    if (supplierSelect) supplierSelect.value = supplier;
+    updateTemplateSaveDialogMode();
     $('templateSaveDialog').classList.remove('hidden');
   }
 
   async function confirmTemplateSave() {
-    const supplier = String(state.config?.selected_supplier || '').trim();
-    const date = String($('templateSaveDate').value || '').trim();
-    if (!supplier || !date) {
-      showToast('Выберите поставщика кнопкой «Поставщики» и укажите дату шаблона', 'error');
+    const supplier = String($('templateSaveSupplier').value || '').trim();
+    if (!supplier) {
+      showToast('Выберите поставщика для шаблона', 'error');
+      return;
+    }
+    const importing = !!state.pendingTemplateFile;
+    if (importing && state.templateDirty && state.templateSupplier
+      && state.templateSupplier.toLowerCase() !== supplier.toLowerCase()) {
+      showToast('Сначала сохраните изменения текущего шаблона, затем импортируйте шаблон поставщика', 'warn');
       return;
     }
     try {
       setBusy(true);
-      if (state.pendingTemplateFile) {
+      if (importing) {
         const form = new FormData();
         form.append('file', state.pendingTemplateFile);
         form.append('supplier', supplier);
-        form.append('date', date);
         const result = await api('/api/template/import', { method: 'POST', body: form });
         state.templateSupplier = result.template.supplier;
-        state.templateDate = result.template.date;
+        state.templateDate = String(result.template.date || '');
         setTemplateItems(result.template.items || [], false);
         state.templateLoaded = true;
+        state.templateLoadError = false;
         state.pendingTemplateFile = null;
         $('templateFileInput').value = '';
       } else {
         state.templateSupplier = supplier;
-        state.templateDate = date;
         await saveTemplate(false, true);
       }
       if (state.config && supplier && state.config.selected_supplier !== supplier) {
@@ -2929,9 +2977,9 @@
       $('templateSaveDialog').classList.add('hidden');
       renderSupplierPicker();
       renderDataTable();
-      showToast('Шаблон поставщика сохранён', 'success');
+      showToast(importing ? 'Шаблон импортирован для поставщика' : 'Шаблон поставщика сохранён', 'success');
     } catch (err) {
-      showToast('Не удалось сохранить шаблон: ' + err.message, 'error');
+      showToast((importing ? 'Не удалось импортировать шаблон: ' : 'Не удалось сохранить шаблон: ') + err.message, 'error');
     } finally {
       setBusy(false);
     }
@@ -2946,7 +2994,7 @@
   }
 
   function persistTemplateOnPageHide() {
-    if (!state.templateDirty || !state.templateSupplier || !state.templateDate) return;
+    if (!state.templateDirty || !state.templateSupplier) return;
     const body = JSON.stringify({ supplier: state.templateSupplier, date: state.templateDate, items: state.templateItems });
     void fetch('/api/templates', {
       method: 'POST',
@@ -2998,7 +3046,11 @@
     renderDataTable();
     renderConfig();
     markConfigDirty();
-    void loadTemplate(supplier, true);
+    void loadTemplate(supplier, true).catch((err) => {
+      state.templateLoadError = true;
+      updateTemplateToolbar();
+      showToast('Не удалось загрузить шаблон поставщика: ' + err.message, 'error');
+    });
     return true;
   }
 
@@ -3671,7 +3723,7 @@
     try {
       const saved = await saveTemplate(false);
       if (!saved && state.templateDirty) {
-        showToast('Шаблон не сохранён. Нажмите «Сохранить шаблон…» и укажите поставщика и дату перед выходом.', 'error');
+        showToast('Шаблон не сохранён. Выберите поставщика и сохраните шаблон перед выходом.', 'error');
         return;
       }
     } catch (err) {

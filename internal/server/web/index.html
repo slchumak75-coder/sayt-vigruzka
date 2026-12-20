@@ -309,13 +309,12 @@
         <header class="mail-settings-dialog-header">
           <div>
             <h2 class="settings-title" id="templateSaveTitle">Сохранение шаблона поставщика</h2>
-            <div class="muted">Шаблон хранит категорию, подкатегорию, артикул, штрихкод и наименование.</div>
+            <div class="muted" id="templateSaveDescription">Шаблон хранит категорию, подкатегорию, артикул, штрихкод и наименование.</div>
           </div>
           <button class="btn btn-ghost btn-small" id="btnCloseTemplateSave" aria-label="Закрыть">✕</button>
         </header>
         <div class="template-save-fields">
-          <div class="mail-field"><span>Поставщик</span><div class="input template-save-supplier" id="templateSaveSupplierLabel"></div></div>
-          <label class="mail-field"><span>Дата шаблона</span><input class="input" type="date" id="templateSaveDate"></label>
+          <label class="mail-field"><span>Поставщик</span><select class="input" id="templateSaveSupplier"></select></label>
         </div>
         <div class="mail-settings-actions">
           <button class="btn btn-primary" id="btnConfirmTemplateSave">Сохранить</button>

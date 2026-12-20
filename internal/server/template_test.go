@@ -63,9 +63,6 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 	if err := multipartWriter.WriteField("supplier", "Поставщик А"); err != nil {
 		t.Fatalf("write supplier field: %v", err)
 	}
-	if err := multipartWriter.WriteField("date", "2026-12-10"); err != nil {
-		t.Fatalf("write date field: %v", err)
-	}
 	if err := multipartWriter.Close(); err != nil {
 		t.Fatalf("close multipart writer: %v", err)
 	}
@@ -83,7 +80,7 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 	if err := json.Unmarshal(importResponse.Body.Bytes(), &imported); err != nil {
 		t.Fatalf("decode import response: %v", err)
 	}
-	if imported.Template.Supplier != "Поставщик А" || imported.Template.Date != "2026-12-10" || len(imported.Template.Items) != 1 || imported.Template.Items[0] != (templateItem{Category: "Освещение", Subcategory: "Люстры", Barcode: "000123", Article: "LAMP-1", Name: "Люстра 1"}) {
+	if imported.Template.Supplier != "Поставщик А" || imported.Template.Date != "" || len(imported.Template.Items) != 1 || imported.Template.Items[0] != (templateItem{Category: "Освещение", Subcategory: "Люстры", Barcode: "000123", Article: "LAMP-1", Name: "Люстра 1"}) {
 		t.Fatalf("unexpected imported template: %+v", imported.Template)
 	}
 
@@ -211,7 +208,7 @@ func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
 	}
 }
 
-func TestSupplierTemplatesAPIRequiresDateAndReturnsSupplierTemplate(t *testing.T) {
+func TestSupplierTemplatesAPIAcceptsMissingDateAndReturnsSupplierTemplate(t *testing.T) {
 	dir := t.TempDir()
 	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
 	if err != nil {
@@ -225,8 +222,8 @@ func TestSupplierTemplatesAPIRequiresDateAndReturnsSupplierTemplate(t *testing.T
 	}
 	invalidResponse := httptest.NewRecorder()
 	handler.ServeHTTP(invalidResponse, httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewReader(missingDate)))
-	if invalidResponse.Code != http.StatusBadRequest {
-		t.Fatalf("missing date status = %d, want %d", invalidResponse.Code, http.StatusBadRequest)
+	if invalidResponse.Code != http.StatusOK {
+		t.Fatalf("missing date status = %d, body=%s", invalidResponse.Code, invalidResponse.Body.String())
 	}
 
 	want := supplierTemplate{Supplier: "Поставщик А", Date: "2026-12-10", Items: []templateItem{{Category: "Категория", Barcode: "001"}}}
@@ -253,6 +250,56 @@ func TestSupplierTemplatesAPIRequiresDateAndReturnsSupplierTemplate(t *testing.T
 	}
 	if got.Template.Supplier != want.Supplier || got.Template.Date != want.Date || len(got.Template.Items) != 1 || got.Template.Items[0].Barcode != "001" {
 		t.Fatalf("loaded template = %+v, want %+v", got.Template, want)
+	}
+}
+
+func TestLegacyTemplateCanBeAssignedExplicitlyToSupplier(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"ТД Комплект", "Другой поставщик"}
+	srv, err := New(filepath.Join(dir, "config.json"), cfg, "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	legacy := templateFile{Version: 1, Items: []templateItem{{Category: "Свет", Barcode: "001", Article: "A-1"}}}
+	legacyBytes, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("encode legacy template: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "template.json"), legacyBytes, 0o644); err != nil {
+		t.Fatalf("write legacy template: %v", err)
+	}
+	handler := srv.Router()
+
+	getResponse := httptest.NewRecorder()
+	handler.ServeHTTP(getResponse, httptest.NewRequest(http.MethodGet, "/api/templates?supplier=%D0%A2%D0%94+%D0%9A%D0%BE%D0%BC%D0%BF%D0%BB%D0%B5%D0%BA%D1%82", nil))
+	if getResponse.Code != http.StatusOK || !bytes.Contains(getResponse.Body.Bytes(), []byte(`"legacy_template_available":true`)) {
+		t.Fatalf("legacy availability response = %d, %s", getResponse.Code, getResponse.Body.String())
+	}
+
+	requestBody, err := json.Marshal(map[string]string{"supplier": "ТД Комплект"})
+	if err != nil {
+		t.Fatalf("encode migration request: %v", err)
+	}
+	migrateResponse := httptest.NewRecorder()
+	handler.ServeHTTP(migrateResponse, httptest.NewRequest(http.MethodPost, "/api/templates/import-legacy", bytes.NewReader(requestBody)))
+	if migrateResponse.Code != http.StatusOK {
+		t.Fatalf("legacy import status = %d, body=%s", migrateResponse.Code, migrateResponse.Body.String())
+	}
+	var migrated struct {
+		Template supplierTemplate `json:"template"`
+	}
+	if err := json.Unmarshal(migrateResponse.Body.Bytes(), &migrated); err != nil {
+		t.Fatalf("decode migrated template: %v", err)
+	}
+	if migrated.Template.Supplier != "ТД Комплект" || len(migrated.Template.Items) != 1 || migrated.Template.Items[0].Barcode != "001" {
+		t.Fatalf("unexpected migrated template: %+v", migrated.Template)
+	}
+
+	otherResponse := httptest.NewRecorder()
+	handler.ServeHTTP(otherResponse, httptest.NewRequest(http.MethodGet, "/api/templates?supplier=%D0%94%D1%80%D1%83%D0%B3%D0%BE%D0%B9+%D0%BF%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D1%89%D0%B8%D0%BA", nil))
+	if otherResponse.Code != http.StatusOK || bytes.Contains(otherResponse.Body.Bytes(), []byte(`"legacy_template_available":true`)) {
+		t.Fatalf("legacy template was offered again after assignment: %d, %s", otherResponse.Code, otherResponse.Body.String())
 	}
 }
 

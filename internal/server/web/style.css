@@ -189,10 +189,8 @@ code {
 .supplier-picker-menu { min-width: 250px; }
 .supplier-picker-select { width: 100%; min-width: 220px; }
 .template-current-label { padding: 2px 10px 5px; color: #40536c; font-size: 11px; white-space: normal; }
-.template-save-supplier { min-height: 36px; display: flex; align-items: center; background: var(--surface-muted, #f5f7fa); }
 .template-save-dialog { width: min(520px, calc(100vw - 24px)); }
-.template-save-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 18px 14px; }
-@media (max-width: 560px) { .template-save-fields { grid-template-columns: 1fr; } }
+.template-save-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 18px 14px; }
 .settings-dropdown {
   left: auto;
   right: 0;

@@ -32,8 +32,9 @@ type supplierTemplate struct {
 }
 
 type supplierTemplateFile struct {
-	Version   int                `json:"version"`
-	Templates []supplierTemplate `json:"templates"`
+	Version               int                `json:"version"`
+	Templates             []supplierTemplate `json:"templates"`
+	LegacyTemplateSupplier string             `json:"legacy_template_supplier,omitempty"`
 }
 
 type templateFile struct {
@@ -114,34 +115,92 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 			return item, nil
 		}
 	}
-	// A legacy template has no supplier metadata. Reuse it only when the
-	// configuration has exactly one supplier; otherwise attributing it to the
-	// active supplier could silently apply another supplier's categories.
-	if len(configuredSuppliers) == 1 && strings.EqualFold(configuredSuppliers[0], supplier) {
-		legacyPath, _ := s.templatePaths()
-		legacyData, readErr := os.ReadFile(legacyPath)
-		if readErr == nil {
-			var legacy templateFile
-			if json.Unmarshal(legacyData, &legacy) == nil && len(legacy.Items) > 0 {
-				items, normalizeErr := normalizeTemplateItems(legacy.Items)
-				if normalizeErr != nil {
-					return supplierTemplate{}, normalizeErr
-				}
-				return supplierTemplate{Supplier: supplier, Items: items}, nil
+	// A legacy template has no supplier metadata. Reuse it automatically only
+	// when there is one configured supplier, or after the user explicitly
+	// assigns the legacy template to this supplier.
+	legacyOwner := strings.TrimSpace(saved.LegacyTemplateSupplier)
+	mayUseLegacy := legacyOwner != "" && strings.EqualFold(legacyOwner, supplier)
+	if legacyOwner == "" && len(configuredSuppliers) == 1 && strings.EqualFold(configuredSuppliers[0], supplier) {
+		mayUseLegacy = true
+	}
+	if mayUseLegacy {
+		path, legacyPath := s.templatePaths()
+		candidates := []string{path}
+		if legacyPath != path {
+			candidates = append(candidates, legacyPath)
+		}
+		for _, candidate := range candidates {
+			legacyData, readErr := os.ReadFile(candidate)
+			if readErr != nil {
+				continue
 			}
+			var legacy templateFile
+			if json.Unmarshal(legacyData, &legacy) != nil || len(legacy.Items) == 0 {
+				continue
+			}
+			items, normalizeErr := normalizeTemplateItems(legacy.Items)
+			if normalizeErr != nil {
+				return supplierTemplate{}, normalizeErr
+			}
+			return supplierTemplate{Supplier: supplier, Items: items}, nil
 		}
 	}
 	return supplierTemplate{Supplier: supplier, Items: []templateItem{}}, nil
 }
 
+func (s *Server) readLegacyTemplateItems() ([]templateItem, bool, error) {
+	s.templateMu.Lock()
+	defer s.templateMu.Unlock()
+
+	saved, err := readSupplierTemplateFile(s.supplierTemplatesPath())
+	if err != nil {
+		return nil, false, err
+	}
+	if strings.TrimSpace(saved.LegacyTemplateSupplier) != "" {
+		return nil, false, nil
+	}
+	path, legacyPath := s.templatePaths()
+	candidates := []string{path}
+	if legacyPath != path {
+		candidates = append(candidates, legacyPath)
+	}
+	for _, candidate := range candidates {
+		data, readErr := os.ReadFile(candidate)
+		if errors.Is(readErr, os.ErrNotExist) {
+			continue
+		}
+		if readErr != nil {
+			return nil, false, fmt.Errorf("read legacy template: %w", readErr)
+		}
+		var legacy templateFile
+		if err := json.Unmarshal(data, &legacy); err != nil {
+			return nil, false, fmt.Errorf("parse legacy template: %w", err)
+		}
+		items, err := normalizeTemplateItems(legacy.Items)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(items) > 0 {
+			return items, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
 func (s *Server) saveSupplierTemplate(template supplierTemplate) error {
+	return s.saveSupplierTemplateWithLegacyMarker(template, false)
+}
+
+func (s *Server) saveSupplierTemplateWithLegacyMarker(template supplierTemplate, importedLegacy bool) error {
 	template.Supplier = strings.TrimSpace(template.Supplier)
 	template.Date = strings.TrimSpace(template.Date)
 	if template.Supplier == "" {
 		return errors.New("не указано название поставщика для шаблона")
 	}
-	if _, err := time.Parse("2006-01-02", template.Date); err != nil {
-		return errors.New("дата шаблона должна быть указана в формате ГГГГ-ММ-ДД")
+	if template.Date != "" {
+		if _, err := time.Parse("2006-01-02", template.Date); err != nil {
+			return errors.New("дата шаблона должна быть указана в формате ГГГГ-ММ-ДД")
+		}
 	}
 	items, err := normalizeTemplateItems(template.Items)
 	if err != nil {
@@ -166,6 +225,9 @@ func (s *Server) saveSupplierTemplate(template supplierTemplate) error {
 	}
 	if !replaced {
 		saved.Templates = append(saved.Templates, template)
+	}
+	if importedLegacy {
+		saved.LegacyTemplateSupplier = template.Supplier
 	}
 	data, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {
@@ -407,7 +469,15 @@ func (s *Server) handleSupplierTemplates(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"template": template})
+		legacyAvailable := false
+		if len(template.Items) == 0 {
+			_, legacyAvailable, err = s.readLegacyTemplateItems()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"template": template, "legacy_template_available": legacyAvailable})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
 		var template supplierTemplate
@@ -417,9 +487,11 @@ func (s *Server) handleSupplierTemplates(w http.ResponseWriter, r *http.Request)
 		}
 		template.Supplier = strings.TrimSpace(template.Supplier)
 		template.Date = strings.TrimSpace(template.Date)
-		if _, err := time.Parse("2006-01-02", template.Date); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Дата шаблона должна быть указана в формате ГГГГ-ММ-ДД"})
-			return
+		if template.Date != "" {
+			if _, err := time.Parse("2006-01-02", template.Date); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Дата шаблона должна быть указана в формате ГГГГ-ММ-ДД"})
+				return
+			}
 		}
 		items, err := normalizeTemplateItems(template.Items)
 		if err != nil {
@@ -435,6 +507,41 @@ func (s *Server) handleSupplierTemplates(w http.ResponseWriter, r *http.Request)
 	default:
 		methodNotAllowed(w)
 	}
+}
+
+func (s *Server) handleLegacyTemplateImport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var request struct {
+		Supplier string `json:"supplier"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Не удалось прочитать поставщика: " + err.Error()})
+		return
+	}
+	request.Supplier = strings.TrimSpace(request.Supplier)
+	if request.Supplier == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Выберите поставщика для старого шаблона"})
+		return
+	}
+	items, available, err := s.readLegacyTemplateItems()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !available {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "Старый шаблон не найден или уже перенесён"})
+		return
+	}
+	template := supplierTemplate{Supplier: request.Supplier, Items: items}
+	if err := s.saveSupplierTemplateWithLegacyMarker(template, true); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось перенести старый шаблон: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "template": template})
 }
 
 func (s *Server) handleTemplate(w http.ResponseWriter, r *http.Request) {
@@ -523,9 +630,15 @@ func (s *Server) handleTemplateImport(w http.ResponseWriter, r *http.Request) {
 	}
 	supplier := strings.TrimSpace(r.FormValue("supplier"))
 	date := strings.TrimSpace(r.FormValue("date"))
-	if supplier == "" || date == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Перед импортом укажите поставщика и дату шаблона"})
+	if supplier == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Перед импортом выберите поставщика"})
 		return
+	}
+	if date != "" {
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Дата шаблона указана в неверном формате"})
+			return
+		}
 	}
 
 	items := make([]templateItem, 0, result.Source.TotalRows)
