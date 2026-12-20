@@ -41,6 +41,18 @@ func TestRouterReportsVersionAndDisablesStaticCaching(t *testing.T) {
 		if !strings.Contains(response.Header().Get("Cache-Control"), "no-store") {
 			t.Errorf("GET %s must disable browser caching; Cache-Control = %q", path, response.Header().Get("Cache-Control"))
 		}
+		if path == "/" {
+			body := response.Body.String()
+			if !strings.Contains(body, `<span class="release-number">0.12.12</span>`) {
+				t.Errorf("index should display the running app version without the v prefix; body contains no current version")
+			}
+			if !strings.Contains(body, `/favicon.png?v=v0.12.12`) {
+				t.Errorf("favicon URL should be versioned to avoid stale cached icons")
+			}
+			if strings.Contains(body, "__APP_VERSION") {
+				t.Errorf("index contains unresolved app version placeholders")
+			}
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -117,6 +118,9 @@ func (s *Server) Router() http.Handler {
 				http.Error(w, "index not found", http.StatusInternalServerError)
 				return
 			}
+			versionLabel := html.EscapeString(strings.TrimPrefix(s.version, "v"))
+			data = []byte(strings.ReplaceAll(string(data), "__APP_VERSION__", versionLabel))
+			data = []byte(strings.ReplaceAll(string(data), "__APP_VERSION_QUERY__", url.QueryEscape(s.version)))
 			_, _ = w.Write(data)
 			return
 		}
