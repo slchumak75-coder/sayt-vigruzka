@@ -186,13 +186,38 @@
     return state.templatePreview && state.templateItems.length > 0;
   }
 
+  function formatTemplateDate(value) {
+    const date = String(value || '').trim();
+    const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? `${match[3]}.${match[2]}.${match[1]}` : date;
+  }
+
   function updateTemplateToolbar() {
     if (state.templateItems.length === 0) state.templatePreview = false;
     const count = $('templateCount');
     const countLabel = 'В шаблоне: ' + state.templateItems.length + ' поз.';
     if (count) {
       count.textContent = countLabel;
-      count.title = 'Позиции, загруженные в шаблон: ' + state.templateItems.length;
+      count.title = 'Количество позиций в шаблоне: ' + state.templateItems.length;
+    }
+    const identity = $('templateIdentityBadge');
+    const templateStatus = state.templateLoadError
+      ? 'ошибка загрузки'
+      : (!state.templateLoaded
+        ? 'загрузка…'
+        : (state.templateItems.length > 0 ? (formatTemplateDate(state.templateDate) || 'без даты') : 'нет шаблона'));
+    if (identity) {
+      identity.textContent = state.templateSupplier
+        ? `Шаблон: ${state.templateSupplier} · ${templateStatus}`
+        : 'Шаблон: не выбран';
+      identity.title = identity.textContent;
+    }
+    const transferButton = $('btnTransferTemplate');
+    if (transferButton) {
+      transferButton.disabled = !state.templateLoaded || state.templateItems.length === 0 || state.templateDirty;
+      transferButton.title = state.templateDirty
+        ? 'Сначала сохраните изменения шаблона'
+        : 'Перенести текущий шаблон к другому поставщику';
     }
     const menuButton = $('btnTemplateMenu');
     if (menuButton) {
@@ -201,12 +226,9 @@
     }
     const label = $('currentTemplateLabel');
     if (label) {
-      const status = state.templateLoadError
-        ? 'ошибка загрузки'
-        : (!state.templateLoaded
-          ? 'загрузка…'
-          : (state.templateItems.length > 0 ? (state.templateDate || 'без даты') : 'не найден'));
-      label.textContent = state.templateSupplier ? `Шаблон: ${state.templateSupplier} · ${status}` : 'Шаблон: не выбран';
+      label.textContent = state.templateSupplier
+        ? `Шаблон: ${state.templateSupplier} · ${templateStatus}`
+        : 'Шаблон: не выбран';
     }
     const editButton = $('btnTemplateMode');
     if (editButton) {
@@ -2996,6 +3018,72 @@
     }
   }
 
+  function closeTemplateTransferDialog() {
+    $('templateTransferDialog').classList.add('hidden');
+  }
+
+  function openTemplateTransferDialog() {
+    if (!state.templateLoaded || !state.templateSupplier || state.templateItems.length === 0) {
+      showToast('Для переноса сначала загрузите шаблон поставщика', 'warn');
+      return;
+    }
+    if (state.templateDirty) {
+      showToast('Сначала сохраните изменения шаблона', 'warn');
+      return;
+    }
+    const source = state.templateSupplier;
+    const destinations = (Array.isArray(state.config?.suppliers) ? state.config.suppliers : [])
+      .filter(name => String(name).toLowerCase() !== source.toLowerCase());
+    const select = $('templateTransferSupplier');
+    select.innerHTML = destinations.length
+      ? destinations.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('')
+      : '<option value="">Нет других поставщиков</option>';
+    select.disabled = destinations.length === 0;
+    $('btnConfirmTemplateTransfer').disabled = destinations.length === 0;
+    $('templateTransferSourceLabel').textContent = `Источник: ${source}${state.templateDate ? ' · ' + formatTemplateDate(state.templateDate) : ''} · ${state.templateItems.length} поз.`;
+    $('templateTransferDialog').classList.remove('hidden');
+  }
+
+  async function confirmTemplateTransfer() {
+    const source = String(state.templateSupplier || '').trim();
+    const destination = String($('templateTransferSupplier').value || '').trim();
+    if (!source || !destination) {
+      showToast('Выберите поставщика-получателя', 'error');
+      return;
+    }
+    try {
+      setBusy(true);
+      const result = await api('/api/templates/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source, destination }),
+      });
+      const template = result.template || {};
+      state.config.selected_supplier = destination;
+      state.importSettingsSupplier = destination;
+      state.templateSupplier = String(template.supplier || destination);
+      state.templateDate = String(template.date || '');
+      setTemplateItems(template.items || [], false);
+      state.templateLoaded = true;
+      state.templateLoadError = false;
+      state.categoryOverrides = {};
+      state.subcategoryOverrides = {};
+      state.columnFilters = {};
+      closeTemplateTransferDialog();
+      renderSupplierSettings();
+      renderSelectedSupplierBadge();
+      renderSupplierPicker();
+      renderDataTable();
+      renderConfig();
+      markConfigDirty();
+      showToast(`Шаблон перенесён: ${source} → ${destination}`, 'success');
+    } catch (err) {
+      showToast('Не удалось перенести шаблон: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleTemplateFile(file) {
     if (!file.name || !file.name.toLowerCase().endsWith('.xlsx')) {
       showToast('Поддерживаются только файлы шаблона .xlsx', 'error');
@@ -3114,6 +3202,19 @@
     $('btnLoadTemplate').addEventListener('click', () => {
       setTemplateMenuOpen(false);
       $('templateFileInput').click();
+    });
+    $('btnTransferTemplate').addEventListener('click', () => {
+      setTemplateMenuOpen(false);
+      openTemplateTransferDialog();
+    });
+    $('btnConfirmTemplateTransfer').addEventListener('click', confirmTemplateTransfer);
+    $('btnCloseTemplateTransfer').addEventListener('click', closeTemplateTransferDialog);
+    $('btnCancelTemplateTransfer').addEventListener('click', closeTemplateTransferDialog);
+    $('templateTransferDialog').addEventListener('mousedown', (event) => {
+      if (event.target === $('templateTransferDialog')) closeTemplateTransferDialog();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('templateTransferDialog').classList.contains('hidden')) closeTemplateTransferDialog();
     });
     $('templateFileInput').addEventListener('change', () => {
       const file = $('templateFileInput').files && $('templateFileInput').files[0];

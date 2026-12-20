@@ -93,6 +93,7 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/template", s.handleTemplate)
 	mux.HandleFunc("/api/templates", s.handleSupplierTemplates)
 	mux.HandleFunc("/api/templates/import-legacy", s.handleLegacyTemplateImport)
+	mux.HandleFunc("/api/templates/transfer", s.handleSupplierTemplateTransfer)
 	mux.HandleFunc("/api/template/import", s.handleTemplateImport)
 	mux.HandleFunc("/api/categories", s.handleCategories)
 	mux.HandleFunc("/api/convert", s.handleConvert)

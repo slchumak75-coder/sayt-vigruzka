@@ -21,13 +21,14 @@
         <div class="header-status" id="headerStatus">
           <span id="fileBadge" class="status-item muted">Файл не загружен</span>
           <span id="selectedSupplierBadge" class="status-item supplier-badge hidden"></span>
+          <span id="templateIdentityBadge" class="status-item template-identity-badge">Шаблон: не выбран</span>
+          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
+          <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
         </div>
         <div class="toolbar">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <input type="file" id="templateFileInput" accept=".xlsx" hidden>
           <input type="file" id="updateFileInput" accept=".zip" hidden>
-          <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
-          <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
           <div class="template-menu-container" id="supplierMenuContainer">
             <button class="btn btn-secondary template-menu-trigger" id="btnSupplierMenu" aria-expanded="false" aria-controls="supplierMenu" aria-haspopup="true">
               <span>Поставщики</span>
@@ -50,6 +51,7 @@
               <div class="template-current-label" id="currentTemplateLabel">Текущий шаблон: не выбран</div>
               <button class="btn btn-secondary" id="btnSaveTemplate">Сохранить шаблон…</button>
               <button class="btn btn-secondary" id="btnLoadTemplate">Импортировать шаблон из XLSX</button>
+              <button class="btn btn-secondary" id="btnTransferTemplate" disabled>Перенести шаблон к поставщику…</button>
               <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
               <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
             </div>
@@ -319,6 +321,25 @@
         <div class="mail-settings-actions">
           <button class="btn btn-primary" id="btnConfirmTemplateSave">Сохранить</button>
           <button class="btn btn-ghost" id="btnCancelTemplateSave">Отмена</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="templateTransferDialog" role="presentation">
+      <section class="mail-settings-dialog template-save-dialog" role="dialog" aria-modal="true" aria-labelledby="templateTransferTitle">
+        <header class="mail-settings-dialog-header">
+          <div>
+            <h2 class="settings-title" id="templateTransferTitle">Перенос шаблона</h2>
+            <div class="muted" id="templateTransferSourceLabel"></div>
+          </div>
+          <button class="btn btn-ghost btn-small" id="btnCloseTemplateTransfer" aria-label="Закрыть">✕</button>
+        </header>
+        <div class="template-save-fields">
+          <label class="mail-field"><span>Поставщик-получатель</span><select class="input" id="templateTransferSupplier"></select></label>
+        </div>
+        <div class="mail-settings-actions">
+          <button class="btn btn-primary" id="btnConfirmTemplateTransfer">Перенести</button>
+          <button class="btn btn-ghost" id="btnCancelTemplateTransfer">Отмена</button>
         </div>
       </section>
     </div>
