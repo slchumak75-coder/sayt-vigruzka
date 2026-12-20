@@ -305,6 +305,82 @@ func TestSupplierTemplatesAPIAcceptsMissingDateAndReturnsSupplierTemplate(t *tes
 	}
 }
 
+func TestUnconfirmedLegacyAssignmentIsUnassignedAndMustBeReconfirmed(t *testing.T) {
+	dir := t.TempDir()
+	legacyItems := []templateItem{{Category: "Категория ТД Комплект", Barcode: "001657"}}
+	legacyData, err := json.Marshal(templateFile{Version: 1, Items: legacyItems})
+	if err != nil {
+		t.Fatalf("encode legacy template: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "template.json"), legacyData, 0o644); err != nil {
+		t.Fatalf("write legacy template: %v", err)
+	}
+	stored := supplierTemplateFile{
+		Version:               1,
+		Templates:             []supplierTemplate{{Supplier: "БоМакСтрой", Items: legacyItems}},
+		LegacyTemplateSupplier: "БоМакСтрой",
+	}
+	storedData, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatalf("encode old supplier template file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "supplier-templates.json"), storedData, 0o644); err != nil {
+		t.Fatalf("write old supplier template file: %v", err)
+	}
+	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
+	response := httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/templates?supplier=%D0%91%D0%BE%D0%9C%D0%B0%D0%BA%D0%A1%D1%82%D1%80%D0%BE%D0%B9", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("template lookup status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var lookup struct {
+		Template                supplierTemplate `json:"template"`
+		LegacyTemplateAvailable bool             `json:"legacy_template_available"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &lookup); err != nil {
+		t.Fatalf("decode template lookup: %v", err)
+	}
+	if len(lookup.Template.Items) != 0 || !lookup.LegacyTemplateAvailable {
+		t.Fatalf("old unconfirmed template should be unassigned, got %+v", lookup)
+	}
+
+	persisted, err := readSupplierTemplateFile(filepath.Join(dir, "supplier-templates.json"))
+	if err != nil {
+		t.Fatalf("read migrated supplier template file: %v", err)
+	}
+	if persisted.LegacyTemplateSupplier != "" || len(persisted.Templates) != 0 || persisted.LegacyUnassignedTemplate == nil || len(persisted.LegacyUnassignedTemplate.Items) != 1 {
+		t.Fatalf("old assignment was not preserved as unassigned: %+v", persisted)
+	}
+
+	requestBody, err := json.Marshal(map[string]string{"supplier": "ТД Комплект"})
+	if err != nil {
+		t.Fatalf("encode explicit assignment: %v", err)
+	}
+	response = httptest.NewRecorder()
+	srv.Router().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/templates/import-legacy", bytes.NewReader(requestBody)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("explicit legacy assignment status = %d, body=%s", response.Code, response.Body.String())
+	}
+	persisted, err = readSupplierTemplateFile(filepath.Join(dir, "supplier-templates.json"))
+	if err != nil {
+		t.Fatalf("read explicitly assigned template file: %v", err)
+	}
+	if persisted.LegacyTemplateSupplier != "ТД Комплект" || !persisted.LegacyTemplateConfirmed || persisted.LegacyUnassignedTemplate != nil {
+		t.Fatalf("explicit legacy assignment metadata = %+v", persisted)
+	}
+	bomakTemplate, err := srv.readSupplierTemplate("БоМакСтрой")
+	if err != nil {
+		t.Fatalf("read БоМакСтрой template after assigning legacy to TD Komplekt: %v", err)
+	}
+	if len(bomakTemplate.Items) != 0 {
+		t.Fatalf("legacy template leaked back to БоМакСтрой: %+v", bomakTemplate)
+	}
+}
+
 func TestLegacyTemplateCanBeAssignedExplicitlyToSupplier(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.DefaultConfig()

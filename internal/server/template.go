@@ -32,9 +32,11 @@ type supplierTemplate struct {
 }
 
 type supplierTemplateFile struct {
-	Version               int                `json:"version"`
-	Templates             []supplierTemplate `json:"templates"`
-	LegacyTemplateSupplier string             `json:"legacy_template_supplier,omitempty"`
+	Version                  int                `json:"version"`
+	Templates                []supplierTemplate `json:"templates"`
+	LegacyTemplateSupplier   string             `json:"legacy_template_supplier,omitempty"`
+	LegacyTemplateConfirmed  bool               `json:"legacy_template_confirmed,omitempty"`
+	LegacyUnassignedTemplate *supplierTemplate  `json:"legacy_unassigned_template,omitempty"`
 }
 
 type templateFile struct {
@@ -91,6 +93,14 @@ func readSupplierTemplateFile(path string) (supplierTemplateFile, error) {
 		saved.Templates[i].Supplier = strings.TrimSpace(saved.Templates[i].Supplier)
 		saved.Templates[i].Date = strings.TrimSpace(saved.Templates[i].Date)
 	}
+	if saved.LegacyUnassignedTemplate != nil {
+		items, err := normalizeTemplateItems(saved.LegacyUnassignedTemplate.Items)
+		if err != nil {
+			return supplierTemplateFile{}, err
+		}
+		saved.LegacyUnassignedTemplate.Items = items
+		saved.LegacyUnassignedTemplate.Date = strings.TrimSpace(saved.LegacyUnassignedTemplate.Date)
+	}
 	return saved, nil
 }
 
@@ -106,38 +116,52 @@ func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error)
 	if err != nil {
 		return supplierTemplate{}, err
 	}
+	if strings.TrimSpace(saved.LegacyTemplateSupplier) != "" && !saved.LegacyTemplateConfirmed {
+		owner := strings.TrimSpace(saved.LegacyTemplateSupplier)
+		remaining := make([]supplierTemplate, 0, len(saved.Templates))
+		for _, item := range saved.Templates {
+			if strings.EqualFold(item.Supplier, owner) {
+				if saved.LegacyUnassignedTemplate == nil && len(item.Items) > 0 {
+					unassigned := item
+					unassigned.Supplier = ""
+					saved.LegacyUnassignedTemplate = &unassigned
+				}
+				continue
+			}
+			remaining = append(remaining, item)
+		}
+		saved.Templates = remaining
+		saved.LegacyTemplateSupplier = ""
+		saved.LegacyTemplateConfirmed = false
+		if err := writeSupplierTemplateFile(path, saved); err != nil {
+			return supplierTemplate{}, fmt.Errorf("unassign unconfirmed legacy template: %w", err)
+		}
+	}
 	for _, item := range saved.Templates {
 		if strings.EqualFold(item.Supplier, supplier) {
 			return item, nil
 		}
 	}
-	// A legacy template has no supplier metadata. Never infer its owner from
-	// the currently configured supplier; only reuse it after explicit assignment.
-	legacyOwner := strings.TrimSpace(saved.LegacyTemplateSupplier)
-	mayUseLegacy := legacyOwner != "" && strings.EqualFold(legacyOwner, supplier)
-	if mayUseLegacy {
-		path, legacyPath := s.templatePaths()
-		candidates := []string{path}
-		if legacyPath != path {
-			candidates = append(candidates, legacyPath)
-		}
-		for _, candidate := range candidates {
-			legacyData, readErr := os.ReadFile(candidate)
-			if readErr != nil {
-				continue
-			}
-			var legacy templateFile
-			if json.Unmarshal(legacyData, &legacy) != nil || len(legacy.Items) == 0 {
-				continue
-			}
-			items, normalizeErr := normalizeTemplateItems(legacy.Items)
-			if normalizeErr != nil {
-				return supplierTemplate{}, normalizeErr
-			}
-			return supplierTemplate{Supplier: supplier, Items: items}, nil
-		}
-	}
 	return supplierTemplate{Supplier: supplier, Items: []templateItem{}}, nil
+}
+
+func writeSupplierTemplateFile(path string, saved supplierTemplateFile) error {
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode supplier templates: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create template directory: %w", err)
+	}
+	tmp := path + "." + randomID() + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("write supplier templates: %w", err)
+	}
+	if err := replaceTemplateFile(tmp, path); err != nil {
+		return fmt.Errorf("replace supplier templates: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) readLegacyTemplateItems() ([]templateItem, bool, error) {
@@ -150,6 +174,9 @@ func (s *Server) readLegacyTemplateItems() ([]templateItem, bool, error) {
 	}
 	if strings.TrimSpace(saved.LegacyTemplateSupplier) != "" {
 		return nil, false, nil
+	}
+	if saved.LegacyUnassignedTemplate != nil && len(saved.LegacyUnassignedTemplate.Items) > 0 {
+		return append([]templateItem(nil), saved.LegacyUnassignedTemplate.Items...), true, nil
 	}
 	path, legacyPath := s.templatePaths()
 	candidates := []string{path}
@@ -220,6 +247,11 @@ func (s *Server) saveSupplierTemplateWithLegacyMarker(template supplierTemplate,
 	}
 	if importedLegacy {
 		saved.LegacyTemplateSupplier = template.Supplier
+		saved.LegacyTemplateConfirmed = true
+		saved.LegacyUnassignedTemplate = nil
+	} else if strings.EqualFold(saved.LegacyTemplateSupplier, template.Supplier) {
+		saved.LegacyTemplateSupplier = ""
+		saved.LegacyTemplateConfirmed = false
 	}
 	data, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {
