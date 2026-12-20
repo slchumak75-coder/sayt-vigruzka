@@ -188,11 +188,12 @@
       menuButton.setAttribute('aria-label', 'Меню шаблона' + dirtyHint);
     }
     const label = $('currentTemplateLabel');
-    if (label) label.textContent = state.templateSupplier
-      ? `Текущий шаблон: ${state.templateSupplier}${state.templateDate ? ' · ' + state.templateDate : ' · ещё не сохранён'}`
-      : 'Текущий шаблон: не выбран';
-    const supplierSelect = $('templateSupplierSelect');
-    if (supplierSelect && state.templateSupplier && supplierSelect.value !== state.templateSupplier) supplierSelect.value = state.templateSupplier;
+    if (label) {
+      const status = !state.templateLoaded
+        ? 'загрузка…'
+        : (state.templateItems.length > 0 ? (state.templateDate || 'без даты') : 'не найден');
+      label.textContent = state.templateSupplier ? `Шаблон: ${state.templateSupplier} · ${status}` : 'Шаблон: не выбран';
+    }
     const editButton = $('btnTemplateMode');
     if (editButton) {
       editButton.classList.toggle('is-active', state.templateEditMode);
@@ -206,25 +207,21 @@
     }
   }
 
-  function renderTemplateSupplierSelect() {
+  function renderSupplierPicker() {
     const suppliers = Array.isArray(state.config?.suppliers) ? state.config.suppliers : [];
-    const current = $('templateSupplierSelect');
-    const saveSupplier = $('templateSaveSupplier');
+    const picker = $('activeSupplierSelect');
+    const selected = String(state.config?.selected_supplier || '').trim();
     const options = suppliers.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
-    if (current) {
-      current.innerHTML = options || '<option value="">Сначала добавьте поставщика</option>';
-      current.disabled = suppliers.length === 0;
-      if (suppliers.includes(state.templateSupplier)) current.value = state.templateSupplier;
-      else if (suppliers.includes(state.config?.selected_supplier)) current.value = state.config.selected_supplier;
-      else if (suppliers.length) current.value = suppliers[0];
+    if (picker) {
+      picker.innerHTML = suppliers.length
+        ? '<option value="">Выберите поставщика</option>' + options
+        : '<option value="">Сначала добавьте поставщика</option>';
+      picker.disabled = suppliers.length === 0;
+      picker.value = suppliers.includes(selected) ? selected : '';
     }
-    if (saveSupplier) {
-      saveSupplier.innerHTML = options || '<option value="">Сначала добавьте поставщика</option>';
-      saveSupplier.disabled = suppliers.length === 0;
-      if (suppliers.includes(state.templateSupplier)) saveSupplier.value = state.templateSupplier;
-      else if (suppliers.includes(state.config?.selected_supplier)) saveSupplier.value = state.config.selected_supplier;
-    }
-    if (!state.templateSupplier && suppliers.length) state.templateSupplier = current?.value || suppliers[0];
+    if (!state.templateSupplier && selected) state.templateSupplier = selected;
+    const saveSupplierLabel = $('templateSaveSupplierLabel');
+    if (saveSupplierLabel) saveSupplierLabel.textContent = selected || 'Сначала выберите поставщика';
     updateTemplateToolbar();
   }
 
@@ -235,18 +232,20 @@
       state.templateDate = '';
       setTemplateItems([], false);
       state.templateLoaded = true;
-      renderTemplateSupplierSelect();
+      renderSupplierPicker();
       return true;
     }
     if (state.templateDirty && state.templateSupplier && state.templateSupplier.toLowerCase() !== selectedSupplier.toLowerCase()) {
       showToast('Сохраните текущий шаблон перед переключением поставщика', 'warn');
-      const selector = $('templateSupplierSelect');
-      if (selector) selector.value = state.templateSupplier;
+      const selector = $('activeSupplierSelect');
+      if (selector) selector.value = state.config?.selected_supplier || '';
       return false;
     }
     if (!force && state.templateLoaded && state.templateSupplier.toLowerCase() === selectedSupplier.toLowerCase()) return true;
     if (state.templateLoadPromise) await state.templateLoadPromise;
+    if (!force && state.templateLoaded && state.templateSupplier.toLowerCase() === selectedSupplier.toLowerCase()) return true;
     const request = api('/api/templates?supplier=' + encodeURIComponent(selectedSupplier)).then((result) => {
+      if (String(state.config?.selected_supplier || '').toLowerCase() !== selectedSupplier.toLowerCase()) return false;
       const template = result.template || {};
       state.templateSupplier = selectedSupplier;
       state.templateDate = String(template.date || '');
@@ -255,7 +254,7 @@
       state.categoryOverrides = {};
       state.subcategoryOverrides = {};
       state.columnFilters = {};
-      renderTemplateSupplierSelect();
+      renderSupplierPicker();
       renderDataTable();
       return true;
     }).finally(() => {
@@ -549,7 +548,7 @@
     renderStockSettings();
     renderSupplierSettings();
     renderSelectedSupplierBadge();
-    renderTemplateSupplierSelect();
+    renderSupplierPicker();
   }
 
   function renderStockSettings() {
@@ -709,7 +708,7 @@
       state.templateSupplier = name;
     }
     renderSupplierSettings();
-    renderTemplateSupplierSelect();
+    renderSupplierPicker();
     markConfigDirty();
     if (selectAsCurrent) void loadTemplate(name, true);
   }
@@ -761,7 +760,7 @@
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
-    renderTemplateSupplierSelect();
+    renderSupplierPicker();
     renderDataTable();
     renderConfig();
     markConfigDirty();
@@ -854,21 +853,7 @@
     const row = event.currentTarget.closest('[data-supplier-index]');
     const index = Number(row?.getAttribute('data-supplier-index'));
     const name = state.config?.suppliers?.[index];
-    if (!name) return;
-    if (state.templateDirty && state.templateSupplier && state.templateSupplier.toLowerCase() !== name.toLowerCase()) {
-      showToast('Сначала сохраните текущий шаблон, затем переключите поставщика', 'warn');
-      return;
-    }
-    state.config.selected_supplier = name;
-    state.importSettingsSupplier = name;
-    state.templateSupplier = name;
-    renderSupplierSettings();
-    renderSelectedSupplierBadge();
-    renderTemplateSupplierSelect();
-    renderDataTable();
-    renderConfig();
-    markConfigDirty();
-    void loadTemplate(name, true);
+    if (name) selectActiveSupplier(name);
   }
 
   function onRemoveSupplier(event) {
@@ -893,7 +878,7 @@
     }
     renderSupplierSettings();
     renderSelectedSupplierBadge();
-    renderTemplateSupplierSelect();
+    renderSupplierPicker();
     renderDataTable();
     renderConfig();
     markConfigDirty();
@@ -2896,22 +2881,23 @@
   }
 
   function openTemplateSaveDialog(file = null) {
-    if (!Array.isArray(state.config?.suppliers) || state.config.suppliers.length === 0) {
-      showToast('Сначала добавьте поставщика в разделе «Настройка поставщиков»', 'error');
+    const supplier = String(state.config?.selected_supplier || '').trim();
+    if (!supplier) {
+      showToast('Сначала выберите поставщика кнопкой «Поставщики»', 'error');
       return;
     }
     state.pendingTemplateFile = file;
-    renderTemplateSupplierSelect();
-    $('templateSaveSupplier').value = state.templateSupplier || state.config.selected_supplier || state.config.suppliers[0];
+    renderSupplierPicker();
+    $('templateSaveSupplierLabel').textContent = supplier;
     $('templateSaveDate').value = state.templateDate || todayISODate();
     $('templateSaveDialog').classList.remove('hidden');
   }
 
   async function confirmTemplateSave() {
-    const supplier = String($('templateSaveSupplier').value || '').trim();
+    const supplier = String(state.config?.selected_supplier || '').trim();
     const date = String($('templateSaveDate').value || '').trim();
     if (!supplier || !date) {
-      showToast('Укажите поставщика и дату шаблона', 'error');
+      showToast('Выберите поставщика кнопкой «Поставщики» и укажите дату шаблона', 'error');
       return;
     }
     try {
@@ -2941,7 +2927,7 @@
         markConfigDirty();
       }
       $('templateSaveDialog').classList.add('hidden');
-      renderTemplateSupplierSelect();
+      renderSupplierPicker();
       renderDataTable();
       showToast('Шаблон поставщика сохранён', 'success');
     } catch (err) {
@@ -2978,12 +2964,75 @@
     button.setAttribute('aria-expanded', String(open));
   }
 
+  function setSupplierMenuOpen(open) {
+    const menu = $('supplierMenu');
+    const button = $('btnSupplierMenu');
+    if (!menu || !button) return;
+    menu.classList.toggle('hidden', !open);
+    button.setAttribute('aria-expanded', String(open));
+  }
+
+  function selectActiveSupplier(supplier) {
+    supplier = String(supplier || '').trim();
+    if (!supplier || !state.config?.suppliers?.includes(supplier)) return false;
+    const previous = String(state.config.selected_supplier || '').trim();
+    if (state.templateDirty && state.templateSupplier && state.templateSupplier.toLowerCase() !== supplier.toLowerCase()) {
+      showToast('Сначала сохраните текущий шаблон, затем переключите поставщика', 'warn');
+      const picker = $('activeSupplierSelect');
+      if (picker) picker.value = previous;
+      return false;
+    }
+    if (previous.toLowerCase() === supplier.toLowerCase() && state.templateLoaded) return true;
+    state.config.selected_supplier = supplier;
+    state.importSettingsSupplier = supplier;
+    state.templateSupplier = supplier;
+    state.templateDate = '';
+    state.templateLoaded = false;
+    setTemplateItems([], false);
+    state.categoryOverrides = {};
+    state.subcategoryOverrides = {};
+    state.columnFilters = {};
+    renderSupplierSettings();
+    renderSelectedSupplierBadge();
+    renderSupplierPicker();
+    renderDataTable();
+    renderConfig();
+    markConfigDirty();
+    void loadTemplate(supplier, true);
+    return true;
+  }
+
+  function initSupplierPickerControls() {
+    const container = $('supplierMenuContainer');
+    const button = $('btnSupplierMenu');
+    button.addEventListener('click', () => {
+      const menu = $('supplierMenu');
+      const open = !!menu?.classList.contains('hidden');
+      if (open) setTemplateMenuOpen(false);
+      setSupplierMenuOpen(open);
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (container && !container.contains(event.target)) setSupplierMenuOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('supplierMenu')?.classList.contains('hidden')) {
+        setSupplierMenuOpen(false);
+        button.focus();
+      }
+    });
+    $('activeSupplierSelect').addEventListener('change', () => {
+      selectActiveSupplier($('activeSupplierSelect').value);
+    });
+  }
+
   function initTemplateControls() {
     const menuContainer = $('templateMenuContainer');
     const menuButton = $('btnTemplateMenu');
     menuButton.addEventListener('click', () => {
       const menu = $('templateMenu');
-      setTemplateMenuOpen(!!menu?.classList.contains('hidden'));
+      const open = !!menu?.classList.contains('hidden');
+      if (open) setSupplierMenuOpen(false);
+      setTemplateMenuOpen(open);
     });
     document.addEventListener('mousedown', (event) => {
       if (menuContainer && !menuContainer.contains(event.target)) setTemplateMenuOpen(false);
@@ -2995,23 +3044,6 @@
       }
     });
 
-    $('templateSupplierSelect').addEventListener('change', () => {
-      const supplier = $('templateSupplierSelect').value;
-      if (state.config && supplier && state.config.selected_supplier !== supplier) {
-        if (state.templateDirty) {
-          $('templateSupplierSelect').value = state.templateSupplier;
-          showToast('Сначала сохраните текущий шаблон, затем переключите поставщика', 'warn');
-          return;
-        }
-        state.config.selected_supplier = supplier;
-        state.importSettingsSupplier = supplier;
-        renderSupplierSettings();
-        renderSelectedSupplierBadge();
-        renderConfig();
-        markConfigDirty();
-      }
-      void loadTemplate(supplier, true);
-    });
     $('btnSaveTemplate').addEventListener('click', () => {
       setTemplateMenuOpen(false);
       openTemplateSaveDialog();
@@ -3420,6 +3452,11 @@
 
   async function handleFile(file, isReinspect = false) {
     const name = file.name || '';
+    if (!String(state.config?.selected_supplier || '').trim()) {
+      showToast('Сначала выберите поставщика кнопкой «Поставщики», затем загрузите его файл.', 'warn');
+      $('fileInput').value = '';
+      return;
+    }
     if (!name.toLowerCase().endsWith('.xlsx')) {
       showToast('Поддерживаются только файлы .xlsx', 'error');
       return;
@@ -3669,6 +3706,7 @@
   async function init() {
     initTabs();
     initUpload();
+    initSupplierPickerControls();
     initTemplateControls();
     initSettingsDropdown();
     initMailControls();

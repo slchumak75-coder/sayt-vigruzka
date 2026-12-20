@@ -28,6 +28,17 @@
           <input type="file" id="updateFileInput" accept=".zip" hidden>
           <span class="template-count" id="templateCount">В шаблоне: 0 поз.</span>
           <span class="template-count" id="loadedPositionCount">Загружено: 0 поз.</span>
+          <div class="template-menu-container" id="supplierMenuContainer">
+            <button class="btn btn-secondary template-menu-trigger" id="btnSupplierMenu" aria-expanded="false" aria-controls="supplierMenu" aria-haspopup="true">
+              <span>Поставщики</span>
+              <span class="template-menu-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="template-menu supplier-picker-menu hidden" id="supplierMenu" role="group" aria-label="Выбор поставщика">
+              <label class="template-supplier-field" for="activeSupplierSelect">Активный поставщик</label>
+              <select class="input supplier-picker-select" id="activeSupplierSelect" aria-label="Активный поставщик"></select>
+              <div class="template-current-label">После выбора загрузится шаблон этого поставщика, если он сохранён.</div>
+            </div>
+          </div>
           <button class="btn btn-secondary" id="btnLoad">Загрузить</button>
           <button class="btn btn-secondary" id="btnSave" disabled>Выгрузить</button>
           <div class="template-menu-container" id="templateMenuContainer">
@@ -36,8 +47,6 @@
               <span class="template-menu-chevron" aria-hidden="true">▾</span>
             </button>
             <div class="template-menu hidden" id="templateMenu" role="group" aria-label="Действия с шаблоном">
-              <label class="template-supplier-field" for="templateSupplierSelect">Шаблон поставщика</label>
-              <select class="input template-supplier-select" id="templateSupplierSelect" aria-label="Поставщик шаблона"></select>
               <div class="template-current-label" id="currentTemplateLabel">Текущий шаблон: не выбран</div>
               <button class="btn btn-secondary" id="btnSaveTemplate">Сохранить шаблон…</button>
               <button class="btn btn-secondary" id="btnLoadTemplate">Импортировать шаблон из XLSX</button>
@@ -305,7 +314,7 @@
           <button class="btn btn-ghost btn-small" id="btnCloseTemplateSave" aria-label="Закрыть">✕</button>
         </header>
         <div class="template-save-fields">
-          <label class="mail-field"><span>Поставщик</span><select class="input" id="templateSaveSupplier"></select></label>
+          <div class="mail-field"><span>Поставщик</span><div class="input template-save-supplier" id="templateSaveSupplierLabel"></div></div>
           <label class="mail-field"><span>Дата шаблона</span><input class="input" type="date" id="templateSaveDate"></label>
         </div>
         <div class="mail-settings-actions">
