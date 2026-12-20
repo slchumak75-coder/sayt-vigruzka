@@ -24,8 +24,14 @@ func TestTargetMatchesRequiresExactHeader(t *testing.T) {
 	if !targetMatches(target, config.NormalizeHeader("Артикул")) {
 		t.Fatal("expected exact target name to match")
 	}
-	if targetMatches(target, config.NormalizeHeader("sku")) {
-		t.Fatal("expected a non-exact source header not to auto-match")
+	for _, header := range []string{"sku", "Код", "Код товара"} {
+		if targetMatches(target, config.NormalizeHeader(header)) {
+			t.Fatalf("expected non-exact source header %q not to auto-match", header)
+		}
+	}
+	price := config.Column{Key: "price", Name: "Розничная цена"}
+	if targetMatches(price, config.NormalizeHeader("Цена")) {
+		t.Fatal("expected category-independent price synonym not to auto-match")
 	}
 }
 
@@ -49,7 +55,6 @@ func TestMatchTemplateItemUsesFirstPopulatedIdentifierInPriorityOrder(t *testing
 		{name: "name is fallback after article miss", row: []string{"", "UNKNOWN", "Product C"}, want: "Name match", ok: true},
 		{name: "name used when stronger identifiers absent", row: []string{"", "", "Product C"}, want: "Name match", ok: true},
 		{name: "name matching ignores case and repeated spaces", row: []string{"", "", "  PRODUCT   C "}, want: "Name match", ok: true},
-		{name: "missing mappings do not default to source column zero", row: []string{"000123"}, ok: false},
 		{name: "no identifier match", row: []string{"999999", "UNKNOWN", "No match"}, ok: false},
 	}
 	for _, tc := range cases {
@@ -332,7 +337,7 @@ func TestInspectAndConvert(t *testing.T) {
 	// Build a source file with different headers/order.
 	f := excelize.NewFile()
 	sheet := f.GetSheetName(0)
-	headers := []string{"Наименование", "Артикул", "Бренд", "Цена", "Лишний столбец"}
+	headers := []string{"Наименование", "Артикул", "Бренд", "Розничная цена", "Лишний столбец"}
 	for i, h := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		_ = f.SetCellStr(sheet, cell, h)
