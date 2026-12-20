@@ -217,6 +217,10 @@ func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, she
 		}
 	}
 
+	// Extract embedded pictures directly from the OOXML package. This supports
+	// WebP media as well as formats recognized by the spreadsheet image decoder.
+	embeddedImages := embeddedImageDataURLs(sourcePath, sheetName)
+
 	// Include every non-empty data row so the main table shows the full source file.
 	for i := headerRow; i < len(rows); i++ {
 		if !rowHasContent(rows[i]) {
@@ -228,7 +232,11 @@ func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, she
 		}
 		if imageColumnIndex >= 0 && strings.TrimSpace(row[imageColumnIndex]) == "" {
 			rowNumber := i + 1 // worksheet row numbers are one-based
-			row[imageColumnIndex] = embeddedImageDataURL(f, sheetName, rowNumber, imageColumnIndex)
+			cellName, _ := excelize.CoordinatesToCellName(imageColumnIndex+1, rowNumber)
+			row[imageColumnIndex] = embeddedImages[cellName]
+			if row[imageColumnIndex] == "" {
+				row[imageColumnIndex] = embeddedImageDataURL(f, sheetName, rowNumber, imageColumnIndex)
+			}
 		}
 		info.TotalRows++
 		info.PreviewRows = append(info.PreviewRows, row)
