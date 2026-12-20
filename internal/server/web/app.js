@@ -493,7 +493,13 @@
   // ---------- Config ----------
   async function loadConfig() {
     const cfg = await api('/api/config');
+    // A supplier from a previous run is not an explicit selection in this session.
+    // Require the user to choose one before showing its identity or loading its template.
+    cfg.selected_supplier = '';
     state.config = cfg;
+    state.importSettingsSupplier = '';
+    state.templateSupplier = '';
+    state.templateDate = '';
     restoreColumnWidths(cfg);
     renderConfig();
     renderDataTable();
