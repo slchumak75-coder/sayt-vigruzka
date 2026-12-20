@@ -2813,27 +2813,36 @@
         img.style.maxHeight = '';
       }
 
-      const gap = 10 / APP_UI_SCALE;
-      const availableLeft = Math.max(0, r.left - gap - 8 / APP_UI_SCALE);
-      const desiredWidth = Math.min(420 / APP_UI_SCALE, Math.round(viewport.width * 0.55));
-      // Keep the preview at its original visual size whenever possible. If the
-      // thumbnail is near the viewport edge, shrink it instead of flipping right.
-      const previewWidth = Math.max(80 / APP_UI_SCALE, Math.min(desiredWidth, availableLeft || 80 / APP_UI_SCALE));
+      const gap = 12 / APP_UI_SCALE;
+      const edge = 10 / APP_UI_SCALE;
+      // Use a much larger preview so a full-resolution source photo stays sharp
+      // when enlarged. Prefer either side of the thumbnail; if neither side has
+      // room, center the preview in the viewport instead of clipping/shrinking it.
+      const desiredWidth = Math.min(860 / APP_UI_SCALE, Math.round(viewport.width * 0.9));
+      const previewWidth = Math.max(100 / APP_UI_SCALE, desiredWidth);
       modal.style.width = previewWidth + 'px';
       modal.style.maxWidth = previewWidth + 'px';
       if (img) {
-        const desiredImageWidth = Math.max(68 / APP_UI_SCALE, previewWidth - 12 / APP_UI_SCALE);
-        const viewportImageLimit = Math.min(400 / APP_UI_SCALE, viewport.width * 0.55 - 12 / APP_UI_SCALE);
+        const desiredImageWidth = Math.max(88 / APP_UI_SCALE, previewWidth - 16 / APP_UI_SCALE);
+        const viewportImageLimit = Math.min(840 / APP_UI_SCALE, viewport.width * 0.88 - 16 / APP_UI_SCALE);
+        const viewportImageHeight = Math.max(100 / APP_UI_SCALE, Math.min(800 / APP_UI_SCALE, viewport.height * 0.84 - 16 / APP_UI_SCALE));
         img.style.maxWidth = Math.min(desiredImageWidth, viewportImageLimit) + 'px';
-        img.style.maxHeight = 'calc(97.5vh - 15px)';
+        img.style.maxHeight = viewportImageHeight + 'px';
       }
 
       const mw = modal.offsetWidth || previewWidth;
       const mh = modal.offsetHeight || 280;
-      // Do not clamp left to the thumbnail's right side; negative values are
-      // intentional on very narrow viewports so the preview never opens right.
-      const left = r.left - mw - gap;
-      const edge = 8 / APP_UI_SCALE;
+      const anchorRight = appCoordinate(rawRect.right);
+      const spaceLeft = r.left - gap - edge;
+      const spaceRight = viewport.width - anchorRight - gap - edge;
+      let left;
+      if (spaceLeft >= mw) {
+        left = r.left - mw - gap;
+      } else if (spaceRight >= mw) {
+        left = anchorRight + gap;
+      } else {
+        left = Math.max(edge, (viewport.width - mw) / 2);
+      }
       let top = r.top - edge;
       if (top + mh > viewport.height - edge) top = Math.max(edge, viewport.height - mh - edge);
       if (top < edge) top = edge;
