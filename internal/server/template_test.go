@@ -208,6 +208,58 @@ func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
 	}
 }
 
+func TestSavedTemplateWorkbookCanBeImportedAgainWithSharedName(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	original := supplierTemplate{Supplier: "Поставщик А", Items: []templateItem{
+		{Category: "Крепёж", Subcategory: "Бак", Barcode: "001", Article: "ART-1", Name: "Крепёжный для расширительного бака"},
+		{Category: "Комплектующие", Subcategory: "Крепление", Barcode: "002", Article: "ART-2", Name: "Крепёжный для расширительного бака"},
+	}}
+	if err := srv.saveSupplierTemplate(original); err != nil {
+		t.Fatalf("save original supplier template: %v", err)
+	}
+	workbookPath := filepath.Join(dir, supplierTemplateWorkbookName(original.Supplier))
+	workbookBytes, err := os.ReadFile(workbookPath)
+	if err != nil {
+		t.Fatalf("read program-generated template workbook: %v", err)
+	}
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, err := writer.CreateFormFile("file", "supplier-template.xlsx")
+	if err != nil {
+		t.Fatalf("create template upload: %v", err)
+	}
+	if _, err := file.Write(workbookBytes); err != nil {
+		t.Fatalf("write template upload: %v", err)
+	}
+	if err := writer.WriteField("supplier", original.Supplier); err != nil {
+		t.Fatalf("write supplier field: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close template upload: %v", err)
+	}
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/template/import", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	srv.Router().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("re-import status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var imported struct {
+		Template supplierTemplate `json:"template"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &imported); err != nil {
+		t.Fatalf("decode re-imported template: %v", err)
+	}
+	if len(imported.Template.Items) != 2 || imported.Template.Items[0].Category != original.Items[0].Category || imported.Template.Items[1].Category != original.Items[1].Category {
+		t.Fatalf("re-imported positions = %+v, want both original categories", imported.Template.Items)
+	}
+}
+
 func TestSupplierTemplatesAPIAcceptsMissingDateAndReturnsSupplierTemplate(t *testing.T) {
 	dir := t.TempDir()
 	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
