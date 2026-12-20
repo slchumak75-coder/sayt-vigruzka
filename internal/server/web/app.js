@@ -128,6 +128,17 @@
     const byBarcode = new Map();
     const byArticle = new Map();
     const byName = new Map();
+    const ambiguous = { barcode: new Set(), article: new Set(), name: new Set() };
+    const add = (index, ambiguousKeys, key, item) => {
+      if (!key || ambiguousKeys.has(key)) return;
+      const previous = index.get(key);
+      if (previous && (previous.category !== item.category || previous.subcategory !== item.subcategory)) {
+        index.delete(key);
+        ambiguousKeys.add(key);
+        return;
+      }
+      if (!previous) index.set(key, item);
+    };
     state.templateItems.forEach((item) => {
       const normalized = {
         category: String(item.category ?? ''),
@@ -136,9 +147,9 @@
         article: String(item.article ?? '').trim(),
         name: String(item.name ?? '').trim(),
       };
-      if (normalized.barcode) byBarcode.set(normalized.barcode.toLowerCase(), item);
-      if (normalized.article) byArticle.set(normalizeForCompare(normalized.article), item);
-      if (normalized.name) byName.set(normalizeForCompare(normalized.name), item);
+      if (normalized.barcode) add(byBarcode, ambiguous.barcode, normalized.barcode.toLowerCase(), item);
+      if (normalized.article) add(byArticle, ambiguous.article, normalizeForCompare(normalized.article), item);
+      if (normalized.name) add(byName, ambiguous.name, normalizeForCompare(normalized.name), item);
     });
     state.templateByBarcode = byBarcode;
     state.templateByArticle = byArticle;

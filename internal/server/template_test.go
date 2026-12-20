@@ -399,6 +399,19 @@ func TestNormalizeTemplateRetainsUniqueIdentifiersWithSharedArticle(t *testing.T
 	}
 }
 
+func TestNormalizeTemplateAllowsSharedNamesAcrossCategories(t *testing.T) {
+	items, err := normalizeTemplateItems([]templateItem{
+		{Category: "Категория 1", Barcode: "001", Article: "ART-1", Name: "Крепёжный для расширительного бака"},
+		{Category: "Категория 2", Barcode: "002", Article: "ART-2", Name: "Крепёжный для расширительного бака"},
+	})
+	if err != nil {
+		t.Fatalf("normalize shared product names: %v", err)
+	}
+	if len(items) != 2 || items[0].Barcode != "001" || items[1].Barcode != "002" {
+		t.Fatalf("normalized items = %+v, want both uniquely identified positions", items)
+	}
+}
+
 func TestNormalizeTemplateRejectsConflictingBarcodes(t *testing.T) {
 	_, err := normalizeTemplateItems([]templateItem{
 		{Category: "Категория 1", Barcode: "123", Article: "A"},

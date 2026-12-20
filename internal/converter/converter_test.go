@@ -70,6 +70,32 @@ func TestMatchTemplateItemUsesFirstPopulatedIdentifierInPriorityOrder(t *testing
 	}
 }
 
+func TestMatchTemplateSkipsAmbiguousNamesButUsesUniqueBarcodes(t *testing.T) {
+	sharedName := "Крепёжный для расширительного бака"
+	lookup := indexTemplateItems([]TemplateItem{
+		{Category: "Категория 1", Barcode: "001", Name: sharedName},
+		{Category: "Категория 2", Barcode: "002", Name: sharedName},
+	})
+	if _, exists := lookup[templateLookupKey("name", sharedName)]; exists {
+		t.Fatal("a shared name with conflicting categories must not be used as a lookup key")
+	}
+	mapping := map[string]int{"barcode": 0, "name": 1}
+	for _, tc := range []struct {
+		row  []string
+		want string
+		ok   bool
+	}{
+		{row: []string{"001", sharedName}, want: "Категория 1", ok: true},
+		{row: []string{"002", sharedName}, want: "Категория 2", ok: true},
+		{row: []string{"", sharedName}, ok: false},
+	} {
+		item, ok := matchTemplateItem(tc.row, mapping, lookup)
+		if ok != tc.ok || (ok && item.Category != tc.want) {
+			t.Fatalf("matchTemplateItem(%v) = (%+v, %v), want category %q and matched=%v", tc.row, item, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 func TestTransformWarehouseValueUsesFourConfiguredCases(t *testing.T) {
 	rules := config.StockSettings{
 		ZeroReplacement:           "нет в наличии",
