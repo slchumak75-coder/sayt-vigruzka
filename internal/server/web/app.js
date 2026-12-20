@@ -41,6 +41,7 @@
     pendingTemplateFile: null,
     templateLoaded: false,
     templateLoadError: false,
+    legacyTemplateAvailable: false,
     templateLoadPromise: null,
     templateEditMode: false,
     templatePreview: false,
@@ -219,6 +220,17 @@
         ? 'Сначала сохраните изменения шаблона'
         : 'Перенести текущий шаблон к другому поставщику';
     }
+    const importLegacyButton = $('btnImportLegacyTemplate');
+    if (importLegacyButton) {
+      importLegacyButton.disabled = !state.templateLoaded
+        || !state.config?.selected_supplier
+        || !state.legacyTemplateAvailable
+        || state.templateItems.length > 0
+        || state.templateDirty;
+      importLegacyButton.title = state.legacyTemplateAvailable
+        ? 'Назначить старый общий шаблон выбранному поставщику только по вашему подтверждению'
+        : 'Старый общий шаблон не найден';
+    }
     const menuButton = $('btnTemplateMenu');
     if (menuButton) {
       const dirtyHint = state.templateDirty ? ' (есть несохранённые изменения)' : '';
@@ -286,6 +298,7 @@
     if (!selectedSupplier) {
       state.templateSupplier = '';
       state.templateDate = '';
+      state.legacyTemplateAvailable = false;
       setTemplateItems([], false);
       state.templateLoaded = true;
       state.templateLoadError = false;
@@ -304,18 +317,12 @@
     }
     if (!force && state.templateLoaded && state.templateSupplier.toLowerCase() === selectedSupplier.toLowerCase()) return true;
     state.templateLoadError = false;
-    const request = api('/api/templates?supplier=' + encodeURIComponent(selectedSupplier)).then(async (result) => {
+    state.legacyTemplateAvailable = false;
+    updateTemplateToolbar();
+    const request = api('/api/templates?supplier=' + encodeURIComponent(selectedSupplier)).then((result) => {
       if (String(state.config?.selected_supplier || '').toLowerCase() !== selectedSupplier.toLowerCase()) return false;
-      let template = result.template || {};
-      if (!(template.items || []).length && result.legacy_template_available
-        && window.confirm(`Найден старый шаблон без названия поставщика. Перенести его для «${selectedSupplier}»?`)) {
-        const migrated = await api('/api/templates/import-legacy', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ supplier: selectedSupplier }),
-        });
-        template = migrated.template || {};
-      }
+      const template = result.template || {};
+      state.legacyTemplateAvailable = !(template.items || []).length && !!result.legacy_template_available;
       if (String(state.config?.selected_supplier || '').toLowerCase() !== selectedSupplier.toLowerCase()) return false;
       state.templateSupplier = selectedSupplier;
       state.templateDate = String(template.date || '');
@@ -339,6 +346,44 @@
     });
     state.templateLoadPromise = request;
     return request;
+  }
+
+  async function importLegacyTemplateForSelectedSupplier() {
+    const supplier = String(state.config?.selected_supplier || '').trim();
+    if (!supplier) {
+      showToast('Сначала выберите поставщика', 'warn');
+      return;
+    }
+    if (!state.legacyTemplateAvailable || state.templateItems.length > 0) {
+      showToast('Старый общий шаблон сейчас недоступен для назначения', 'warn');
+      return;
+    }
+    if (!window.confirm(`Старый шаблон не хранит имя поставщика. Назначить его поставщику «${supplier}»? Он не будет подключён к другим поставщикам.`)) return;
+    try {
+      setBusy(true);
+      const result = await api('/api/templates/import-legacy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ supplier }),
+      });
+      const template = result.template || {};
+      state.templateSupplier = String(template.supplier || supplier);
+      state.templateDate = String(template.date || '');
+      state.legacyTemplateAvailable = false;
+      setTemplateItems(template.items || [], false);
+      state.templateLoaded = true;
+      state.templateLoadError = false;
+      state.categoryOverrides = {};
+      state.subcategoryOverrides = {};
+      state.columnFilters = {};
+      renderSupplierPicker();
+      renderDataTable();
+      showToast(`Старый шаблон назначен поставщику «${supplier}»`, 'success');
+    } catch (err) {
+      showToast('Не удалось назначить старый шаблон: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function scheduleTemplateSave(delay = 300) {
@@ -3139,6 +3184,7 @@
     state.config.selected_supplier = supplier;
     state.importSettingsSupplier = supplier;
     state.templateSupplier = supplier;
+    state.legacyTemplateAvailable = false;
     state.templateDate = '';
     state.templateLoaded = false;
     setTemplateItems([], false);
@@ -3208,6 +3254,10 @@
     $('btnLoadTemplate').addEventListener('click', () => {
       setTemplateMenuOpen(false);
       $('templateFileInput').click();
+    });
+    $('btnImportLegacyTemplate').addEventListener('click', () => {
+      setTemplateMenuOpen(false);
+      void importLegacyTemplateForSelectedSupplier();
     });
     $('btnTransferTemplate').addEventListener('click', () => {
       setTemplateMenuOpen(false);
