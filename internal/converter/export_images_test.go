@@ -62,6 +62,9 @@ func TestAttachExportedPicturesPreservesWebPBytes(t *testing.T) {
 			t.Errorf("%s does not contain %q", name, expected)
 		}
 	}
+	if !strings.Contains(string(entries["xl/worksheets/sheet1.xml"]), `dimension ref="A1:E3"`) {
+		t.Errorf("worksheet dimension was not expanded to include the picture and rows")
+	}
 	drawing := string(entries["xl/drawings/drawing1.xml"])
 	if !strings.Contains(drawing, `<xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row>`) {
 		t.Errorf("picture anchor does not target output cell E3: %s", drawing)
