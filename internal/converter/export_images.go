@@ -6,13 +6,72 @@ import (
 	"io"
 	"os"
 	"path"
+	"regexp"
 	"strings"
+
+	"github.com/xuri/excelize/v2"
 )
 
 type exportedPicture struct {
 	picture embeddedPicture
 	row     int
 	column  int
+}
+
+var (
+	worksheetCellReference = regexp.MustCompile(`<c\b[^>]*\br="([A-Z]+[0-9]+)"`)
+	worksheetDimensionTag  = regexp.MustCompile(`<dimension\b[^>]*>`)
+	worksheetDimensionRef  = regexp.MustCompile(`\bref="[^"]*"`)
+)
+
+func updateWorksheetDimension(sheet []byte, pictures []exportedPicture) ([]byte, error) {
+	maxColumn, maxRow := 1, 1
+	for _, match := range worksheetCellReference.FindAllSubmatch(sheet, -1) {
+		column, row, err := excelize.CellNameToCoordinates(string(match[1]))
+		if err != nil {
+			continue
+		}
+		if column > maxColumn {
+			maxColumn = column
+		}
+		if row > maxRow {
+			maxRow = row
+		}
+	}
+	for _, picture := range pictures {
+		if picture.column > maxColumn {
+			maxColumn = picture.column
+		}
+		if picture.row > maxRow {
+			maxRow = picture.row
+		}
+	}
+	lastCell, err := excelize.CoordinatesToCellName(maxColumn, maxRow)
+	if err != nil {
+		return nil, err
+	}
+	dimensionTag := worksheetDimensionTag.Find(sheet)
+	if len(dimensionTag) == 0 {
+		return nil, fmt.Errorf("generated worksheet has no dimension element")
+	}
+	ref := worksheetDimensionRef.Find(dimensionTag)
+	if len(ref) == 0 {
+		return nil, fmt.Errorf("generated worksheet dimension has no ref attribute")
+	}
+	dimensionRef := `ref="A1:` + lastCell + `"`
+	if maxColumn == 1 && maxRow == 1 {
+		dimensionRef = `ref="A1"`
+	}
+	updatedTag := worksheetDimensionRef.ReplaceAll(dimensionTag, []byte(dimensionRef))
+	updatedSheet := make([]byte, 0, len(sheet)+len(updatedTag)-len(dimensionTag))
+	start := strings.Index(string(sheet), string(dimensionTag))
+	if start < 0 {
+		return nil, fmt.Errorf("generated worksheet dimension tag could not be located")
+	}
+	updatedSheet = append(updatedSheet, sheet[:start]...)
+	updatedSheet = append(updatedSheet, updatedTag...)
+	updatedSheet = append(updatedSheet, sheet[start+len(dimensionTag):]...)
+	return updatedSheet, nil
 }
 
 // attachExportedPictures adds original image bytes to the generated workbook's
@@ -51,6 +110,10 @@ func attachExportedPictures(xlsxPath string, pictures []exportedPicture) error {
 	sheet, ok := files[sheetPath]
 	if !ok {
 		return fmt.Errorf("generated workbook is missing %s", sheetPath)
+	}
+	sheet, err = updateWorksheetDimension(sheet, pictures)
+	if err != nil {
+		return fmt.Errorf("update output worksheet dimension: %w", err)
 	}
 	contentTypes, ok := files[contentTypesPath]
 	if !ok {
