@@ -36,7 +36,11 @@
               <span class="template-menu-chevron" aria-hidden="true">▾</span>
             </button>
             <div class="template-menu hidden" id="templateMenu" role="group" aria-label="Действия с шаблоном">
-              <button class="btn btn-secondary" id="btnLoadTemplate">Загрузить шаблон</button>
+              <label class="template-supplier-field" for="templateSupplierSelect">Шаблон поставщика</label>
+              <select class="input template-supplier-select" id="templateSupplierSelect" aria-label="Поставщик шаблона"></select>
+              <div class="template-current-label" id="currentTemplateLabel">Текущий шаблон: не выбран</div>
+              <button class="btn btn-secondary" id="btnSaveTemplate">Сохранить шаблон…</button>
+              <button class="btn btn-secondary" id="btnLoadTemplate">Импортировать шаблон из XLSX</button>
               <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
               <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
             </div>
@@ -119,8 +123,7 @@
                     <tr>
                       <th class="col-num">№</th>
                       <th class="col-name">Название поля</th>
-                      <th class="col-source-columns">Столбцы источника</th>
-                      <th class="col-aliases">Синонимы</th>
+                      <th class="col-source-columns">Столбцы источника (точное совпадение)</th>
                     </tr>
                     </thead>
                     <tbody id="settingsBody">
@@ -172,8 +175,8 @@
             <div class="settings-section active" id="settings-section-categories">
               <div class="settings-toolbar">
                 <div class="settings-toolbar-left">
-                  <div class="settings-title">Настройка категории</div>
-                  <div class="muted">Задайте своё название категории и варианты названий из входного файла. При загрузке синоним будет заменён на заданное название.</div>
+                  <div class="settings-title">Настройка категорий и подкатегорий</div>
+                  <div class="muted">Задайте итоговые названия и варианты входных значений. Замены применяются отдельно к категориям и подкатегориям.</div>
                 </div>
                 <div class="settings-toolbar-right">
                   <button class="btn btn-secondary" id="btnAddCategoryMapping">Добавить категорию</button>
@@ -187,6 +190,25 @@
                       <th class="col-category-aliases">Синонимы (варианты названий во входном файле)</th>
                     </tr></thead>
                     <tbody id="categorySettingsBody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="settings-toolbar subcategory-settings-toolbar">
+                <div class="settings-toolbar-left">
+                  <div class="settings-title">Замена подкатегорий</div>
+                </div>
+                <div class="settings-toolbar-right">
+                  <button class="btn btn-secondary" id="btnAddSubcategoryMapping">Добавить подкатегорию</button>
+                </div>
+              </div>
+              <div class="card card-table">
+                <div class="table-wrap">
+                  <table class="data-table settings-table category-settings-table" id="subcategorySettingsTable">
+                    <thead><tr>
+                      <th class="col-category-name">Итоговое название подкатегории</th>
+                      <th class="col-category-aliases">Входные варианты</th>
+                    </tr></thead>
+                    <tbody id="subcategorySettingsBody"></tbody>
                   </table>
                 </div>
               </div>
@@ -273,6 +295,47 @@
       <span>sayt-vigruzka • локальный конвертер .xlsx</span>
     </footer>
 
+    <div class="modal-backdrop hidden" id="templateSaveDialog" role="presentation">
+      <section class="mail-settings-dialog template-save-dialog" role="dialog" aria-modal="true" aria-labelledby="templateSaveTitle">
+        <header class="mail-settings-dialog-header">
+          <div>
+            <h2 class="settings-title" id="templateSaveTitle">Сохранение шаблона поставщика</h2>
+            <div class="muted">Шаблон хранит категорию, подкатегорию, артикул, штрихкод и наименование.</div>
+          </div>
+          <button class="btn btn-ghost btn-small" id="btnCloseTemplateSave" aria-label="Закрыть">✕</button>
+        </header>
+        <div class="template-save-fields">
+          <label class="mail-field"><span>Поставщик</span><select class="input" id="templateSaveSupplier"></select></label>
+          <label class="mail-field"><span>Дата шаблона</span><input class="input" type="date" id="templateSaveDate"></label>
+        </div>
+        <div class="mail-settings-actions">
+          <button class="btn btn-primary" id="btnConfirmTemplateSave">Сохранить</button>
+          <button class="btn btn-ghost" id="btnCancelTemplateSave">Отмена</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="supplierCategoriesDialog" role="presentation">
+      <section class="mail-settings-dialog supplier-categories-dialog" role="dialog" aria-modal="true" aria-labelledby="supplierCategoriesTitle">
+        <header class="mail-settings-dialog-header">
+          <div>
+            <h2 class="settings-title" id="supplierCategoriesTitle">Категории поставщика</h2>
+            <div class="muted" id="supplierCategoriesSubtitle"></div>
+          </div>
+          <button class="btn btn-ghost btn-small" id="btnCloseSupplierCategories" aria-label="Закрыть">✕</button>
+        </header>
+        <div class="supplier-category-rules" id="supplierCategoryRules"></div>
+        <div class="supplier-category-actions">
+          <button class="btn btn-secondary btn-small" id="btnAddSupplierCategoryRule">Добавить категорию</button>
+          <span class="muted small-note">Перечислите подкатегории, разрешённые внутри категории; каждая с новой строки.</span>
+        </div>
+        <div class="mail-settings-actions">
+          <button class="btn btn-primary" id="btnSaveSupplierCategories">Сохранить категории</button>
+          <button class="btn btn-ghost" id="btnCancelSupplierCategories">Закрыть</button>
+        </div>
+      </section>
+    </div>
+
     <div class="modal-backdrop hidden" id="mailSettingsDialog" role="presentation">
       <section class="mail-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="mailSettingsTitle">
         <header class="mail-settings-dialog-header">
@@ -338,11 +401,11 @@
       </div>
     </div>
 
-    <!-- Aliases editor popover -->
-    <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Синонимы">
+    <!-- Category replacement variants editor -->
+    <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Варианты названия категории">
       <div class="popover-header">
         <div>
-          <div class="popover-title">Синонимы (правила)</div>
+          <div class="popover-title">Варианты названия категории</div>
           <div class="popover-subtitle" id="aliasPopoverSubtitle"></div>
         </div>
         <button class="btn btn-ghost btn-small" id="aliasPopoverClose">✕</button>
@@ -350,12 +413,12 @@
       <div class="popover-body">
         <div class="alias-list" id="aliasList"></div>
         <div class="alias-add-row">
-          <input type="text" id="aliasNewInput" class="input" placeholder="Новый синоним (название колонки во входном файле)">
+          <input type="text" id="aliasNewInput" class="input" placeholder="Новый вариант названия категории">
           <button class="btn btn-secondary btn-small" id="aliasAddBtn">Добавить</button>
         </div>
       </div>
       <div class="popover-footer">
-        <span class="muted">Каждый синоним — с новой строки. Удалите лишние крестиком.</span>
+        <span class="muted">Каждый вариант — с новой строки. Удалите лишние крестиком.</span>
       </div>
     </div>
     <div id="popoverBackdrop" class="popover-backdrop hidden"></div>

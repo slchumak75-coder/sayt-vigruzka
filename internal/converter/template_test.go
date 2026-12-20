@@ -80,7 +80,7 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 	if got, _ := output.GetCellValue(outSheet, "D2"); got != "Категория из шаблона" {
 		t.Fatalf("exported category = %q, want template category", got)
 	}
-	if got, _ := output.GetCellValue(outSheet, "E1"); got != "Название подкотегории" {
+	if got, _ := output.GetCellValue(outSheet, "E1"); got != "Название подкатегории" {
 		t.Fatalf("subcategory header = %q, want configured title", got)
 	}
 	if got, _ := output.GetCellValue(outSheet, "E2"); got != "Подкатегория из источника" {
@@ -97,6 +97,70 @@ func TestConvertTemplateFiltersByBarcodeAndOverridesCategory(t *testing.T) {
 	}
 	if got, _ := output.GetCellValue(outSheet, "I3"); got != "" {
 		t.Fatalf("nonmatching product was exported: %q", got)
+	}
+}
+
+func TestConvertTemplateItemsMatchesArticleFallbackAndAppliesSubcategory(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "source.xlsx")
+	source := excelize.NewFile()
+	sheet := source.GetSheetName(0)
+	for column, value := range []string{"Название категории", "Название подкатегории", "Наименование", "Штрихкод", "Артикул"} {
+		cell, _ := excelize.CoordinatesToCellName(column+1, 1)
+		if err := source.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatalf("set header: %v", err)
+		}
+	}
+	for column, value := range []string{"Исходная категория", "Исходная подкатегория", "Товар", "000123", "ART-1"} {
+		cell, _ := excelize.CoordinatesToCellName(column+1, 2)
+		if err := source.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatalf("set row value: %v", err)
+		}
+	}
+	if err := source.SaveAs(sourcePath); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatalf("close source: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Suppliers = []string{"Поставщик шаблона"}
+	cfg.SelectedSupplier = "Поставщик шаблона"
+	mapping := map[string]int{"parentid_name1": 0, "parentid_name2": 1, "name": 2, "barcode": 3, "vendor_code": 4}
+	templateItems := []TemplateItem{{Category: "Категория из шаблона", Subcategory: "Подкатегория из шаблона", Article: "ART-1"}}
+
+	for _, test := range []struct {
+		name                 string
+		subcategoryOverrides map[int]string
+		wantSubcategory      string
+	}{
+		{name: "template value", wantSubcategory: "Подкатегория из шаблона"},
+		{name: "manual override", subcategoryOverrides: map[int]string{2: "Ручная подкатегория"}, wantSubcategory: "Ручная подкатегория"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			outputPath := filepath.Join(dir, test.name+".xlsx")
+			_, err := Convert(cfg, ConvertRequest{
+				SourcePath: sourcePath, OutputPath: outputPath, HeaderRow: 1, SheetName: sheet,
+				Mapping: mapping, TemplateMode: true, TemplateItems: templateItems,
+				SubcategoryOverrides: test.subcategoryOverrides, IncludeLegend: boolPointer(false),
+			})
+			if err != nil {
+				t.Fatalf("convert with template: %v", err)
+			}
+			output, err := excelize.OpenFile(outputPath)
+			if err != nil {
+				t.Fatalf("open output: %v", err)
+			}
+			defer output.Close()
+			outSheet := output.GetSheetList()[0]
+			if got, _ := output.GetCellValue(outSheet, "D2"); got != "Категория из шаблона" {
+				t.Errorf("exported category = %q, want template category", got)
+			}
+			if got, _ := output.GetCellValue(outSheet, "E2"); got != test.wantSubcategory {
+				t.Errorf("exported subcategory = %q, want %q", got, test.wantSubcategory)
+			}
+		})
 	}
 }
 

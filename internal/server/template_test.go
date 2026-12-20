@@ -27,13 +27,13 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 
 	workbook := excelize.NewFile()
 	sheet := workbook.GetSheetName(0)
-	for column, value := range []string{"Название категории", "Штрихкод", "Артикул"} {
+	for column, value := range []string{"Название категории", "Штрихкод", "Артикул", "Название подкатегории", "Наименование"} {
 		cell, _ := excelize.CoordinatesToCellName(column+1, 1)
 		if err := workbook.SetCellStr(sheet, cell, value); err != nil {
 			t.Fatalf("set header: %v", err)
 		}
 	}
-	for column, value := range []string{"Освещение", "000123", "LAMP-1"} {
+	for column, value := range []string{"Освещение", "000123", "LAMP-1", "Люстры", "Люстра 1"} {
 		cell, _ := excelize.CoordinatesToCellName(column+1, 2)
 		if err := workbook.SetCellStr(sheet, cell, value); err != nil {
 			t.Fatalf("set data: %v", err)
@@ -60,6 +60,12 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 	if _, err := io.Copy(filePart, bytes.NewReader(workbookBytes)); err != nil {
 		t.Fatalf("write upload: %v", err)
 	}
+	if err := multipartWriter.WriteField("supplier", "Поставщик А"); err != nil {
+		t.Fatalf("write supplier field: %v", err)
+	}
+	if err := multipartWriter.WriteField("date", "2026-12-10"); err != nil {
+		t.Fatalf("write date field: %v", err)
+	}
 	if err := multipartWriter.Close(); err != nil {
 		t.Fatalf("close multipart writer: %v", err)
 	}
@@ -72,25 +78,25 @@ func TestTemplateImportAndSaveEndpoints(t *testing.T) {
 		t.Fatalf("template import status = %d, body=%s", importResponse.Code, importResponse.Body.String())
 	}
 	var imported struct {
-		Items []templateItem `json:"items"`
+		Template supplierTemplate `json:"template"`
 	}
 	if err := json.Unmarshal(importResponse.Body.Bytes(), &imported); err != nil {
 		t.Fatalf("decode import response: %v", err)
 	}
-	if len(imported.Items) != 1 || imported.Items[0] != (templateItem{Category: "Освещение", Barcode: "000123", Article: "LAMP-1"}) {
-		t.Fatalf("unexpected imported template: %+v", imported.Items)
+	if imported.Template.Supplier != "Поставщик А" || imported.Template.Date != "2026-12-10" || len(imported.Template.Items) != 1 || imported.Template.Items[0] != (templateItem{Category: "Освещение", Subcategory: "Люстры", Barcode: "000123", Article: "LAMP-1", Name: "Люстра 1"}) {
+		t.Fatalf("unexpected imported template: %+v", imported.Template)
 	}
 
-	savedBytes, err := os.ReadFile(filepath.Join(dir, "template.json"))
+	savedBytes, err := os.ReadFile(filepath.Join(dir, "supplier-templates.json"))
 	if err != nil {
-		t.Fatalf("read persisted template: %v", err)
+		t.Fatalf("read persisted supplier templates: %v", err)
 	}
-	var persisted templateFile
+	var persisted supplierTemplateFile
 	if err := json.Unmarshal(savedBytes, &persisted); err != nil {
-		t.Fatalf("decode persisted template: %v", err)
+		t.Fatalf("decode persisted supplier templates: %v", err)
 	}
-	if len(persisted.Items) != 1 || persisted.Items[0].Barcode != "000123" {
-		t.Fatalf("unexpected persisted template: %+v", persisted.Items)
+	if len(persisted.Templates) != 1 || persisted.Templates[0].Supplier != "Поставщик А" || persisted.Templates[0].Items[0].Barcode != "000123" || persisted.Templates[0].Items[0].Subcategory != "Люстры" || persisted.Templates[0].Items[0].Name != "Люстра 1" {
+		t.Fatalf("unexpected persisted supplier template: %+v", persisted.Templates)
 	}
 
 	updated, err := json.Marshal(templateFile{Version: 1, Items: []templateItem{{Category: "Новая категория", Barcode: "000999", Article: "NEW-1"}}})
@@ -202,6 +208,91 @@ func TestTemplateIsStoredInSelectedOutputDirectory(t *testing.T) {
 	}
 	if !afterSave.ModTime().After(beforeSave.ModTime()) {
 		t.Fatalf("Excel template modification time = %v, want later than %v", afterSave.ModTime(), beforeSave.ModTime())
+	}
+}
+
+func TestSupplierTemplatesAPIRequiresDateAndReturnsSupplierTemplate(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+	handler := srv.Router()
+
+	missingDate, err := json.Marshal(supplierTemplate{Supplier: "Поставщик А", Items: []templateItem{{Barcode: "001"}}})
+	if err != nil {
+		t.Fatalf("encode invalid template: %v", err)
+	}
+	invalidResponse := httptest.NewRecorder()
+	handler.ServeHTTP(invalidResponse, httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewReader(missingDate)))
+	if invalidResponse.Code != http.StatusBadRequest {
+		t.Fatalf("missing date status = %d, want %d", invalidResponse.Code, http.StatusBadRequest)
+	}
+
+	want := supplierTemplate{Supplier: "Поставщик А", Date: "2026-12-10", Items: []templateItem{{Category: "Категория", Barcode: "001"}}}
+	validBody, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("encode valid template: %v", err)
+	}
+	saveResponse := httptest.NewRecorder()
+	handler.ServeHTTP(saveResponse, httptest.NewRequest(http.MethodPost, "/api/templates", bytes.NewReader(validBody)))
+	if saveResponse.Code != http.StatusOK {
+		t.Fatalf("save template status = %d, body=%s", saveResponse.Code, saveResponse.Body.String())
+	}
+
+	getResponse := httptest.NewRecorder()
+	handler.ServeHTTP(getResponse, httptest.NewRequest(http.MethodGet, "/api/templates?supplier=%D0%9F%D0%BE%D1%81%D1%82%D0%B0%D0%B2%D1%89%D0%B8%D0%BA+%D0%90", nil))
+	if getResponse.Code != http.StatusOK {
+		t.Fatalf("get template status = %d, body=%s", getResponse.Code, getResponse.Body.String())
+	}
+	var got struct {
+		Template supplierTemplate `json:"template"`
+	}
+	if err := json.Unmarshal(getResponse.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode loaded template: %v", err)
+	}
+	if got.Template.Supplier != want.Supplier || got.Template.Date != want.Date || len(got.Template.Items) != 1 || got.Template.Items[0].Barcode != "001" {
+		t.Fatalf("loaded template = %+v, want %+v", got.Template, want)
+	}
+}
+
+func TestSupplierTemplatesAreIndependent(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := New(filepath.Join(dir, "config.json"), config.DefaultConfig(), "test")
+	if err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
+	templates := []supplierTemplate{
+		{Supplier: "Поставщик А", Date: "2026-12-01", Items: []templateItem{{Category: "Категория А", Barcode: "001"}}},
+		{Supplier: "Поставщик Б", Date: "2026-12-02", Items: []templateItem{{Category: "Категория Б", Barcode: "002"}}},
+	}
+	for _, template := range templates {
+		if err := srv.saveSupplierTemplate(template); err != nil {
+			t.Fatalf("save template for %s: %v", template.Supplier, err)
+		}
+	}
+	for _, want := range templates {
+		got, err := srv.readSupplierTemplate(want.Supplier)
+		if err != nil {
+			t.Fatalf("read template for %s: %v", want.Supplier, err)
+		}
+		if got.Supplier != want.Supplier || got.Date != want.Date || len(got.Items) != 1 || got.Items[0].Category != want.Items[0].Category {
+			t.Errorf("readSupplierTemplate(%q) = %+v, want %+v", want.Supplier, got, want)
+		}
+	}
+}
+
+func TestNormalizeTemplateRetainsUniqueIdentifiersWithSharedArticle(t *testing.T) {
+	items, err := normalizeTemplateItems([]templateItem{
+		{Category: "Категория", Subcategory: "Подкатегория", Barcode: "001", Article: "ART-1"},
+		{Category: "Категория", Subcategory: "Подкатегория", Barcode: "002", Article: "ART-1"},
+	})
+	if err != nil {
+		t.Fatalf("normalize repeated article: %v", err)
+	}
+	if len(items) != 2 || items[0].Barcode != "001" || items[1].Barcode != "002" {
+		t.Fatalf("normalized items = %+v, want both unique barcodes", items)
 	}
 }
 

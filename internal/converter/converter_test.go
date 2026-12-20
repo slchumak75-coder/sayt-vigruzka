@@ -16,6 +16,55 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+func TestTargetMatchesRequiresExactHeader(t *testing.T) {
+	target := config.Column{
+		Key:  "vendor_code",
+		Name: "Артикул",
+	}
+	if !targetMatches(target, config.NormalizeHeader("Артикул")) {
+		t.Fatal("expected exact target name to match")
+	}
+	if targetMatches(target, config.NormalizeHeader("sku")) {
+		t.Fatal("expected a non-exact source header not to auto-match")
+	}
+}
+
+func TestMatchTemplateItemUsesFirstPopulatedIdentifierInPriorityOrder(t *testing.T) {
+	lookup := indexTemplateItems([]TemplateItem{
+		{Category: "Barcode match", Barcode: "000123", Article: "ARTICLE-B", Name: "Product B"},
+		{Category: "Article match", Article: "ARTICLE-A", Name: "Product A"},
+		{Category: "Name match", Name: "Product C"},
+	})
+	mapping := map[string]int{"barcode": 0, "vendor_code": 1, "name": 2}
+
+	cases := []struct {
+		name string
+		row  []string
+		want string
+		ok   bool
+	}{
+		{name: "barcode wins", row: []string{"000123", "ARTICLE-A", "Product C"}, want: "Barcode match", ok: true},
+		{name: "article is fallback after barcode miss", row: []string{"999999", "ARTICLE-A", "Product C"}, want: "Article match", ok: true},
+		{name: "article used when barcode absent", row: []string{"", "ARTICLE-A", "Product C"}, want: "Article match", ok: true},
+		{name: "name is fallback after article miss", row: []string{"", "UNKNOWN", "Product C"}, want: "Name match", ok: true},
+		{name: "name used when stronger identifiers absent", row: []string{"", "", "Product C"}, want: "Name match", ok: true},
+		{name: "name matching ignores case and repeated spaces", row: []string{"", "", "  PRODUCT   C "}, want: "Name match", ok: true},
+		{name: "missing mappings do not default to source column zero", row: []string{"000123"}, ok: false},
+		{name: "no identifier match", row: []string{"999999", "UNKNOWN", "No match"}, ok: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			item, ok := matchTemplateItem(tc.row, mapping, lookup)
+			if ok != tc.ok || (ok && item.Category != tc.want) {
+				t.Fatalf("matchTemplateItem() = (%+v, %v), want category %q and matched=%v", item, ok, tc.want, tc.ok)
+			}
+		})
+	}
+	if _, ok := matchTemplateItem([]string{"000123"}, map[string]int{}, lookup); ok {
+		t.Fatal("an unmapped identifier must not read the first source column")
+	}
+}
+
 func TestTransformWarehouseValueUsesFourConfiguredCases(t *testing.T) {
 	rules := config.StockSettings{
 		ZeroReplacement:           "нет в наличии",
@@ -496,7 +545,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if len(rows[0]) != 28 {
 		t.Fatalf("expected 28 output columns including supplier fields, got %d", len(rows[0]))
 	}
-	if rows[0][0] != "Поставщик" || rows[0][1] != "Срок доставки" || rows[0][2] != "Стоимость доставки" || rows[0][3] != "Название категории" || rows[0][4] != "Название подкотегории" || rows[0][15] != "Новинка" || rows[0][16] != "Дата ближайшей поставки" {
+	if rows[0][0] != "Поставщик" || rows[0][1] != "Срок доставки" || rows[0][2] != "Стоимость доставки" || rows[0][3] != "Название категории" || rows[0][4] != "Название подкатегории" || rows[0][15] != "Новинка" || rows[0][16] != "Дата ближайшей поставки" {
 		t.Fatalf("unexpected fixed supplier columns or target order: A:Q=%q:%q:%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[0][4], rows[0][15], rows[0][16])
 	}
 	if got, _ := out.GetCellValue(outSheet, "A2"); got != "Поставщик тестовый" {
@@ -554,10 +603,13 @@ func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
 	sheet := f.GetSheetName(0)
 	_ = f.SetCellStr(sheet, "A1", "Категория")
 	_ = f.SetCellStr(sheet, "B1", "Наименование")
+	_ = f.SetCellStr(sheet, "C1", "Название подкатегории")
 	_ = f.SetCellStr(sheet, "A2", "Одежда")
 	_ = f.SetCellStr(sheet, "B2", "Товар первый")
+	_ = f.SetCellStr(sheet, "C2", "Верхняя одежда")
 	_ = f.SetCellStr(sheet, "A3", "Одежда")
 	_ = f.SetCellStr(sheet, "B3", "Товар второй")
+	_ = f.SetCellStr(sheet, "C3", "Верхняя одежда")
 	if err := f.SaveAs(sourcePath); err != nil {
 		t.Fatalf("save source: %v", err)
 	}
@@ -581,8 +633,10 @@ func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
 		Mapping: map[string]int{
 			"parentid_name1": 0,
 			"name":           1,
+			"parentid_name2": 2,
 		},
-		CategoryOverrides: map[int]string{3: "Аксессуары"},
+		CategoryOverrides:    map[int]string{3: "Аксессуары"},
+		SubcategoryOverrides: map[int]string{3: "Другая подкатегория"},
 		IncludeLegend:     &includeLegend,
 		OutputPath:        outputPath,
 	})
@@ -618,6 +672,22 @@ func TestConvertCategoryOverrideIsScopedToSourceRow(t *testing.T) {
 	}
 	if got := outRows[2][categoryColumn]; got != "Аксессуары" {
 		t.Fatalf("override not applied to the selected product: got %q", got)
+	}
+	subcategoryColumn := -1
+	for i, header := range outRows[0] {
+		if header == "Название подкатегории" {
+			subcategoryColumn = i
+			break
+		}
+	}
+	if subcategoryColumn < 0 {
+		t.Fatalf("subcategory header not found in %v", outRows[0])
+	}
+	if got := outRows[1][subcategoryColumn]; got != "Верхняя одежда" {
+		t.Fatalf("first product subcategory changed unexpectedly: got %q", got)
+	}
+	if got := outRows[2][subcategoryColumn]; got != "Другая подкатегория" {
+		t.Fatalf("subcategory override not applied to the selected product: got %q", got)
 	}
 }
 

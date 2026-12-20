@@ -90,6 +90,7 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/inspect", s.handleInspect)
 	mux.HandleFunc("/api/template", s.handleTemplate)
+	mux.HandleFunc("/api/templates", s.handleSupplierTemplates)
 	mux.HandleFunc("/api/template/import", s.handleTemplateImport)
 	mux.HandleFunc("/api/categories", s.handleCategories)
 	mux.HandleFunc("/api/convert", s.handleConvert)
@@ -237,13 +238,12 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg.Settings.Mail.Password = protectedPassword
 		}
-		conflicts := cfg.AliasConflicts()
 		saveErr := config.Save(s.cfgPath, cfg)
 		s.cfg = cfg
 		responseConfig := publicConfig(cfg)
 		s.mu.Unlock()
 
-		resp := map[string]any{"ok": true, "config": responseConfig, "alias_conflicts": conflicts}
+		resp := map[string]any{"ok": true, "config": responseConfig}
 		if saveErr != nil {
 			resp["warning"] = "Настройки применены, но не сохранены на диск: " + saveErr.Error()
 		}
@@ -395,6 +395,7 @@ type convertRequest struct {
 	IncludeLegend              *bool             `json:"include_legend"`
 	CategoryReplacements       map[string]string `json:"category_replacements"`
 	CategoryOverrides          map[int]string    `json:"category_overrides"`
+	SubcategoryOverrides       map[int]string    `json:"subcategory_overrides"`
 	MinimumQuantityOverrides   map[int]string    `json:"minimum_quantity_overrides"`
 	TemplateMode               bool              `json:"template_mode"`
 }
@@ -437,20 +438,22 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var templateCategories map[string]string
+	var templateItems []converter.TemplateItem
 	if req.TemplateMode {
-		items, err := s.readTemplate()
+		savedTemplate, err := s.readSupplierTemplate(cfg.SelectedSupplier)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось загрузить шаблон: " + err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось загрузить шаблон поставщика: " + err.Error()})
 			return
 		}
-		if len(items) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Режим шаблона включён, но шаблон пуст. Сначала загрузите или заполните шаблон."})
+		if len(savedTemplate.Items) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Для выбранного поставщика нет сохранённого шаблона. Сначала создайте его."})
 			return
 		}
-		templateCategories = make(map[string]string, len(items))
-		for _, item := range items {
-			templateCategories[item.Barcode] = item.Category
+		templateItems = make([]converter.TemplateItem, 0, len(savedTemplate.Items))
+		for _, item := range savedTemplate.Items {
+			templateItems = append(templateItems, converter.TemplateItem{
+				Category: item.Category, Subcategory: item.Subcategory, Barcode: item.Barcode, Article: item.Article, Name: item.Name,
+			})
 		}
 	}
 
@@ -491,9 +494,10 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		IncludeLegend:              req.IncludeLegend,
 		CategoryReplacements:       req.CategoryReplacements,
 		CategoryOverrides:          req.CategoryOverrides,
+		SubcategoryOverrides:       req.SubcategoryOverrides,
 		MinimumQuantityOverrides:   req.MinimumQuantityOverrides,
 		TemplateMode:               req.TemplateMode,
-		TemplateCategories:         templateCategories,
+		TemplateItems:              templateItems,
 	})
 	if err != nil {
 		_ = os.Remove(outPath)

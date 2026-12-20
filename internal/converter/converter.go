@@ -56,6 +56,14 @@ type InspectResult struct {
 }
 
 // ConvertRequest is the input for conversion.
+type TemplateItem struct {
+	Category    string `json:"category"`
+	Subcategory string `json:"subcategory,omitempty"`
+	Barcode     string `json:"barcode,omitempty"`
+	Article     string `json:"article,omitempty"`
+	Name        string `json:"name,omitempty"`
+}
+
 type ConvertRequest struct {
 	SourcePath                 string            `json:"source_path"`
 	HeaderRow                  int               `json:"header_row"`
@@ -66,9 +74,11 @@ type ConvertRequest struct {
 	IncludeLegend              *bool             `json:"include_legend"`        // nil = use config default
 	CategoryReplacements       map[string]string `json:"category_replacements"` // old value -> new value (legacy, applied to parentid_name1)
 	CategoryOverrides          map[int]string    `json:"category_overrides"` // worksheet row number -> category (applied to one product)
+	SubcategoryOverrides       map[int]string    `json:"subcategory_overrides,omitempty"`
 	MinimumQuantityOverrides   map[int]string    `json:"minimum_quantity_overrides"` // worksheet row number -> minimum quantity
 	TemplateMode               bool              `json:"template_mode"`
-	TemplateCategories         map[string]string `json:"template_categories,omitempty"` // barcode -> category; also filters rows when TemplateMode is enabled
+	TemplateCategories         map[string]string `json:"template_categories,omitempty"` // legacy barcode -> category
+	TemplateItems              []TemplateItem    `json:"template_items,omitempty"`
 }
 
 // ConvertResult is the outcome of conversion.
@@ -89,14 +99,6 @@ func Inspect(sourcePath string, cfg config.Config, headerRow int, sheetName stri
 // InspectForSupplier applies the saved source-column profile after auto-mapping.
 func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, sheetName, supplierName string) (*InspectResult, error) {
 	profile := cfg.SupplierImportProfileFor(supplierName)
-	if len(profile.Aliases) > 0 {
-		cfg.Columns = append([]config.Column(nil), cfg.Columns...)
-		for i := range cfg.Columns {
-			if aliases, exists := profile.Aliases[cfg.Columns[i].Key]; exists {
-				cfg.Columns[i].Aliases = append([]string(nil), aliases...)
-			}
-		}
-	}
 	if headerRow < 1 && profile.HeaderRow > 0 {
 		headerRow = profile.HeaderRow
 	}
@@ -619,21 +621,56 @@ func resolveSupplierColumnRefs(refs []config.SupplierSourceColumn, sourceCols []
 }
 
 func targetMatches(t config.Column, normalizedSourceHeader string) bool {
-	// match against key
-	if config.NormalizeAlias(t.Key) == normalizedSourceHeader {
-		return true
+	// Import mapping is deliberately exact: only the target key or displayed
+	// field name can auto-match a source header. Synonyms remain available only
+	// for category-value normalization, not for choosing source columns.
+	return config.NormalizeHeader(t.Key) == normalizedSourceHeader || config.NormalizeHeader(t.Name) == normalizedSourceHeader
+}
+
+func templateLookupKey(kind, value string) string {
+	value = strings.TrimSpace(value)
+	if kind != "barcode" {
+		value = strings.ReplaceAll(value, "ё", "е")
+		value = strings.ReplaceAll(value, "Ё", "Е")
+		value = strings.Join(strings.Fields(value), " ")
 	}
-	// match against display name
-	if config.NormalizeAlias(t.Name) == normalizedSourceHeader {
-		return true
-	}
-	// match against aliases
-	for _, a := range t.Aliases {
-		if config.NormalizeAlias(a) == normalizedSourceHeader {
-			return true
+	return kind + ":" + strings.ToLower(value)
+}
+
+func indexTemplateItems(items []TemplateItem) map[string]TemplateItem {
+	lookup := make(map[string]TemplateItem, len(items)*3)
+	for _, item := range items {
+		if value := strings.TrimSpace(item.Barcode); value != "" {
+			lookup[templateLookupKey("barcode", value)] = item
+		}
+		if value := strings.TrimSpace(item.Article); value != "" {
+			lookup[templateLookupKey("article", value)] = item
+		}
+		if value := strings.TrimSpace(item.Name); value != "" {
+			lookup[templateLookupKey("name", value)] = item
 		}
 	}
-	return false
+	return lookup
+}
+
+func matchTemplateItem(row []string, mapping map[string]int, lookup map[string]TemplateItem) (TemplateItem, bool) {
+	for _, candidate := range []struct {
+		column string
+		kind   string
+	}{{"barcode", "barcode"}, {"vendor_code", "article"}, {"name", "name"}} {
+		index, mapped := mapping[candidate.column]
+		if !mapped || index < 0 || index >= len(row) {
+			continue
+		}
+		value := strings.TrimSpace(row[index])
+		if value == "" {
+			continue
+		}
+		if item, ok := lookup[templateLookupKey(candidate.kind, value)]; ok {
+			return item, true
+		}
+	}
+	return TemplateItem{}, false
 }
 
 const (
@@ -935,18 +972,16 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		noveltySourceIndex = sourceColumnForTarget(noveltyColumnKey, cfg, sourceCols, req.Mapping)
 	}
 
-	barcodeSourceIndex := -1
 	if req.TemplateMode {
-		if len(req.TemplateCategories) == 0 {
+		if len(req.TemplateItems) == 0 && len(req.TemplateCategories) == 0 {
 			return nil, fmt.Errorf("template mode is enabled but the template is empty")
 		}
-		if index, ok := finalMapping["barcode"]; ok && index >= 0 {
-			barcodeSourceIndex = index
-		} else {
-			barcodeSourceIndex = sourceColumnForTarget("barcode", cfg, sourceCols, req.Mapping)
+		isMapped := func(key string) bool {
+			index, exists := finalMapping[key]
+			return exists && index >= 0
 		}
-		if barcodeSourceIndex < 0 {
-			return nil, fmt.Errorf("barcode column is not mapped; template matching requires a barcode column")
+		if !isMapped("barcode") && !isMapped("vendor_code") && !isMapped("name") {
+			return nil, fmt.Errorf("template matching requires at least one mapped identifier: barcode, article, or name")
 		}
 	}
 
@@ -1011,20 +1046,26 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	rowsConverted := 0
 	warnings := []string{}
 	exportTime := time.Now()
+	templateIndex := indexTemplateItems(req.TemplateItems)
 	for i := headerRow; i < len(rows); i++ {
 		srcRow := rows[i]
 		if !rowHasContent(srcRow) {
 			continue
 		}
 		templateCategory := ""
+		templateSubcategory := ""
 		if req.TemplateMode {
-			barcode := ""
-			if barcodeSourceIndex >= 0 && barcodeSourceIndex < len(srcRow) {
-				barcode = strings.TrimSpace(srcRow[barcodeSourceIndex])
+			templateItem, matched := matchTemplateItem(srcRow, finalMapping, templateIndex)
+			if !matched {
+				barcodeIndex := finalMapping["barcode"]
+				if barcodeIndex >= 0 && barcodeIndex < len(srcRow) {
+					templateCategory, matched = req.TemplateCategories[strings.TrimSpace(srcRow[barcodeIndex])]
+				}
+			} else {
+				templateCategory = templateItem.Category
+				templateSubcategory = templateItem.Subcategory
 			}
-			var matched bool
-			templateCategory, matched = req.TemplateCategories[barcode]
-			if barcode == "" || !matched {
+			if !matched {
 				continue
 			}
 		}
@@ -1049,7 +1090,8 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				}
 			} else if ok && srcIdx >= 0 && srcIdx < len(srcRow) {
 				val = srcRow[srcIdx]
-			} else if t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "" {
+			} else if (t.Key != "parentid_name1" || !req.TemplateMode || templateCategory == "") &&
+				(t.Key != "parentid_name2" || !req.TemplateMode || templateSubcategory == "") {
 				continue
 			}
 			// A manual per-row edit is explicit; otherwise the template category
@@ -1068,6 +1110,15 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 						}
 					}
 					val = replaceCategoryAlias(val, cfg.CategoryMappings)
+				}
+			}
+			if t.Key == "parentid_name2" {
+				if replacement, ok := req.SubcategoryOverrides[i+1]; ok {
+					val = replacement
+				} else if req.TemplateMode && templateSubcategory != "" {
+					val = templateSubcategory
+				} else {
+					val = replaceCategoryAlias(val, cfg.SubcategoryMappings)
 				}
 			}
 			if t.Key == "warehouse_all" {

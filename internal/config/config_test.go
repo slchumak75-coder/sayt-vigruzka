@@ -31,6 +31,45 @@ func TestNormalizeCategoryMappings(t *testing.T) {
 	}
 }
 
+func TestNormalizeCorrectsLegacySubcategoryLabelTypo(t *testing.T) {
+	cfg := Config{Columns: []Column{{Order: 2, Key: subcategoryColumnKey, Name: "Название подкотегории"}}}
+	cfg.Normalize()
+	for _, column := range cfg.Columns {
+		if column.Key == subcategoryColumnKey {
+			if column.Name != "Название подкатегории" {
+				t.Fatalf("subcategory label = %q, want corrected spelling", column.Name)
+			}
+			return
+		}
+	}
+	t.Fatal("subcategory column was removed during normalization")
+}
+
+func TestNormalizeSupplierCategoryMappings(t *testing.T) {
+	cfg := Config{
+		Suppliers: []string{"Поставщик А"},
+		SupplierCategoryMappings: map[string][]SupplierCategoryMapping{
+			" поставщик а ": {
+				{Category: " Освещение ", Subcategories: []string{" Люстры ", "Люстры", "Бра", ""}},
+				{Category: "освещение", Subcategories: []string{"Дубликат категории"}},
+				{Category: ""},
+			},
+			"Удалённый поставщик": {{Category: "Не сохранять"}},
+		},
+	}
+	cfg.Normalize()
+	mappings := cfg.SupplierCategoryMappings["Поставщик А"]
+	if len(mappings) != 1 || mappings[0].Category != "Освещение" {
+		t.Fatalf("normalized supplier categories = %#v, want one canonical category", mappings)
+	}
+	if len(mappings[0].Subcategories) != 2 || mappings[0].Subcategories[0] != "Люстры" || mappings[0].Subcategories[1] != "Бра" {
+		t.Fatalf("normalized supplier subcategories = %#v, want [Люстры Бра]", mappings[0].Subcategories)
+	}
+	if _, exists := cfg.SupplierCategoryMappings["Удалённый поставщик"]; exists {
+		t.Fatal("mapping for a supplier missing from the supplier list was retained")
+	}
+}
+
 func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
 	input := []byte(`{"version":1,"columns":[{"order":1,"key":"name","name":"Наименование","enabled":true}],"settings":{"header_row":1,"include_legend":true,"legend_gap_rows":3,"column_widths":{"name":245},"future_option":{"enabled":true,"mode":"compact"}}}`)
 
@@ -54,6 +93,39 @@ func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
 	}
 	if _, ok := roundTrip.Settings["column_widths"]; !ok {
 		t.Fatalf("column widths were not saved: %s", encoded)
+	}
+}
+
+func TestSupplierImportProfilesDropLegacyHeaderAliases(t *testing.T) {
+	input := []byte(`{"suppliers":["Поставщик"],"columns":[{"order":1,"key":"name","name":"Наименование","aliases":["Имя товара"]}],"supplier_import_profiles":{"Поставщик":{"header_row":1,"aliases":{"name":["Имя товара"]},"columns":{"name":[{"index":0,"header":"Наименование"}]}}}}`)
+	var cfg Config
+	if err := json.Unmarshal(input, &cfg); err != nil {
+		t.Fatalf("decode legacy supplier profile: %v", err)
+	}
+	cfg.Normalize()
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("encode normalized supplier profile: %v", err)
+	}
+	var roundTrip struct {
+		Profiles map[string]map[string]json.RawMessage `json:"supplier_import_profiles"`
+		Columns  []map[string]json.RawMessage           `json:"columns"`
+	}
+	if err := json.Unmarshal(encoded, &roundTrip); err != nil {
+		t.Fatalf("decode normalized profile: %v", err)
+	}
+	profile := roundTrip.Profiles["Поставщик"]
+	if _, exists := profile["aliases"]; exists {
+		t.Fatalf("legacy header aliases were retained: %s", encoded)
+	}
+	if _, exists := profile["columns"]; !exists {
+		t.Fatalf("explicit source-column selection was lost: %s", encoded)
+	}
+	if len(roundTrip.Columns) != 1 {
+		t.Fatalf("column settings were lost: %s", encoded)
+	}
+	if _, exists := roundTrip.Columns[0]["aliases"]; exists {
+		t.Fatalf("legacy column header aliases were retained: %s", encoded)
 	}
 }
 
@@ -104,7 +176,7 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 	cfg.SupplierImportProfiles = map[string]SupplierImportProfile{
 		"ПОСТАВЩИК А": {HeaderRow: 2, SheetName: "Товары", Columns: map[string][]SupplierSourceColumn{
 			"description_short": {{Index: 3, Header: "Материал"}, {Index: 5, Header: "Размер"}},
-		}, Aliases: map[string][]string{"name": {"Имя товара", "Наименование поставщика"}}},
+		}},
 	}
 	cfg.Normalize()
 
@@ -137,7 +209,7 @@ func TestStockAndSupplierSettingsRoundTripAndNormalize(t *testing.T) {
 		t.Fatalf("per-supplier export settings did not survive round trip: %+v", loaded.SupplierSettings)
 	}
 	profile := loaded.SupplierImportProfileFor("поставщик а")
-	if profile.HeaderRow != 2 || profile.SheetName != "Товары" || len(profile.Columns["description_short"]) != 2 || profile.Columns["description_short"][1].Index != 5 || len(profile.Aliases["name"]) != 2 {
+	if profile.HeaderRow != 2 || profile.SheetName != "Товары" || len(profile.Columns["description_short"]) != 2 || profile.Columns["description_short"][1].Index != 5 {
 		t.Fatalf("supplier import profile did not survive normalization/round trip: %+v", profile)
 	}
 }
@@ -151,8 +223,8 @@ func TestDefaultConfigIncludesSubcategoryAndPlacesNoveltyAtPosition13(t *testing
 	if columns[0].Key != "parentid_name1" || columns[0].Name != "Название категории" || columns[0].Order != 1 {
 		t.Fatalf("expected Название категории at position 1, got %+v", columns[0])
 	}
-	if columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкотегории" || columns[1].Order != 2 {
-		t.Fatalf("expected Название подкотегории at position 2, got %+v", columns[1])
+	if columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкатегории" || columns[1].Order != 2 {
+		t.Fatalf("expected Название подкатегории at position 2, got %+v", columns[1])
 	}
 	if columns[12].Key != noveltyColumnKey || columns[12].Name != "Новинка" || columns[12].Order != 13 {
 		t.Fatalf("expected Новинка at position 13, got %+v", columns[12])
@@ -302,7 +374,7 @@ func TestEnsureExistsMigratesSubcategoryAfterCategoryAndPersists(t *testing.T) {
 	if len(columns) != 25 {
 		t.Fatalf("expected migrated config to have 25 columns, got %d", len(columns))
 	}
-	if columns[0].Key != "parentid_name1" || columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкотегории" || columns[1].Order != 2 {
+	if columns[0].Key != "parentid_name1" || columns[1].Key != subcategoryColumnKey || columns[1].Name != "Название подкатегории" || columns[1].Order != 2 {
 		t.Fatalf("subcategory was not inserted directly after category: %+v", columns[:2])
 	}
 	if columns[12].Key != noveltyColumnKey || columns[12].Order != 13 {

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/config"
 	"github.com/slchumak75-coder/sayt-vigruzka/internal/converter"
@@ -15,9 +18,22 @@ import (
 )
 
 type templateItem struct {
-	Category string `json:"category"`
-	Barcode  string `json:"barcode"`
-	Article  string `json:"article"`
+	Category    string `json:"category"`
+	Subcategory string `json:"subcategory,omitempty"`
+	Barcode     string `json:"barcode,omitempty"`
+	Article     string `json:"article,omitempty"`
+	Name        string `json:"name,omitempty"`
+}
+
+type supplierTemplate struct {
+	Supplier string         `json:"supplier"`
+	Date     string         `json:"date"`
+	Items    []templateItem `json:"items"`
+}
+
+type supplierTemplateFile struct {
+	Version   int                `json:"version"`
+	Templates []supplierTemplate `json:"templates"`
 }
 
 type templateFile struct {
@@ -38,6 +54,132 @@ func (s *Server) templatePaths() (string, string) {
 		cleanDirectory = absoluteDirectory
 	}
 	return filepath.Join(cleanDirectory, "template.json"), legacyPath
+}
+
+func (s *Server) supplierTemplatesPath() string {
+	path, _ := s.templatePaths()
+	return filepath.Join(filepath.Dir(path), "supplier-templates.json")
+}
+
+func supplierTemplateWorkbookName(supplier string) string {
+	hash := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(supplier))))
+	return "supplier-template-" + hex.EncodeToString(hash[:8]) + ".xlsx"
+}
+
+func readSupplierTemplateFile(path string) (supplierTemplateFile, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return supplierTemplateFile{Version: 1, Templates: []supplierTemplate{}}, nil
+	}
+	if err != nil {
+		return supplierTemplateFile{}, fmt.Errorf("read supplier templates: %w", err)
+	}
+	var saved supplierTemplateFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return supplierTemplateFile{}, fmt.Errorf("parse supplier templates: %w", err)
+	}
+	if saved.Templates == nil {
+		saved.Templates = []supplierTemplate{}
+	}
+	for i := range saved.Templates {
+		items, err := normalizeTemplateItems(saved.Templates[i].Items)
+		if err != nil {
+			return supplierTemplateFile{}, err
+		}
+		saved.Templates[i].Items = items
+		saved.Templates[i].Supplier = strings.TrimSpace(saved.Templates[i].Supplier)
+		saved.Templates[i].Date = strings.TrimSpace(saved.Templates[i].Date)
+	}
+	return saved, nil
+}
+
+func (s *Server) readSupplierTemplate(supplier string) (supplierTemplate, error) {
+	supplier = strings.TrimSpace(supplier)
+	if supplier == "" {
+		return supplierTemplate{}, nil
+	}
+	s.templateMu.Lock()
+	defer s.templateMu.Unlock()
+	path := s.supplierTemplatesPath()
+	saved, err := readSupplierTemplateFile(path)
+	if err != nil {
+		return supplierTemplate{}, err
+	}
+	for _, item := range saved.Templates {
+		if strings.EqualFold(item.Supplier, supplier) {
+			return item, nil
+		}
+	}
+	// Migrate the previous single-template file lazily to the first supplier
+	// that opens it; keep the old file untouched for rollback compatibility.
+	legacyPath, _ := s.templatePaths()
+	legacyData, readErr := os.ReadFile(legacyPath)
+	if readErr == nil {
+		var legacy templateFile
+		if json.Unmarshal(legacyData, &legacy) == nil && len(legacy.Items) > 0 {
+			items, normalizeErr := normalizeTemplateItems(legacy.Items)
+			if normalizeErr != nil {
+				return supplierTemplate{}, normalizeErr
+			}
+			return supplierTemplate{Supplier: supplier, Items: items}, nil
+		}
+	}
+	return supplierTemplate{Supplier: supplier, Items: []templateItem{}}, nil
+}
+
+func (s *Server) saveSupplierTemplate(template supplierTemplate) error {
+	template.Supplier = strings.TrimSpace(template.Supplier)
+	template.Date = strings.TrimSpace(template.Date)
+	if template.Supplier == "" {
+		return errors.New("не указано название поставщика для шаблона")
+	}
+	if _, err := time.Parse("2006-01-02", template.Date); err != nil {
+		return errors.New("дата шаблона должна быть указана в формате ГГГГ-ММ-ДД")
+	}
+	items, err := normalizeTemplateItems(template.Items)
+	if err != nil {
+		return err
+	}
+	template.Items = items
+
+	s.templateMu.Lock()
+	defer s.templateMu.Unlock()
+	path := s.supplierTemplatesPath()
+	saved, err := readSupplierTemplateFile(path)
+	if err != nil {
+		return err
+	}
+	replaced := false
+	for i := range saved.Templates {
+		if strings.EqualFold(saved.Templates[i].Supplier, template.Supplier) {
+			saved.Templates[i] = template
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		saved.Templates = append(saved.Templates, template)
+	}
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode supplier templates: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create template directory: %w", err)
+	}
+	tmp := path + "." + randomID() + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("write supplier templates: %w", err)
+	}
+	if err := replaceTemplateFile(tmp, path); err != nil {
+		return fmt.Errorf("replace supplier templates: %w", err)
+	}
+	workbookPath := filepath.Join(filepath.Dir(path), supplierTemplateWorkbookName(template.Supplier))
+	if err := writeTemplateWorkbook(workbookPath, template.Items); err != nil {
+		return fmt.Errorf("write supplier Excel template: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) readTemplate() ([]templateItem, error) {
@@ -127,7 +269,7 @@ func writeTemplateWorkbook(path string, items []templateItem) error {
 
 	workbook := excelize.NewFile()
 	sheet := workbook.GetSheetList()[0]
-	headers := []string{"Название категории", "Штрихкод", "Артикул"}
+	headers := []string{"Название категории", "Штрихкод", "Артикул", "Название подкатегории", "Наименование"}
 	for col, value := range headers {
 		cell, err := excelize.CoordinatesToCellName(col+1, 1)
 		if err != nil {
@@ -140,7 +282,7 @@ func writeTemplateWorkbook(path string, items []templateItem) error {
 		}
 	}
 	for row, item := range items {
-		values := []string{item.Category, item.Barcode, item.Article}
+		values := []string{item.Category, item.Barcode, item.Article, item.Subcategory, item.Name}
 		for col, value := range values {
 			cell, err := excelize.CoordinatesToCellName(col+1, row+2)
 			if err != nil {
@@ -186,24 +328,106 @@ func replaceTemplateFile(tmp, path string) error {
 
 func normalizeTemplateItems(items []templateItem) ([]templateItem, error) {
 	out := make([]templateItem, 0, len(items))
-	byBarcode := make(map[string]templateItem, len(items))
+	seen := make(map[string]templateItem, len(items)*3)
 	for _, item := range items {
 		item.Category = strings.TrimSpace(item.Category)
+		item.Subcategory = strings.TrimSpace(item.Subcategory)
 		item.Barcode = strings.TrimSpace(item.Barcode)
 		item.Article = strings.TrimSpace(item.Article)
-		if item.Barcode == "" {
+		item.Name = strings.TrimSpace(item.Name)
+		keys := templateItemKeys(item)
+		if len(keys) == 0 {
 			continue
 		}
-		if previous, exists := byBarcode[item.Barcode]; exists {
-			if previous.Category != item.Category || previous.Article != item.Article {
-				return nil, fmt.Errorf("штрихкод %q встречается в шаблоне с разными значениями", item.Barcode)
+		duplicate := false
+		newIdentifier := false
+		for _, key := range keys {
+			if previous, exists := seen[key]; exists {
+				duplicate = true
+				if previous.Category != item.Category || previous.Subcategory != item.Subcategory {
+					return nil, fmt.Errorf("идентификатор %q встречается в шаблоне с разными категориями", strings.TrimPrefix(key, "barcode:"))
+				}
+			} else {
+				newIdentifier = true
 			}
+		}
+		if duplicate && !newIdentifier {
 			continue
 		}
-		byBarcode[item.Barcode] = item
+		for _, key := range keys {
+			seen[key] = item
+		}
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+func templateItemKeys(item templateItem) []string {
+	keys := make([]string, 0, 3)
+	if item.Barcode != "" {
+		keys = append(keys, "barcode:"+strings.ToLower(item.Barcode))
+	}
+	if item.Article != "" {
+		keys = append(keys, templateIdentifierKey("article", item.Article))
+	}
+	if item.Name != "" {
+		keys = append(keys, templateIdentifierKey("name", item.Name))
+	}
+	return keys
+}
+
+func templateIdentifierKey(kind, value string) string {
+	value = strings.TrimSpace(value)
+	if kind != "barcode" {
+		value = strings.ReplaceAll(value, "ё", "е")
+		value = strings.ReplaceAll(value, "Ё", "Е")
+		value = strings.Join(strings.Fields(value), " ")
+	}
+	return kind + ":" + strings.ToLower(value)
+}
+
+func (s *Server) handleSupplierTemplates(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		supplier := strings.TrimSpace(r.URL.Query().Get("supplier"))
+		if supplier == "" {
+			s.mu.Lock()
+			supplier = strings.TrimSpace(s.cfg.SelectedSupplier)
+			s.mu.Unlock()
+		}
+		template, err := s.readSupplierTemplate(supplier)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"template": template})
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
+		var template supplierTemplate
+		if err := json.NewDecoder(r.Body).Decode(&template); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный шаблон: " + err.Error()})
+			return
+		}
+		template.Supplier = strings.TrimSpace(template.Supplier)
+		template.Date = strings.TrimSpace(template.Date)
+		if _, err := time.Parse("2006-01-02", template.Date); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Дата шаблона должна быть указана в формате ГГГГ-ММ-ДД"})
+			return
+		}
+		items, err := normalizeTemplateItems(template.Items)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		template.Items = items
+		if err := s.saveSupplierTemplate(template); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "template": template})
+	default:
+		methodNotAllowed(w)
+	}
 }
 
 func (s *Server) handleTemplate(w http.ResponseWriter, r *http.Request) {
@@ -279,33 +503,37 @@ func (s *Server) handleTemplateImport(w http.ResponseWriter, r *http.Request) {
 	for _, item := range result.Mapping {
 		mapping[item.TargetKey] = item.SourceIndex
 	}
-	required := []struct {
-		key   string
-		label string
-	}{
-		{key: "parentid_name1", label: "Название категории"},
-		{key: "barcode", label: "Штрихкод"},
-		{key: "vendor_code", label: "Артикул"},
-	}
-	for _, column := range required {
-		index, ok := mapping[column.key]
+	columnIndex := func(key string) int {
+		index, ok := mapping[key]
 		if !ok || index < 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне не найден столбец «" + column.label + "»"})
-			return
+			return -1
 		}
+		return index
+	}
+	if columnIndex("barcode") < 0 && columnIndex("vendor_code") < 0 && columnIndex("name") < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне должен быть хотя бы один идентификатор: штрихкод, артикул или наименование"})
+		return
+	}
+	supplier := strings.TrimSpace(r.FormValue("supplier"))
+	date := strings.TrimSpace(r.FormValue("date"))
+	if supplier == "" || date == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Перед импортом укажите поставщика и дату шаблона"})
+		return
 	}
 
 	items := make([]templateItem, 0, result.Source.TotalRows)
 	for _, row := range result.Source.PreviewRows {
-		barcode := cellValue(row, mapping["barcode"])
-		if strings.TrimSpace(barcode) == "" {
+		item := templateItem{
+			Category:    cellValue(row, columnIndex("parentid_name1")),
+			Subcategory: cellValue(row, columnIndex("parentid_name2")),
+			Barcode:     cellValue(row, columnIndex("barcode")),
+			Article:     cellValue(row, columnIndex("vendor_code")),
+			Name:        cellValue(row, columnIndex("name")),
+		}
+		if strings.TrimSpace(item.Category+item.Subcategory+item.Barcode+item.Article+item.Name) == "" {
 			continue
 		}
-		items = append(items, templateItem{
-			Category: cellValue(row, mapping["parentid_name1"]),
-			Barcode:  barcode,
-			Article:  cellValue(row, mapping["vendor_code"]),
-		})
+		items = append(items, item)
 	}
 	items, err = normalizeTemplateItems(items)
 	if err != nil {
@@ -313,14 +541,15 @@ func (s *Server) handleTemplateImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(items) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне нет строк со штрихкодом"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне нет строк с идентификаторами товара"})
 		return
 	}
-	if err := s.saveTemplate(items); err != nil {
+	template := supplierTemplate{Supplier: supplier, Date: date, Items: items}
+	if err := s.saveSupplierTemplate(template); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось сохранить шаблон: " + err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "template": template})
 }
 
 func cellValue(row []string, index int) string {

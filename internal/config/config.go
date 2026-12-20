@@ -16,7 +16,6 @@ type Column struct {
 	Order   int      `json:"order"`   // Порядковый номер (позиция) столбца в таблице/выгрузке
 	Key     string   `json:"key"`     // Внутренний ключ (используется для сопоставления)
 	Name    string   `json:"name"`    // Человекочитаемое название (заголовок в таблице и в выгрузке)
-	Aliases []string `json:"aliases"` // Синонимы/варианты названий в исходных файлах
 	Enabled bool     `json:"enabled"` // Включён ли столбец в маппинге/таблице (legacy)
 	Export  *bool    `json:"export,omitempty"` // Включён ли столбец в выгрузку; nil = по умолчанию true
 }
@@ -110,6 +109,11 @@ type CategoryMapping struct {
 	Aliases []string `json:"aliases"`
 }
 
+type SupplierCategoryMapping struct {
+	Category      string   `json:"category"`
+	Subcategories []string `json:"subcategories,omitempty"`
+}
+
 // StockSettings contains the four replacement rules for the incoming
 // warehouse_all value. Empty replacement text means "keep the source value".
 type StockSettings struct {
@@ -155,7 +159,6 @@ type SupplierImportProfile struct {
 	HeaderRow int                               `json:"header_row,omitempty"`
 	SheetName string                            `json:"sheet_name,omitempty"`
 	Columns   map[string][]SupplierSourceColumn `json:"columns,omitempty"`
-	Aliases   map[string][]string               `json:"aliases,omitempty"`
 }
 
 type SupplierSourceColumn struct {
@@ -167,8 +170,10 @@ type SupplierSourceColumn struct {
 type Config struct {
 	Version          int               `json:"version"`
 	Columns          []Column          `json:"columns"`
-	CategoryMappings []CategoryMapping `json:"category_mappings,omitempty"`
-	StockSettings    StockSettings     `json:"stock_settings,omitempty"`
+	CategoryMappings           []CategoryMapping                     `json:"category_mappings,omitempty"`
+	SubcategoryMappings        []CategoryMapping                     `json:"subcategory_mappings,omitempty"`
+	SupplierCategoryMappings   map[string][]SupplierCategoryMapping  `json:"supplier_category_mappings,omitempty"`
+	StockSettings              StockSettings                         `json:"stock_settings,omitempty"`
 	Suppliers        []string                          `json:"suppliers,omitempty"`
 	SelectedSupplier string                            `json:"selected_supplier,omitempty"`
 	SupplierSettings       map[string]SupplierExportSettings `json:"supplier_settings,omitempty"`
@@ -201,31 +206,31 @@ func DefaultConfig() Config {
 			},
 		},
 		Columns: []Column{
-			{Order: 1, Key: "parentid_name1", Name: "Название категории", Enabled: true, Aliases: []string{"parentid_name1", "категория", "название категории", "раздел", "группа", "группа товаров", "category", "parent", "parentid", "parent_name"}},
-			{Order: 2, Key: "parentid_name2", Name: "Название подкотегории", Enabled: true, Aliases: []string{"parentid_name2", "название подкотегории", "название подкатегории", "подкотегория", "подкатегория", "подкатегория товара", "subcategory", "sub_category", "parent_name2"}},
-			{Order: 6, Key: "name", Name: "Наименование", Enabled: true, Aliases: []string{"name", "наименование", "название", "название товара", "товар", "номенклатура", "номенклотура", "product", "product_name", "title", "имя", "наименование товара"}},
-			{Order: 4, Key: "vendor_code", Name: "Артикул", Enabled: true, Aliases: []string{"vendor_code", "артикул", "код", "код товара", "sku", "article", "artikul", "vendor code", "partnumber", "part_number", "артикул производителя"}},
-			{Order: 15, Key: "brand", Name: "Бренд", Enabled: true, Aliases: []string{"brand", "бренд", "марка", "торговая марка", "тм", "trademark", "manufacturer_brand"}},
-			{Order: 10, Key: "price", Name: "Розничная цена", Enabled: true, Aliases: []string{"price", "цена", "розничная цена", "розница", "retail_price", "price_retail", "цена розничная"}},
-			{Order: 11, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true, Aliases: []string{"price_recommended", "рекомендованная цена", "рекомендованая цена", "ррц", "recommended_price", "msrp", "цена рекомендованная"}},
-			{Order: 9, Key: "price_wholesale", Name: "Оптовая цена", Enabled: true, Aliases: []string{"price_wholesale", "оптовая цена", "опт", "wholesale_price", "opt", "цена оптовая"}},
-			{Order: 12, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true, Aliases: []string{"warehouse_all", "остаток", "остаток товара", "остаток товара в днях", "наличие", "склад", "stock", "qty", "quantity", "количество"}},
-			{Order: 13, Key: "prop_new", Name: "Новинка", Enabled: true, Aliases: []string{"prop_new", "новинка", "новый товар", "new", "new_item", "new_product", "is_new"}},
-			{Order: 14, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true, Aliases: []string{"delivery", "дата ближайшей поставки", "поставка", "дата поставки", "срок поставки", "delivery_date", "ближайшая поставка"}},
-			{Order: 3, Key: "barcode", Name: "Штрихкод", Enabled: true, Aliases: []string{"barcode", "штрихкод", "штрих код", "штрих-код", "ean", "ean13", "ean-13", "upc", "bar code", "шк"}},
-			{Order: 16, Key: "country", Name: "Страна изготовитель", Enabled: true, Aliases: []string{"country", "страна", "страна изготовитель", "страна происхождения", "страна производитель", "country_of_origin", "origin_country", "страна производства"}},
-			{Order: 19, Key: "description_short", Name: "Краткая характеристика", Enabled: true, Aliases: []string{"description_short", "краткая характеристика", "краткое описание", "короткое описание", "short_description", "short description", "краткое описание товара"}},
-			{Order: 20, Key: "description", Name: "Полная характеристика", Enabled: true, Aliases: []string{"description", "полная характеристика", "описание", "полное описание", "детальное описание", "full_description", "описание товара"}},
-			{Order: 21, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true, Aliases: []string{"prop_warranty", "гарантия", "срок гарантии", "срок гарантии в месяцах", "warranty", "гарантия мес", "гарантийный срок"}},
-			{Order: 8, Key: "prop_quantity_min", Name: "Минимальное количество для продажи", Enabled: true, Aliases: []string{"prop_quantity_min", "минимальное количество", "мин. количество", "минимальное количество для продажи", "min_qty", "moq", "мин количество"}},
-			{Order: 22, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true, Aliases: []string{"prop_length", "длина", "длина товара", "длина товара в метрах", "length", "длина, м"}},
-			{Order: 23, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true, Aliases: []string{"prop_width", "ширина", "ширина товара", "ширина товара в метрах", "width", "ширина, м"}},
-			{Order: 24, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true, Aliases: []string{"prop_height", "высота", "высота товара", "высота товара в метрах", "height", "высота, м"}},
-			{Order: 25, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true, Aliases: []string{"prop_weight_gross", "вес", "вес брутто", "вес брутто в кг", "масса", "weight", "gross_weight", "вес, кг"}},
-			{Order: 7, Key: "prop_unit", Name: "Единица измерения", Enabled: true, Aliases: []string{"prop_unit", "единица измерения", "ед. изм", "ед изм", "единица", "unit", "ед.изм."}},
-			{Order: 17, Key: "prop_manufacturer", Name: "Производитель", Enabled: true, Aliases: []string{"prop_manufacturer", "производитель", "изготовитель", "manufacturer", "завод изготовитель"}},
-			{Order: 18, Key: "prop_importer", Name: "Импортер", Enabled: true, Aliases: []string{"prop_importer", "импортер", "импортёр", "importer", "импортер в рб"}},
-			{Order: 5, Key: "media_img", Name: "Ссылка на картинку", Enabled: true, Aliases: []string{"media_img", "картинка", "изображение", "фото", "ссылка на картинку", "image", "img", "photo", "picture", "media_image", "url картинки", "ссылка на фото"}},
+			{Order: 1, Key: "parentid_name1", Name: "Название категории", Enabled: true},
+			{Order: 2, Key: "parentid_name2", Name: "Название подкатегории", Enabled: true},
+			{Order: 6, Key: "name", Name: "Наименование", Enabled: true},
+			{Order: 4, Key: "vendor_code", Name: "Артикул", Enabled: true},
+			{Order: 15, Key: "brand", Name: "Бренд", Enabled: true},
+			{Order: 10, Key: "price", Name: "Розничная цена", Enabled: true},
+			{Order: 11, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true},
+			{Order: 9, Key: "price_wholesale", Name: "Оптовая цена", Enabled: true},
+			{Order: 12, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true},
+			{Order: 13, Key: "prop_new", Name: "Новинка", Enabled: true},
+			{Order: 14, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true},
+			{Order: 3, Key: "barcode", Name: "Штрихкод", Enabled: true},
+			{Order: 16, Key: "country", Name: "Страна изготовитель", Enabled: true},
+			{Order: 19, Key: "description_short", Name: "Краткая характеристика", Enabled: true},
+			{Order: 20, Key: "description", Name: "Полная характеристика", Enabled: true},
+			{Order: 21, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true},
+			{Order: 8, Key: "prop_quantity_min", Name: "Минимальное количество для продажи", Enabled: true},
+			{Order: 22, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true},
+			{Order: 23, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true},
+			{Order: 24, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true},
+			{Order: 25, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true},
+			{Order: 7, Key: "prop_unit", Name: "Единица измерения", Enabled: true},
+			{Order: 17, Key: "prop_manufacturer", Name: "Производитель", Enabled: true},
+			{Order: 18, Key: "prop_importer", Name: "Импортер", Enabled: true},
+			{Order: 5, Key: "media_img", Name: "Ссылка на картинку", Enabled: true},
 		},
 	}
 }
@@ -251,6 +256,30 @@ func NormalizeHeader(s string) string {
 // NormalizeAlias prepares an alias for comparison.
 func NormalizeAlias(s string) string {
 	return NormalizeHeader(s)
+}
+
+func normalizeCategoryMappings(mappings []CategoryMapping) []CategoryMapping {
+	clean := make([]CategoryMapping, 0, len(mappings))
+	for _, mapping := range mappings {
+		mapping.Name = strings.TrimSpace(mapping.Name)
+		aliases := make([]string, 0, len(mapping.Aliases))
+		seen := map[string]bool{}
+		if normalizedName := NormalizeAlias(mapping.Name); normalizedName != "" {
+			seen[normalizedName] = true
+		}
+		for _, alias := range mapping.Aliases {
+			alias = strings.TrimSpace(alias)
+			normalized := NormalizeAlias(alias)
+			if normalized == "" || seen[normalized] {
+				continue
+			}
+			seen[normalized] = true
+			aliases = append(aliases, alias)
+		}
+		mapping.Aliases = aliases
+		clean = append(clean, mapping)
+	}
+	return clean
 }
 
 // SortedColumns returns enabled columns sorted by Order, then by original index for stability.
@@ -374,46 +403,15 @@ func (c *Config) Normalize() {
 	for i := range c.Columns {
 		c.Columns[i].Key = strings.TrimSpace(c.Columns[i].Key)
 		c.Columns[i].Name = strings.TrimSpace(c.Columns[i].Name)
-		clean := make([]string, 0, len(c.Columns[i].Aliases))
-		seen := map[string]bool{}
-		for _, a := range c.Columns[i].Aliases {
-			a = strings.TrimSpace(a)
-			if a == "" {
-				continue
-			}
-			na := NormalizeAlias(a)
-			if na == "" || seen[na] {
-				continue
-			}
-			seen[na] = true
-			clean = append(clean, a)
+		if strings.EqualFold(c.Columns[i].Key, subcategoryColumnKey) && NormalizeHeader(c.Columns[i].Name) == NormalizeHeader("Название подкотегории") {
+			c.Columns[i].Name = "Название подкатегории"
 		}
-		c.Columns[i].Aliases = clean
 		if c.Columns[i].Order < 1 {
 			c.Columns[i].Order = 1
 		}
 	}
-	cleanCategoryMappings := make([]CategoryMapping, 0, len(c.CategoryMappings))
-	for _, mapping := range c.CategoryMappings {
-		mapping.Name = strings.TrimSpace(mapping.Name)
-		aliases := make([]string, 0, len(mapping.Aliases))
-		seen := map[string]bool{}
-		if normalizedName := NormalizeAlias(mapping.Name); normalizedName != "" {
-			seen[normalizedName] = true
-		}
-		for _, alias := range mapping.Aliases {
-			alias = strings.TrimSpace(alias)
-			normalized := NormalizeAlias(alias)
-			if normalized == "" || seen[normalized] {
-				continue
-			}
-			seen[normalized] = true
-			aliases = append(aliases, alias)
-		}
-		mapping.Aliases = aliases
-		cleanCategoryMappings = append(cleanCategoryMappings, mapping)
-	}
-	c.CategoryMappings = cleanCategoryMappings
+	c.CategoryMappings = normalizeCategoryMappings(c.CategoryMappings)
+	c.SubcategoryMappings = normalizeCategoryMappings(c.SubcategoryMappings)
 
 	c.StockSettings.ZeroReplacement = strings.TrimSpace(c.StockSettings.ZeroReplacement)
 	c.StockSettings.NonZeroReplacement = strings.TrimSpace(c.StockSettings.NonZeroReplacement)
@@ -435,6 +433,43 @@ func (c *Config) Normalize() {
 		cleanSuppliers = append(cleanSuppliers, supplier)
 	}
 	c.Suppliers = cleanSuppliers
+	cleanSupplierCategoryMappings := make(map[string][]SupplierCategoryMapping, len(c.SupplierCategoryMappings))
+	for _, supplier := range c.Suppliers {
+		var mappings []SupplierCategoryMapping
+		for name, candidate := range c.SupplierCategoryMappings {
+			if strings.EqualFold(strings.TrimSpace(name), supplier) {
+				mappings = candidate
+				break
+			}
+		}
+		seenCategories := make(map[string]bool, len(mappings))
+		cleanMappings := make([]SupplierCategoryMapping, 0, len(mappings))
+		for _, mapping := range mappings {
+			mapping.Category = strings.TrimSpace(mapping.Category)
+			categoryKey := NormalizeAlias(mapping.Category)
+			if categoryKey == "" || seenCategories[categoryKey] {
+				continue
+			}
+			seenCategories[categoryKey] = true
+			seenSubcategories := make(map[string]bool, len(mapping.Subcategories))
+			subcategories := make([]string, 0, len(mapping.Subcategories))
+			for _, subcategory := range mapping.Subcategories {
+				subcategory = strings.TrimSpace(subcategory)
+				key := NormalizeAlias(subcategory)
+				if key == "" || seenSubcategories[key] {
+					continue
+				}
+				seenSubcategories[key] = true
+				subcategories = append(subcategories, subcategory)
+			}
+			mapping.Subcategories = subcategories
+			cleanMappings = append(cleanMappings, mapping)
+		}
+		if len(cleanMappings) > 0 {
+			cleanSupplierCategoryMappings[supplier] = cleanMappings
+		}
+	}
+	c.SupplierCategoryMappings = cleanSupplierCategoryMappings
 	c.SelectedSupplier = strings.TrimSpace(c.SelectedSupplier)
 	if c.SelectedSupplier != "" {
 		selected := ""
@@ -518,26 +553,6 @@ func (c *Config) Normalize() {
 			columns[key] = cleanRefs
 		}
 		profile.Columns = columns
-		aliases := make(map[string][]string, len(profile.Aliases))
-		for key, values := range profile.Aliases {
-			key = strings.TrimSpace(key)
-			if key == "" {
-				continue
-			}
-			cleanValues := make([]string, 0, len(values))
-			seenAliases := make(map[string]bool, len(values))
-			for _, value := range values {
-				value = strings.TrimSpace(value)
-				normalized := NormalizeAlias(value)
-				if value == "" || seenAliases[normalized] {
-					continue
-				}
-				seenAliases[normalized] = true
-				cleanValues = append(cleanValues, value)
-			}
-			aliases[key] = cleanValues
-		}
-		profile.Aliases = aliases
 		cleanImportProfiles[supplier] = profile
 	}
 	c.SupplierImportProfiles = cleanImportProfiles
@@ -845,62 +860,4 @@ func EnsureExists(path string) (Config, error) {
 		}
 	}
 	return cfg, nil
-}
-
-// MatchIndex builds a lookup from normalized alias -> column index in cfg.Columns.
-func (c *Config) MatchIndex() map[string]int {
-	idx := map[string]int{}
-	for i, col := range c.Columns {
-		// key itself is a match
-		k := NormalizeAlias(col.Key)
-		if k != "" {
-			idx[k] = i
-		}
-		// display name is a match
-		n := NormalizeAlias(col.Name)
-		if n != "" {
-			idx[n] = i
-		}
-		for _, a := range col.Aliases {
-			na := NormalizeAlias(a)
-			if na == "" {
-				continue
-			}
-			// do not overwrite an existing mapping; first column wins
-			// (but duplicates should be caught by validation in UI)
-			if _, exists := idx[na]; !exists {
-				idx[na] = i
-			}
-		}
-	}
-	return idx
-}
-
-// AliasConflicts returns a map of normalized alias -> list of column keys that claim it.
-// Only aliases that map to more than one column are returned.
-func (c *Config) AliasConflicts() map[string][]string {
-	claims := map[string][]string{}
-	for _, col := range c.Columns {
-		seen := map[string]bool{}
-		add := func(a string) {
-			na := NormalizeAlias(a)
-			if na == "" || seen[na] {
-				return
-			}
-			seen[na] = true
-			claims[na] = append(claims[na], col.Key)
-		}
-		add(col.Key)
-		add(col.Name)
-		for _, a := range col.Aliases {
-			add(a)
-		}
-	}
-	out := map[string][]string{}
-	for k, v := range claims {
-		if len(v) > 1 {
-			out[k] = v
-		}
-	}
-	return out
 }

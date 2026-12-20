@@ -19,395 +19,151 @@
       "order": 1,
       "key": "parentid_name1",
       "name": "Название категории",
-      "enabled": true,
-      "aliases": [
-        "parentid_name1",
-        "категория",
-        "название категории",
-        "раздел",
-        "группа",
-        "группа товаров",
-        "category",
-        "parent",
-        "parentid",
-        "parent_name"
-      ]
+      "enabled": true
     },
     {
       "order": 2,
       "key": "parentid_name2",
-      "name": "Название подкотегории",
-      "enabled": true,
-      "aliases": [
-        "parentid_name2",
-        "название подкотегории",
-        "название подкатегории",
-        "подкотегория",
-        "подкатегория",
-        "подкатегория товара",
-        "subcategory",
-        "sub_category",
-        "parent_name2"
-      ]
+      "name": "Название подкатегории",
+      "enabled": true
     },
     {
       "order": 3,
       "key": "barcode",
       "name": "Штрихкод",
-      "enabled": true,
-      "aliases": [
-        "barcode",
-        "штрихкод",
-        "штрих код",
-        "штрих-код",
-        "ean",
-        "ean13",
-        "ean-13",
-        "upc",
-        "bar code",
-        "шк"
-      ]
+      "enabled": true
     },
     {
       "order": 4,
       "key": "vendor_code",
       "name": "Артикул",
-      "enabled": true,
-      "aliases": [
-        "vendor_code",
-        "артикул",
-        "код",
-        "код товара",
-        "sku",
-        "article",
-        "artikul",
-        "vendor code",
-        "partnumber",
-        "part_number",
-        "артикул производителя"
-      ]
+      "enabled": true
     },
     {
       "order": 5,
       "key": "media_img",
       "name": "Ссылка на картинку",
-      "enabled": true,
-      "aliases": [
-        "media_img",
-        "картинка",
-        "изображение",
-        "фото",
-        "ссылка на картинку",
-        "image",
-        "img",
-        "photo",
-        "picture",
-        "media_image",
-        "url картинки",
-        "ссылка на фото"
-      ]
+      "enabled": true
     },
     {
       "order": 6,
       "key": "name",
       "name": "Наименование",
-      "enabled": true,
-      "aliases": [
-        "name",
-        "наименование",
-        "название",
-        "название товара",
-        "товар",
-        "номенклатура",
-        "номенклотура",
-        "product",
-        "product_name",
-        "title",
-        "имя",
-        "наименование товара"
-      ]
+      "enabled": true
     },
     {
       "order": 7,
       "key": "prop_unit",
       "name": "Единица измерения",
-      "enabled": true,
-      "aliases": [
-        "prop_unit",
-        "единица измерения",
-        "ед. изм",
-        "ед изм",
-        "единица",
-        "unit",
-        "ед.изм."
-      ]
+      "enabled": true
     },
     {
       "order": 8,
       "key": "prop_quantity_min",
       "name": "Минимальное количество для продажи",
-      "enabled": true,
-      "aliases": [
-        "prop_quantity_min",
-        "минимальное количество",
-        "мин. количество",
-        "минимальное количество для продажи",
-        "min_qty",
-        "moq",
-        "мин количество"
-      ]
+      "enabled": true
     },
     {
       "order": 9,
       "key": "price_wholesale",
       "name": "Оптовая цена",
-      "enabled": true,
-      "aliases": [
-        "price_wholesale",
-        "оптовая цена",
-        "опт",
-        "wholesale_price",
-        "opt",
-        "цена оптовая"
-      ]
+      "enabled": true
     },
     {
       "order": 10,
       "key": "price",
       "name": "Розничная цена",
-      "enabled": true,
-      "aliases": [
-        "price",
-        "цена",
-        "розничная цена",
-        "розница",
-        "retail_price",
-        "price_retail",
-        "цена розничная"
-      ]
+      "enabled": true
     },
     {
       "order": 11,
       "key": "price_recommended",
       "name": "Рекомендованная цена",
-      "enabled": true,
-      "aliases": [
-        "price_recommended",
-        "рекомендованная цена",
-        "рекомендованая цена",
-        "ррц",
-        "recommended_price",
-        "msrp",
-        "цена рекомендованная"
-      ]
+      "enabled": true
     },
     {
       "order": 12,
       "key": "warehouse_all",
       "name": "Остаток товара в днях",
-      "enabled": true,
-      "aliases": [
-        "warehouse_all",
-        "остаток",
-        "остаток товара",
-        "остаток товара в днях",
-        "наличие",
-        "склад",
-        "stock",
-        "qty",
-        "quantity",
-        "количество"
-      ]
+      "enabled": true
     },
     {
       "order": 13,
       "key": "prop_new",
       "name": "Новинка",
-      "enabled": true,
-      "aliases": [
-        "prop_new",
-        "новинка",
-        "новый товар",
-        "new",
-        "new_item",
-        "new_product",
-        "is_new"
-      ]
+      "enabled": true
     },
     {
       "order": 14,
       "key": "delivery",
       "name": "Дата ближайшей поставки",
-      "enabled": true,
-      "aliases": [
-        "delivery",
-        "дата ближайшей поставки",
-        "поставка",
-        "дата поставки",
-        "срок поставки",
-        "delivery_date",
-        "ближайшая поставка"
-      ]
+      "enabled": true
     },
     {
       "order": 15,
       "key": "brand",
       "name": "Бренд",
-      "enabled": true,
-      "aliases": [
-        "brand",
-        "бренд",
-        "марка",
-        "торговая марка",
-        "тм",
-        "trademark",
-        "manufacturer_brand"
-      ]
+      "enabled": true
     },
     {
       "order": 16,
       "key": "country",
       "name": "Страна изготовитель",
-      "enabled": true,
-      "aliases": [
-        "country",
-        "страна",
-        "страна изготовитель",
-        "страна происхождения",
-        "страна производитель",
-        "country_of_origin",
-        "origin_country",
-        "страна производства"
-      ]
+      "enabled": true
     },
     {
       "order": 17,
       "key": "prop_manufacturer",
       "name": "Производитель",
-      "enabled": true,
-      "aliases": [
-        "prop_manufacturer",
-        "производитель",
-        "изготовитель",
-        "manufacturer",
-        "завод изготовитель"
-      ]
+      "enabled": true
     },
     {
       "order": 18,
       "key": "prop_importer",
       "name": "Импортер",
-      "enabled": true,
-      "aliases": [
-        "prop_importer",
-        "импортер",
-        "импортёр",
-        "importer",
-        "импортер в рб"
-      ]
+      "enabled": true
     },
     {
       "order": 19,
       "key": "description_short",
       "name": "Краткая характеристика",
-      "enabled": true,
-      "aliases": [
-        "description_short",
-        "краткая характеристика",
-        "краткое описание",
-        "короткое описание",
-        "short_description",
-        "short description",
-        "краткое описание товара"
-      ]
+      "enabled": true
     },
     {
       "order": 20,
       "key": "description",
       "name": "Полная характеристика",
-      "enabled": true,
-      "aliases": [
-        "description",
-        "полная характеристика",
-        "описание",
-        "полное описание",
-        "детальное описание",
-        "full_description",
-        "описание товара"
-      ]
+      "enabled": true
     },
     {
       "order": 21,
       "key": "prop_warranty",
       "name": "Срок гарантии в месяцах",
-      "enabled": true,
-      "aliases": [
-        "prop_warranty",
-        "гарантия",
-        "срок гарантии",
-        "срок гарантии в месяцах",
-        "warranty",
-        "гарантия мес",
-        "гарантийный срок"
-      ]
+      "enabled": true
     },
     {
       "order": 22,
       "key": "prop_length",
       "name": "Длина товара в метрах",
-      "enabled": true,
-      "aliases": [
-        "prop_length",
-        "длина",
-        "длина товара",
-        "длина товара в метрах",
-        "length",
-        "длина, м"
-      ]
+      "enabled": true
     },
     {
       "order": 23,
       "key": "prop_width",
       "name": "Ширина товара в метрах",
-      "enabled": true,
-      "aliases": [
-        "prop_width",
-        "ширина",
-        "ширина товара",
-        "ширина товара в метрах",
-        "width",
-        "ширина, м"
-      ]
+      "enabled": true
     },
     {
       "order": 24,
       "key": "prop_height",
       "name": "Высота товара в метрах",
-      "enabled": true,
-      "aliases": [
-        "prop_height",
-        "высота",
-        "высота товара",
-        "высота товара в метрах",
-        "height",
-        "высота, м"
-      ]
+      "enabled": true
     },
     {
       "order": 25,
       "key": "prop_weight_gross",
       "name": "Вес брутто в кг",
-      "enabled": true,
-      "aliases": [
-        "prop_weight_gross",
-        "вес",
-        "вес брутто",
-        "вес брутто в кг",
-        "масса",
-        "weight",
-        "gross_weight",
-        "вес, кг"
-      ]
+      "enabled": true
     }
   ]
 }
