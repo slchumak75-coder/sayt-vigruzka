@@ -296,6 +296,57 @@
       </section>
     </div>
 
+    <div class="modal-backdrop hidden" id="supplierCategoriesDialog" role="presentation">
+      <section class="mail-settings-dialog supplier-categories-dialog" role="dialog" aria-modal="true" aria-labelledby="supplierCategoriesTitle">
+        <header class="mail-settings-dialog-header">
+          <div>
+            <h2 class="settings-title" id="supplierCategoriesTitle">Категории поставщика</h2>
+            <div class="muted" id="supplierCategoriesSubtitle"></div>
+          </div>
+          <button class="btn btn-ghost btn-small" id="btnCloseSupplierCategories" aria-label="Закрыть">✕</button>
+        </header>
+        <div class="supplier-category-tables">
+          <div class="supplier-category-table-block">
+            <div class="settings-title">Категории</div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <table class="data-table settings-table" id="categorySettingsTable">
+                  <thead><tr>
+                    <th>Название категории</th>
+                    <th>Название категории у поставщика</th>
+                    <th class="col-actions"></th>
+                  </tr></thead>
+                  <tbody id="categorySettingsBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div><button class="btn btn-secondary btn-small" id="btnAddCategoryMapping">Добавить категорию</button></div>
+          </div>
+          <div class="supplier-category-table-block">
+            <div class="settings-title">Подкатегории</div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <table class="data-table settings-table" id="subcategorySettingsTable">
+                  <thead><tr>
+                    <th>Название подкатегории</th>
+                    <th>Название подкатегории у поставщика</th>
+                    <th class="col-actions"></th>
+                  </tr></thead>
+                  <tbody id="subcategorySettingsBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div><button class="btn btn-secondary btn-small" id="btnAddSubcategoryMapping">Добавить подкатегорию</button></div>
+          </div>
+        </div>
+        <datalist id="supplierCategoryValues"></datalist>
+        <datalist id="supplierSubcategoryValues"></datalist>
+        <div class="mail-settings-actions">
+          <button class="btn btn-primary" id="btnDoneSupplierCategories">Готово</button>
+        </div>
+      </section>
+    </div>
+
     <div class="modal-backdrop hidden" id="mailSettingsDialog" role="presentation">
       <section class="mail-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="mailSettingsTitle">
         <header class="mail-settings-dialog-header">

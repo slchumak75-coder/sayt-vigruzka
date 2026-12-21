@@ -1340,3 +1340,13 @@ code {
 .import-field-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .import-field-cell .cell-input-num { width: 64px; flex: 0 0 64px; }
 .import-field-cell .cell-input { min-width: 0; flex: 1 1 auto; }
+.supplier-categories-dialog { width: min(1100px, calc(100vw - 24px)); }
+.supplier-category-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 0 18px; }
+.supplier-category-table-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.supplier-category-table-block .settings-title { margin: 0; }
+.supplier-category-table-block .col-actions { width: 44px; }
+.supplier-category-table-block .cell-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.supplier-categories-dialog .mail-settings-actions { justify-content: flex-end; }
+@media (max-width: 760px) {
+  .supplier-category-tables { grid-template-columns: minmax(0, 1fr); }
+}
