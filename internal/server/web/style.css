@@ -754,11 +754,12 @@ code {
 #exportSettingsTable td:nth-child(3) { width: 140px; text-align: center; }
 #exportSettingsTable th.col-name,
 #exportSettingsTable td:nth-child(2) { width: auto; }
-#tab-categories .settings-layout,
-#tab-stock .settings-layout,
-#tab-suppliers .settings-layout {
+#tab-stock .settings-layout {
   width: min(100%, 1000px);
   margin: 0 auto;
+}
+#tab-suppliers .settings-layout {
+  width: 100%;
 }
 .stock-settings-card {
   padding: 16px;
@@ -791,26 +792,34 @@ code {
 .stock-rule-row .input { width: 100%; min-width: 0; }
 #supplierSettingsTable {
   width: 100%;
-  min-width: 0;
+  min-width: 1120px;
   table-layout: fixed;
 }
 #supplierSettingsTable th,
-#supplierSettingsTable td { min-width: 0; padding: 5px 6px; }
-#supplierSettingsTable .col-supplier-name { width: 15%; }
-#supplierSettingsTable .col-supplier-rule { width: 20%; }
+#supplierSettingsTable td { min-width: 0; padding: 5px 6px; vertical-align: middle; }
+#supplierSettingsTable .col-supplier-name { width: 13%; }
+#supplierSettingsTable .col-supplier-rule { width: 19%; }
 #supplierSettingsTable .col-supplier-unit { width: 9%; }
-#supplierSettingsTable .col-supplier-weight { width: 8%; }
+#supplierSettingsTable .col-supplier-weight { width: 9%; }
 #supplierSettingsTable .col-supplier-select { width: 9%; text-align: center; }
-#supplierSettingsTable .col-supplier-import { width: 10%; text-align: center; }
-#supplierSettingsTable .col-supplier-actions { width: 5%; text-align: center; }
+#supplierSettingsTable .col-supplier-import { width: 18%; text-align: center; }
+#supplierSettingsTable .col-supplier-actions { width: 4%; text-align: center; }
 #supplierSettingsTable .input,
-#supplierSettingsTable .cell-input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding-left: 6px; padding-right: 6px; font-size: 11px; }
+#supplierSettingsTable .cell-input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding-left: 6px; padding-right: 6px; font-size: 12px; }
 .supplier-import-config-btn,
-.supplier-categories-btn { display: block; width: 100%; white-space: normal; font-size: 10px; line-height: 1.15; padding: 4px 2px; }
-.supplier-rule-stack { display: flex; flex-direction: column; gap: 6px; }
-.supplier-setting-control { width: 100%; min-width: 0; font-size: 12px; }
+.supplier-categories-btn,
+.supplier-replacements-btn { display: inline-block; white-space: nowrap; font-size: 11px; padding: 4px 8px; }
+.supplier-tools-cell { white-space: nowrap; }
+.supplier-tools-cell .btn + .btn { margin-left: 4px; }
+.supplier-rule-stack { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 4px; }
+.supplier-setting-control { flex: 1 1 0; width: 100%; min-width: 0; font-size: 12px; }
 .supplier-rule-value.hidden { display: none; }
-.supplier-select-btn { min-width: 0; max-width: 100%; padding-left: 4px; padding-right: 4px; font-size: 10px; white-space: normal; }
+.supplier-select-btn { min-width: 0; max-width: 100%; padding-left: 4px; padding-right: 4px; font-size: 11px; white-space: nowrap; }
+.supplier-replacements-panel { margin-top: 16px; padding: 16px; }
+.replacement-block-toolbar { margin-top: 12px; }
+.replacement-table .col-category-name { width: 40%; }
+.replacement-table .col-category-aliases { width: 60%; }
+.import-source-text { width: 100%; min-width: 220px; box-sizing: border-box; }
 .supplier-selected-row td { background: #f0f6ff; }
 .supplier-badge {
   background: #eaf2ff;
@@ -828,8 +837,6 @@ code {
   width: 100%;
   table-layout: fixed;
 }
-#categorySettingsTable .col-category-name { width: 34%; }
-#categorySettingsTable .col-category-aliases { width: 66%; }
 .category-name-cell {
   display: flex;
   align-items: center;

@@ -859,6 +859,7 @@ func splitDimension(dim string) (string, string, error) {
 
 // Convert performs the conversion according to cfg and request.
 func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
+	categoryReplacements, subcategoryReplacements := cfg.NameMappingsFor(cfg.SelectedSupplier)
 	headerRow := req.HeaderRow
 	if headerRow < 1 {
 		headerRow = cfg.Settings.HeaderRow
@@ -1145,7 +1146,7 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 							val = repl
 						}
 					}
-					val = replaceCategoryAlias(val, cfg.CategoryMappings)
+					val = replaceCategoryAlias(val, categoryReplacements)
 				}
 			}
 			if t.Key == "parentid_name2" {
@@ -1154,7 +1155,7 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				} else if req.TemplateMode && templateSubcategory != "" {
 					val = templateSubcategory
 				} else {
-					val = replaceCategoryAlias(val, cfg.SubcategoryMappings)
+					val = replaceCategoryAlias(val, subcategoryReplacements)
 				}
 			}
 			if t.Key == "warehouse_all" {

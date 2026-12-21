@@ -399,3 +399,29 @@ func TestEnsureExistsMigratesSubcategoryAfterCategoryAndPersists(t *testing.T) {
 		t.Fatalf("subcategory migration was not persisted: %+v", stored.AllColumnsSorted())
 	}
 }
+
+func TestNameMappingsForSupplierOverridesSharedLists(t *testing.T) {
+	cfg := Config{
+		Columns:          []Column{{Order: 1, Key: "name", Name: "Наименование"}},
+		CategoryMappings: []CategoryMapping{{Name: "Общая", Aliases: []string{"общ"}}},
+		SupplierNameMappings: map[string]SupplierNameMappings{
+			"ТД Комплект": {
+				Categories: []CategoryMapping{{Name: "Своя", Aliases: []string{"свой"}}},
+			},
+		},
+	}
+	cfg.Normalize()
+
+	categories, subcategories := cfg.NameMappingsFor("тд комплект")
+	if len(categories) != 1 || categories[0].Name != "Своя" {
+		t.Fatalf("supplier categories = %#v, want own list", categories)
+	}
+	if len(subcategories) != 0 {
+		t.Fatalf("supplier subcategories = %#v, want empty own list", subcategories)
+	}
+
+	categories, _ = cfg.NameMappingsFor("Другой")
+	if len(categories) != 1 || categories[0].Name != "Общая" {
+		t.Fatalf("fallback categories = %#v, want shared list", categories)
+	}
+}

@@ -166,6 +166,14 @@ type SupplierSourceColumn struct {
 	Header string `json:"header,omitempty"`
 }
 
+// SupplierNameMappings holds the category and subcategory replacements that apply
+// when a given supplier is selected. A supplier with its own entry uses only it;
+// suppliers without one fall back to the shared CategoryMappings/SubcategoryMappings.
+type SupplierNameMappings struct {
+	Categories    []CategoryMapping `json:"categories,omitempty"`
+	Subcategories []CategoryMapping `json:"subcategories,omitempty"`
+}
+
 // Config is the full application configuration.
 type Config struct {
 	Version          int               `json:"version"`
@@ -173,6 +181,7 @@ type Config struct {
 	CategoryMappings           []CategoryMapping                     `json:"category_mappings,omitempty"`
 	SubcategoryMappings        []CategoryMapping                     `json:"subcategory_mappings,omitempty"`
 	SupplierCategoryMappings   map[string][]SupplierCategoryMapping  `json:"supplier_category_mappings,omitempty"`
+	SupplierNameMappings       map[string]SupplierNameMappings       `json:"supplier_name_mappings,omitempty"`
 	StockSettings              StockSettings                         `json:"stock_settings,omitempty"`
 	Suppliers        []string                          `json:"suppliers,omitempty"`
 	SelectedSupplier string                            `json:"selected_supplier,omitempty"`
@@ -256,6 +265,24 @@ func NormalizeHeader(s string) string {
 // NormalizeAlias prepares an alias for comparison.
 func NormalizeAlias(s string) string {
 	return NormalizeHeader(s)
+}
+
+// NameMappingsFor returns the category and subcategory replacements for a supplier.
+// An exact or case-insensitive supplier entry overrides the shared lists entirely.
+func (c Config) NameMappingsFor(supplier string) ([]CategoryMapping, []CategoryMapping) {
+	supplier = strings.TrimSpace(supplier)
+	if supplier == "" {
+		return c.CategoryMappings, c.SubcategoryMappings
+	}
+	if set, ok := c.SupplierNameMappings[supplier]; ok {
+		return set.Categories, set.Subcategories
+	}
+	for name, set := range c.SupplierNameMappings {
+		if strings.EqualFold(strings.TrimSpace(name), supplier) {
+			return set.Categories, set.Subcategories
+		}
+	}
+	return c.CategoryMappings, c.SubcategoryMappings
 }
 
 func normalizeCategoryMappings(mappings []CategoryMapping) []CategoryMapping {
@@ -412,6 +439,18 @@ func (c *Config) Normalize() {
 	}
 	c.CategoryMappings = normalizeCategoryMappings(c.CategoryMappings)
 	c.SubcategoryMappings = normalizeCategoryMappings(c.SubcategoryMappings)
+	cleanNameMappings := make(map[string]SupplierNameMappings, len(c.SupplierNameMappings))
+	for name, set := range c.SupplierNameMappings {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		cleanNameMappings[name] = SupplierNameMappings{
+			Categories:    normalizeCategoryMappings(set.Categories),
+			Subcategories: normalizeCategoryMappings(set.Subcategories),
+		}
+	}
+	c.SupplierNameMappings = cleanNameMappings
 
 	c.StockSettings.ZeroReplacement = strings.TrimSpace(c.StockSettings.ZeroReplacement)
 	c.StockSettings.NonZeroReplacement = strings.TrimSpace(c.StockSettings.NonZeroReplacement)
