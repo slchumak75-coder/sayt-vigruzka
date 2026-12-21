@@ -808,7 +808,6 @@ code {
 #supplierSettingsTable .col-supplier-delivery { width: 18%; }
 #supplierSettingsTable .col-supplier-unit { width: 9%; }
 #supplierSettingsTable .col-supplier-weight { width: 9%; }
-#supplierSettingsTable .col-supplier-select { width: 9%; text-align: center; }
 #supplierSettingsTable .col-supplier-import { width: 17%; text-align: center; }
 #supplierSettingsTable .col-supplier-actions { width: 5%; text-align: center; }
 #supplierSettingsTable .input,
@@ -840,14 +839,6 @@ code {
   padding: 4px 8px;
   font-size: 11px;
   line-height: 1.2;
-  white-space: nowrap;
-}
-.supplier-select-btn {
-  min-width: 0;
-  max-width: 100%;
-  padding-left: 4px;
-  padding-right: 4px;
-  font-size: 11px;
   white-space: nowrap;
 }
 .supplier-selected-row td { background: #f0f6ff; }
