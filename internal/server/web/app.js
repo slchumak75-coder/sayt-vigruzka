@@ -780,7 +780,7 @@
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
-          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button><button type="button" class="btn btn-secondary btn-small supplier-replacements-btn" data-action="configure-replacements">Замены</button><button type="button" class="btn btn-ghost btn-small supplier-categories-btn" data-action="configure-categories" title="Какие подкатегории допустимы для категории этого поставщика">Связи категорий</button></td>
+          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button><button type="button" class="btn btn-secondary btn-small supplier-replacements-btn" data-action="configure-replacements" title="Замены категорий и подкатегорий этого поставщика">Замены</button><button type="button" class="btn btn-ghost btn-small supplier-categories-btn" data-action="configure-categories" title="Связи категорий: какие подкатегории допустимы для категории этого поставщика">Связи</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
