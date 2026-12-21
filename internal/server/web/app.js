@@ -662,11 +662,11 @@
         : `<input class="input import-source-text" type="text" list="importSourceHeaders" autocomplete="off" data-import-target="${escapeHtml(col.key)}" aria-label="Название столбца поставщика для ${label}" placeholder="Например: Номенклатура" value="${escapeHtml(headerValues[0] || '')}">`;
       return `
         <tr data-key="${escapeHtml(col.key)}">
-          <td style="text-align:center;">
-            <input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order">
-          </td>
           <td>
-            <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
+            <div class="import-field-cell">
+              <input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order" aria-label="Порядок">
+              <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
+            </div>
           </td>
           <td><div class="import-source-cell">${sourceControl}</div></td>
         </tr>

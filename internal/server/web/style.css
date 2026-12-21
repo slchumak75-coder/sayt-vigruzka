@@ -1355,3 +1355,6 @@ code {
 }
 .settings-save-status.success { color: var(--success); }
 .settings-save-status.error { color: var(--danger); }
+.import-field-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.import-field-cell .cell-input-num { width: 64px; flex: 0 0 64px; }
+.import-field-cell .cell-input { min-width: 0; flex: 1 1 auto; }
