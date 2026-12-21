@@ -836,8 +836,10 @@ code {
   gap: 3px;
 }
 .supplier-tools-cell .btn {
-  padding: 4px 6px;
+  min-width: 0;
+  padding: 4px 8px;
   font-size: 11px;
+  line-height: 1.2;
   white-space: nowrap;
 }
 .supplier-select-btn {
