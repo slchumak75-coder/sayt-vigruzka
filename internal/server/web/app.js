@@ -775,7 +775,7 @@
             ${option('g', 'Гр.', weightUnit)}
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
-          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button></td>
+          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button><button type="button" class="btn btn-secondary btn-small supplier-categories-btn">Категории</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
