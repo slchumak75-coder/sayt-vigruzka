@@ -770,10 +770,7 @@ func (s *Server) handleTemplateImport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный шаблон: " + err.Error()})
 		return
 	}
-	if len(items) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне нет строк с идентификаторами товара"})
-		return
-	}
+	// An empty template (headers only) is allowed: it clears the supplier's stored template.
 	template := supplierTemplate{Supplier: supplier, Date: date, Items: items}
 	if err := s.saveSupplierTemplate(template); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось сохранить шаблон: " + err.Error()})
