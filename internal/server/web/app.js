@@ -1733,27 +1733,8 @@
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
-    // In template preview, keep equal categories together and sort those groups;
-    // otherwise sort the full preview by product name. Source/export order is unchanged.
-    const templatePreview = shouldFilterByTemplate();
-    filtered.sort((left, right) => {
-      if (templatePreview) {
-        const leftCategory = left.category.trim();
-        const rightCategory = right.category.trim();
-        if (!leftCategory && rightCategory) return 1;
-        if (leftCategory && !rightCategory) return -1;
-        if (leftCategory && rightCategory) {
-          const categoryOrder = leftCategory.localeCompare(rightCategory, 'ru', { sensitivity: 'base', numeric: true });
-          if (categoryOrder) return categoryOrder;
-        }
-      }
-      const leftName = getMappedRowValue(left.row, 'name').trim();
-      const rightName = getMappedRowValue(right.row, 'name').trim();
-      if (!leftName) return rightName ? 1 : left.previewIndex - right.previewIndex;
-      if (!rightName) return -1;
-      return leftName.localeCompare(rightName, 'ru', { sensitivity: 'base', numeric: true })
-        || left.previewIndex - right.previewIndex;
-    });
+    // Preview keeps the source file order (rows are already in previewIndex order).
+    // No re-sorting by name or category: the table must match the uploaded file.
     return filtered;
   }
 
