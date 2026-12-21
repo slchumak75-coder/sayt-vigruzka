@@ -220,6 +220,11 @@
         ? 'Сначала сохраните изменения шаблона'
         : 'Перенести текущий шаблон к другому поставщику';
     }
+    const clearButton = $('btnClearTemplate');
+    if (clearButton) {
+      clearButton.disabled = !state.templateSupplier || !state.templateLoaded || state.templateItems.length === 0;
+      clearButton.title = 'Удалить все позиции шаблона поставщика ' + (state.templateSupplier || '');
+    }
     const importLegacyButton = $('btnImportLegacyTemplate');
     if (importLegacyButton) {
       importLegacyButton.disabled = !state.templateLoaded
@@ -3050,6 +3055,33 @@
     }
   }
 
+  async function clearTemplateForSupplier() {
+    const supplier = state.templateSupplier;
+    if (!supplier || state.templateItems.length === 0) {
+      showToast('Шаблон уже пуст', 'warn');
+      return;
+    }
+    if (!window.confirm('Очистить шаблон поставщика «' + supplier + '»? Все ' + state.templateItems.length + ' поз. будут удалены.')) return;
+    const previousItems = state.templateItems;
+    const previousDate = state.templateDate;
+    try {
+      setBusy(true);
+      setTemplateItems([], true);
+      state.templateDate = '';
+      renderDataTable();
+      await saveTemplate(false, true);
+      renderSupplierPicker();
+      showToast('Шаблон поставщика «' + supplier + '» очищен', 'success');
+    } catch (err) {
+      setTemplateItems(previousItems, true);
+      state.templateDate = previousDate;
+      renderDataTable();
+      showToast('Не удалось очистить шаблон: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function closeTemplateTransferDialog() {
     $('templateTransferDialog').classList.add('hidden');
   }
@@ -3243,6 +3275,10 @@
     $('btnTransferTemplate').addEventListener('click', () => {
       setTemplateMenuOpen(false);
       openTemplateTransferDialog();
+    });
+    $('btnClearTemplate').addEventListener('click', () => {
+      setTemplateMenuOpen(false);
+      void clearTemplateForSupplier();
     });
     $('btnConfirmTemplateTransfer').addEventListener('click', confirmTemplateTransfer);
     $('btnCloseTemplateTransfer').addEventListener('click', closeTemplateTransferDialog);
