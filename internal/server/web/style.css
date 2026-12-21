@@ -922,17 +922,6 @@ code {
 }
 .mail-settings-dialog-header .settings-title { margin: 0 0 4px; }
 .mail-settings-card { padding: 16px; }
-.supplier-categories-dialog { width: min(760px, calc(100vw - 24px)); }
-.supplier-category-rules { display: flex; flex-direction: column; gap: 8px; padding: 0 18px; }
-.supplier-category-rule { display: grid; grid-template-columns: minmax(140px, 0.8fr) minmax(220px, 1.4fr) 36px; gap: 8px; align-items: start; }
-.supplier-category-rule .input { min-width: 0; width: 100%; }
-.supplier-category-rule textarea { min-height: 68px; resize: vertical; }
-.supplier-category-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 18px; }
-@media (max-width: 680px) {
-  .supplier-category-rule { grid-template-columns: minmax(0, 1fr) 36px; }
-  .supplier-category-rule textarea { grid-column: 1; grid-row: 2; }
-  .supplier-category-rule .category-remove-btn { grid-column: 2; grid-row: 1; }
-}
 .mail-settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

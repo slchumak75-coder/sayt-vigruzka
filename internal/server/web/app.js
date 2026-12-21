@@ -9,8 +9,6 @@
     compositeMapping: {}, // target_key -> ordered source indices for combined fields
     importSettingsSupplier: '',
     inspectSupplier: '',
-    supplierCategoriesEditing: '',
-    supplierCategoriesOriginal: null,
     lastFile: null,
     lastOutputId: null,
     mailConfigured: false,
@@ -802,23 +800,6 @@
     if (addButton) addButton.onclick = addSupplier;
   }
 
-  function initSupplierCategoryEditor() {
-    $('btnAddSupplierCategoryRule').addEventListener('click', () => {
-      const supplier = state.supplierCategoriesEditing;
-      if (!supplier) return;
-      const mappings = state.config.supplier_category_mappings[supplier] || (state.config.supplier_category_mappings[supplier] = []);
-      mappings.push({ category: '', subcategories: [] });
-      renderSupplierCategoryRules();
-      markConfigDirty();
-    });
-    $('btnSaveSupplierCategories').addEventListener('click', () => closeSupplierCategoriesEditor(true));
-    $('btnCancelSupplierCategories').addEventListener('click', () => closeSupplierCategoriesEditor(false));
-    $('btnCloseSupplierCategories').addEventListener('click', () => closeSupplierCategoriesEditor(false));
-    $('supplierCategoriesDialog').addEventListener('mousedown', (event) => {
-      if (event.target === $('supplierCategoriesDialog')) closeSupplierCategoriesEditor(false);
-    });
-  }
-
   function onSupplierRuleChange(event) {
     const row = event.target.closest('[data-supplier-index]');
     const index = Number(row?.getAttribute('data-supplier-index'));
@@ -926,75 +907,6 @@
     if (!getCurrentImportSourceColumns(name).length) {
       showToast('Загрузите пример файла этого поставщика, затем выберите исходные столбцы.', 'warn');
     }
-  }
-
-  function openSupplierCategoriesEditor(event) {
-    const row = event.currentTarget.closest('[data-supplier-index]');
-    const index = Number(row?.getAttribute('data-supplier-index'));
-    const supplier = state.config?.suppliers?.[index];
-    if (!supplier) return;
-    if (!state.config.supplier_category_mappings || typeof state.config.supplier_category_mappings !== 'object') {
-      state.config.supplier_category_mappings = {};
-    }
-    state.supplierCategoriesEditing = supplier;
-    state.supplierCategoriesOriginal = JSON.parse(JSON.stringify(state.config.supplier_category_mappings[supplier] || []));
-    renderSupplierCategoryRules();
-    $('supplierCategoriesDialog').classList.remove('hidden');
-  }
-
-  function renderSupplierCategoryRules() {
-    const supplier = state.supplierCategoriesEditing;
-    const mappings = state.config?.supplier_category_mappings?.[supplier] || [];
-    $('supplierCategoriesSubtitle').textContent = 'Поставщик: ' + supplier;
-    $('supplierCategoryRules').innerHTML = mappings.length ? mappings.map((mapping, index) => `
-      <div class="supplier-category-rule" data-supplier-category-index="${index}">
-        <input class="input" type="text" data-supplier-category-field="category" value="${escapeHtml(mapping.category || '')}" placeholder="Категория">
-        <textarea class="input" data-supplier-category-field="subcategories" placeholder="Подкатегории по одной на строке">${escapeHtml((mapping.subcategories || []).join('\n'))}</textarea>
-        <button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier-category" aria-label="Удалить категорию">×</button>
-      </div>
-    `).join('') : '<div class="category-settings-empty">Добавьте категорию и перечислите входящие в неё подкатегории.</div>';
-    $('supplierCategoryRules').querySelectorAll('[data-supplier-category-field]').forEach((input) => {
-      input.addEventListener('change', onSupplierCategoryRuleChange);
-    });
-    $('supplierCategoryRules').querySelectorAll('[data-action="remove-supplier-category"]').forEach((button) => {
-      button.addEventListener('click', (event) => {
-        const index = Number(event.currentTarget.closest('[data-supplier-category-index]')?.dataset.supplierCategoryIndex);
-        const rows = state.config.supplier_category_mappings[supplier] || [];
-        if (!Number.isInteger(index) || !rows[index]) return;
-        rows.splice(index, 1);
-        renderSupplierCategoryRules();
-        markConfigDirty();
-      });
-    });
-  }
-
-  function onSupplierCategoryRuleChange(event) {
-    const row = event.target.closest('[data-supplier-category-index]');
-    const index = Number(row?.dataset.supplierCategoryIndex);
-    const supplier = state.supplierCategoriesEditing;
-    const mappings = state.config?.supplier_category_mappings?.[supplier];
-    if (!mappings?.[index]) return;
-    if (event.target.dataset.supplierCategoryField === 'category') {
-      mappings[index].category = event.target.value.trim();
-    } else {
-      mappings[index].subcategories = event.target.value.split(/[\n,;]+/).map(value => value.trim()).filter(Boolean);
-    }
-    markConfigDirty();
-    renderDataTable();
-  }
-
-  function closeSupplierCategoriesEditor(save) {
-    const supplier = state.supplierCategoriesEditing;
-    if (!save && supplier && state.config?.supplier_category_mappings) {
-      if (state.supplierCategoriesOriginal?.length) state.config.supplier_category_mappings[supplier] = state.supplierCategoriesOriginal;
-      else delete state.config.supplier_category_mappings[supplier];
-      markConfigDirty();
-    }
-    $('supplierCategoriesDialog').classList.add('hidden');
-    state.supplierCategoriesEditing = '';
-    state.supplierCategoriesOriginal = null;
-    if (save) void flushConfigSave({ silent: false });
-    else renderDataTable();
   }
 
   function onSelectSupplier(event) {
@@ -3728,7 +3640,6 @@
     initSettingsDropdown();
     initMailControls();
     initCategoryPopover();
-    initSupplierCategoryEditor();
     initDataTableInteractions();
     initSettingsMenu();
     initSettingsSaveWindowBridge();
