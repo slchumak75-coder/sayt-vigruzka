@@ -16,7 +16,6 @@
     mailConfigured: false,
     mailPasswordConfigured: false,
     busy: false,
-    replacementsSupplier: '',
     categoryFilter: '',       // selected category filter for parentid_name1
     importerFilter: '',       // selected importer filter for prop_importer
     noveltyOnly: false,       // toggle to show only rows marked as new
@@ -692,7 +691,6 @@
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
     updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
-    renderSupplierNameMappings();
     renderStockSettings();
     renderSupplierSettings();
     renderSelectedSupplierBadge();
@@ -780,7 +778,7 @@
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
           <td style="text-align:center"><button type="button" class="btn ${selected ? 'btn-primary' : 'btn-secondary'} btn-small supplier-select-btn" data-action="select-supplier" ${selected ? 'disabled' : ''}>${selected ? 'Выбран' : 'Выбрать'}</button></td>
-          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button><button type="button" class="btn btn-secondary btn-small supplier-replacements-btn" data-action="configure-replacements" title="Замены категорий и подкатегорий этого поставщика">Замены</button></td>
+          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
@@ -797,9 +795,6 @@
     });
     tbody.querySelectorAll('[data-action="configure-import"]').forEach((button) => {
       button.addEventListener('click', onConfigureSupplierImport);
-    });
-    tbody.querySelectorAll('[data-action="configure-replacements"]').forEach((button) => {
-      button.addEventListener('click', openSupplierReplacements);
     });
     tbody.querySelectorAll('[data-action="remove-supplier"]').forEach((button) => {
       button.addEventListener('click', onRemoveSupplier);
@@ -895,7 +890,6 @@
       nameMappings[next] = nameMappings[previous];
       delete nameMappings[previous];
     }
-    if (state.replacementsSupplier === previous) state.replacementsSupplier = next;
     const categoryProfiles = state.config.supplier_category_mappings || (state.config.supplier_category_mappings = {});
     if (categoryProfiles[previous]) {
       categoryProfiles[next] = categoryProfiles[previous];
@@ -1021,7 +1015,6 @@
     if (state.config.supplier_import_profiles) delete state.config.supplier_import_profiles[name];
     if (state.config.supplier_category_mappings) delete state.config.supplier_category_mappings[name];
     if (state.config.supplier_name_mappings) delete state.config.supplier_name_mappings[name];
-    if (state.replacementsSupplier === name) state.replacementsSupplier = '';
     if (String(state.importSettingsSupplier || '').toLowerCase() === String(name).toLowerCase()) state.importSettingsSupplier = '';
     if (String(state.config.selected_supplier || '').toLowerCase() === String(name).toLowerCase()) {
       state.config.selected_supplier = '';
@@ -1069,108 +1062,6 @@
 
   function getSelectedNameMappings(kind) {
     return getNameMappings(state.config?.selected_supplier, kind);
-  }
-
-  function editableNameMappings(supplier, kind) {
-    if (!state.config.supplier_name_mappings || typeof state.config.supplier_name_mappings !== 'object') {
-      state.config.supplier_name_mappings = {};
-    }
-    let key = findSupplierNameEntryKey(supplier);
-    if (key === null) {
-      const copy = (list) => JSON.parse(JSON.stringify(list || []));
-      state.config.supplier_name_mappings[supplier] = {
-        categories: copy(state.config.category_mappings),
-        subcategories: copy(state.config.subcategory_mappings),
-      };
-      key = supplier;
-    }
-    const entry = state.config.supplier_name_mappings[key];
-    if (!Array.isArray(entry[kind])) entry[kind] = [];
-    return entry[kind];
-  }
-
-  function openSupplierReplacements(event) {
-    const row = event.currentTarget.closest('[data-supplier-index]');
-    const supplier = state.config?.suppliers?.[Number(row?.getAttribute('data-supplier-index'))];
-    if (!supplier) return;
-    state.replacementsSupplier = supplier;
-    renderSupplierNameMappings();
-    $('supplierReplacementsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function renderSupplierNameMappings() {
-    const panel = $('supplierReplacementsPanel');
-    if (!panel || !state.config) return;
-    const supplier = String(state.replacementsSupplier || '');
-    const known = (state.config.suppliers || []).some((name) => String(name || '').toLowerCase() === supplier.toLowerCase());
-    if (!supplier || !known) {
-      state.replacementsSupplier = '';
-      panel.classList.add('hidden');
-      return;
-    }
-    panel.classList.remove('hidden');
-    $('replacementsTitle').textContent = 'Замены: ' + supplier;
-    renderNameMappingTable('categories', $('categorySettingsBody'));
-    renderNameMappingTable('subcategories', $('subcategorySettingsBody'));
-  }
-
-  function renderNameMappingTable(kind, tbody) {
-    if (!tbody) return;
-    const isCategory = kind === 'categories';
-    const rows = getNameMappings(state.replacementsSupplier, kind);
-    tbody.dataset.kind = kind;
-    tbody.innerHTML = rows.length ? rows.map((mapping, index) => `
-      <tr data-name-index="${index}">
-        <td><div class="category-name-cell">
-          <input class="cell-input" type="text" data-name-field="name" value="${escapeHtml(mapping.name || '')}" placeholder="${isCategory ? 'Например: Обувь' : 'Например: Летняя обувь'}">
-          <button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-name-mapping" title="Удалить строку" aria-label="Удалить строку">×</button>
-        </div></td>
-        <td><textarea class="input subcategory-aliases-input" data-name-field="aliases" placeholder="По одному варианту в строке">${escapeHtml((mapping.aliases || []).join('\n'))}</textarea></td>
-      </tr>
-    `).join('') : '<tr><td colspan="2" class="category-settings-empty">Пока пусто. Слева итоговое название, справа — как оно написано в файле этого поставщика.</td></tr>';
-    tbody.querySelectorAll('[data-name-field]').forEach((input) => {
-      input.addEventListener('change', onNameMappingFieldChange);
-    });
-    tbody.querySelectorAll('[data-action="remove-name-mapping"]').forEach((button) => {
-      button.addEventListener('click', onRemoveNameMapping);
-    });
-  }
-
-  function onNameMappingFieldChange(event) {
-    const index = Number(event.target.closest('[data-name-index]')?.getAttribute('data-name-index'));
-    const kind = event.target.closest('tbody')?.dataset.kind;
-    if (!kind || !Number.isInteger(index) || !state.replacementsSupplier) return;
-    const mapping = editableNameMappings(state.replacementsSupplier, kind)[index];
-    if (!mapping) return;
-    if (event.target.dataset.nameField === 'name') {
-      mapping.name = event.target.value.trim();
-    } else {
-      mapping.aliases = event.target.value.split(/\n+/).map((value) => value.trim()).filter(Boolean);
-    }
-    markConfigDirty();
-    renderDataTable();
-  }
-
-  function addNameMapping(kind) {
-    if (!state.replacementsSupplier) return;
-    editableNameMappings(state.replacementsSupplier, kind).push({ name: '', aliases: [] });
-    renderSupplierNameMappings();
-    const tbody = kind === 'categories' ? $('categorySettingsBody') : $('subcategorySettingsBody');
-    const inputs = tbody.querySelectorAll('[data-name-field="name"]');
-    inputs[inputs.length - 1]?.focus();
-    markConfigDirty();
-  }
-
-  function onRemoveNameMapping(event) {
-    const index = Number(event.currentTarget.closest('[data-name-index]')?.getAttribute('data-name-index'));
-    const kind = event.currentTarget.closest('tbody')?.dataset.kind;
-    if (!kind || !Number.isInteger(index) || !state.replacementsSupplier) return;
-    const list = editableNameMappings(state.replacementsSupplier, kind);
-    if (!list[index]) return;
-    list.splice(index, 1);
-    renderSupplierNameMappings();
-    markConfigDirty();
-    renderDataTable();
   }
 
   function renderExportSettings() {
@@ -3838,12 +3729,6 @@
     initMailControls();
     initCategoryPopover();
     initSupplierCategoryEditor();
-    $('btnAddCategoryMapping').addEventListener('click', () => addNameMapping('categories'));
-    $('btnAddSubcategoryMapping').addEventListener('click', () => addNameMapping('subcategories'));
-    $('btnCloseReplacements').addEventListener('click', () => {
-      state.replacementsSupplier = '';
-      renderSupplierNameMappings();
-    });
     initDataTableInteractions();
     initSettingsMenu();
     initSettingsSaveWindowBridge();
