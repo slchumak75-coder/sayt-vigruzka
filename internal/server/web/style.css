@@ -375,7 +375,6 @@ code {
   outline: none;
   min-width: 0;
 }
-.input:focus { border-color: #7ea8f0; }
 .input-compact { padding: 6px 8px; min-width: 160px; }
 .input-tiny { width: 72px; padding: 6px 8px; }
 
@@ -947,11 +946,6 @@ code {
   background: #fff;
   min-width: 0;
 }
-.cell-input:focus {
-  outline: none;
-  border-color: #7ea8f0;
- 
-}
 .cell-input-num {
   width: 56px;
   text-align: center;
@@ -1203,7 +1197,6 @@ code {
 }
 .map-select-mini:focus {
   outline: none;
-  border-color: #7ea8f0;
 }
 
 /* Settings layout */
@@ -1429,3 +1422,9 @@ code {
 }
 .cat-sub-item-name { overflow-wrap: anywhere; }
 .cat-sub-empty { font-size: 12px; color: #6b7a90; padding: 4px 2px; }
+
+/* Focus on any field: no outline, no halo, no border change (the oval focus frame is removed everywhere) */
+input:focus, input:focus-visible, select:focus, select:focus-visible, textarea:focus, textarea:focus-visible, button:focus-visible, [contenteditable]:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
