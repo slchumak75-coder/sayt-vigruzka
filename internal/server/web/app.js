@@ -1040,7 +1040,7 @@
     tbody.innerHTML = rows.length ? rows.map((row, index) => `
       <tr data-cat-row="${index}">
         <td><input class="cell-input" type="text" data-cat-field="category" value="${escapeHtml(row.category)}" placeholder="Например: Обувь"></td>
-        <td><input class="cell-input" type="text" list="categoryRowsSubcategoryValues" data-cat-field="subcategory" value="${escapeHtml(row.subcategory)}" placeholder="Выберите из списка или впишите"></td>
+        <td><div class="tree-add-row"><input class="cell-input" type="text" list="categoryRowsSubcategoryValues" data-cat-field="subcategory" value="${escapeHtml(row.subcategory)}" placeholder="Выберите из списка или впишите"><button type="button" class="btn btn-secondary btn-small" data-cat-add="${index}">Добавить</button></div></td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-cat-remove="${index}" title="Удалить строку" aria-label="Удалить строку">×</button></td>
       </tr>`).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
     tbody.querySelectorAll('[data-cat-field]').forEach((input) => {
@@ -1050,6 +1050,28 @@
         rows[index][input.dataset.catField] = input.value.trim();
         syncCategoryTree();
         markConfigDirty();
+      });
+    });
+    tbody.querySelectorAll('[data-cat-add]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const index = Number(button.dataset.catAdd);
+        const row = rows[index];
+        if (!row) return;
+        if (!String(row.category || '').trim()) {
+          showToast('Сначала впишите название категории в этой строке.', 'error');
+          return;
+        }
+        if (!String(row.subcategory || '').trim()) {
+          showToast('Впишите подкатегорию, затем нажмите «Добавить».', 'error');
+          return;
+        }
+        // The subcategory stays in this row; a new row for the same category opens for the next one.
+        rows.splice(index + 1, 0, { category: row.category, subcategory: '' });
+        syncCategoryTree();
+        markConfigDirty();
+        renderCategoryRows();
+        const inputs = $('categoryRowsBody').querySelectorAll('[data-cat-field="subcategory"]');
+        inputs[index + 1]?.focus();
       });
     });
     tbody.querySelectorAll('[data-cat-remove]').forEach((button) => {
