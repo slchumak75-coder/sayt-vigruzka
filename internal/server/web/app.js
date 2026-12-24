@@ -1044,6 +1044,12 @@
       } else if (button.dataset.action === 'add-tree-sub') {
         const input = row.querySelector('[data-tree-add]');
         const value = String(input?.value || '').trim();
+        if (!String(tree[index].category || '').trim()) {
+          // A subcategory needs a named category; unnamed rows are dropped on save.
+          showToast('Сначала впишите название категории в левом столбце.', 'error');
+          row.querySelector('[data-tree-field="category"]')?.focus();
+          return;
+        }
         if (!value) return;
         const owner = findTreeCategoryOfSubcategory(value);
         if (owner && normalizeForCompare(owner) !== normalizeForCompare(tree[index].category)) {
