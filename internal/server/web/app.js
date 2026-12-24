@@ -1015,6 +1015,24 @@
     tbody.addEventListener('click', (event) => {
       const button = event.target.closest('[data-action]');
       if (!button) return;
+      try {
+        handleCategoryTreeClick(button);
+      } catch (err) {
+        console.error('Категории: ошибка действия', err);
+        showToast('Не удалось добавить подкатегорию: ' + (err && err.message ? err.message : err), 'error');
+      }
+    });
+    $('btnAddCategoryTree').addEventListener('click', () => {
+      getCategoryTree().push({ category: '', subcategories: [] });
+      markConfigDirty();
+      renderCategoryTree();
+      const inputs = tbody.querySelectorAll('[data-tree-field="category"]');
+      inputs[inputs.length - 1]?.focus();
+    });
+  }
+
+  function handleCategoryTreeClick(button) {
+    {
       const row = button.closest('[data-tree-index]');
       const index = Number(row?.dataset.treeIndex);
       const tree = getCategoryTree();
@@ -1043,14 +1061,7 @@
       markConfigDirty();
       renderCategoryTree();
       renderDataTable();
-    });
-    $('btnAddCategoryTree').addEventListener('click', () => {
-      getCategoryTree().push({ category: '', subcategories: [] });
-      markConfigDirty();
-      renderCategoryTree();
-      const inputs = tbody.querySelectorAll('[data-tree-field="category"]');
-      inputs[inputs.length - 1]?.focus();
-    });
+    }
   }
 
   // ---------- Подкатегории поставщика: строка из файла -> подкатегория из таблицы категорий ----------
@@ -3504,15 +3515,6 @@
 
   function initUpload() {
     $('btnLoad').addEventListener('click', () => $('fileInput').click());
-    const loadImportSample = document.getElementById('btnLoadImportSample');
-    if (loadImportSample) loadImportSample.addEventListener('click', () => {
-      const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
-      if (!supplierName) {
-        showToast('Сначала выберите поставщика.', 'error');
-        return;
-      }
-      $('fileInput').click();
-    });
     $('fileInput').addEventListener('change', () => {
       const f = $('fileInput').files && $('fileInput').files[0];
       if (f) handleFile(f);
