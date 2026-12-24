@@ -82,7 +82,6 @@
       <nav class="tabs">
         <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
-        <button class="tab" data-tab="categories">Настройка категорий</button>
         <button class="tab" data-tab="stock">Настройка остатков</button>
         <button class="tab" data-tab="suppliers">Настройка поставщиков</button>
       </nav>
@@ -148,37 +147,6 @@
 
       <!-- CATEGORY NAME REPLACEMENT SETTINGS -->
       <!-- STOCK VALUE REPLACEMENT SETTINGS -->
-      <!-- CATEGORY TREE TAB -->
-      <section class="tab-panel" id="tab-categories">
-        <div class="settings-layout">
-          <div class="settings-content">
-            <div class="settings-section active" id="settings-section-categories">
-              <div class="settings-toolbar">
-                <div class="settings-toolbar-left">
-                  <div class="settings-title">Настройка категорий</div>
-                  <div class="muted">Слева — категория, которая попадёт в таблицу. Справа — подкатегории, которые к ней относятся. Только эти названия попадают в таблицу.</div>
-                </div>
-                <div class="settings-toolbar-right">
-                  <button type="button" class="btn btn-secondary" id="btnAddCategoryTree">Добавить категорию</button>
-                </div>
-              </div>
-              <div class="card card-table">
-                <div class="table-wrap">
-                  <datalist id="categoryTreeSubcategoryValues"></datalist>
-                  <table class="data-table settings-table" id="categoryTreeTable">
-                    <thead><tr>
-                      <th class="col-category-name">Название категории</th>
-                      <th class="col-category-aliases">Подкатегории</th>
-                      <th class="col-actions"></th>
-                    </tr></thead>
-                    <tbody id="categoryTreeBody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <section class="tab-panel" id="tab-stock">
         <div class="settings-layout stock-settings-layout">
@@ -320,24 +288,6 @@
               </div>
             </div>
           </div>
-          <div class="supplier-import-block">
-            <div class="settings-toolbar">
-              <div class="settings-toolbar-left"><div class="settings-title">Подкатегории</div></div>
-              <div class="settings-toolbar-right"><button type="button" class="btn btn-secondary" id="btnAddSupplierSubcategory">Добавить подкатегорию</button></div>
-            </div>
-            <div class="card card-table">
-              <div class="table-wrap">
-                <datalist id="supplierSourceSubcategoryValues"></datalist>
-                <table class="data-table settings-table" id="supplierSubcategoryTable">
-                  <thead><tr>
-                    <th class="col-category-name">Подкатегория из файла поставщика</th>
-                    <th class="col-category-aliases">Подкатегория в программе</th>
-                    <th class="col-actions"></th>
-                  </tr></thead>
-                  <tbody id="supplierSubcategoryBody"></tbody>
-                </table>
-              </div>
-            </div>
           </div>
         </div>
         <div class="mail-settings-actions">
