@@ -1354,7 +1354,8 @@ code {
 .supplier-import-dialog { width: min(1400px, calc(100vw - 24px)); }
 .supplier-import-tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; padding: 0 18px; align-items: start; }
 .supplier-import-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.supplier-import-block .settings-toolbar { padding: 0; }
+.supplier-import-block .settings-toolbar { padding: 0; margin-bottom: 0; height: 40px; align-items: center; flex-wrap: nowrap; }
+.supplier-import-block .settings-title { margin-bottom: 0; }
 .supplier-import-dialog .mail-settings-actions { justify-content: flex-end; }
 .import-field-name { padding: 6px 4px; font-size: 13px; }
 .tree-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
