@@ -992,6 +992,23 @@
         </td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-tree-row" title="Удалить категорию" aria-label="Удалить категорию">×</button></td>
       </tr>`).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Добавьте категорию и подкатегории, которые к ней относятся.</td></tr>';
+    bindCategoryTreeButtons();
+  }
+
+  // Buttons are bound directly after each render: the table-level delegated click
+  // handler did not reach these buttons in the desktop window.
+  function bindCategoryTreeButtons() {
+    document.querySelectorAll('#categoryTreeBody [data-action]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        try {
+          handleCategoryTreeClick(button);
+        } catch (err) {
+          console.error('Категории: ошибка действия', err);
+          showToast('Не удалось выполнить действие: ' + (err && err.message ? err.message : err), 'error');
+        }
+      });
+    });
   }
 
   function initCategoryTree() {
@@ -1011,16 +1028,6 @@
       if (event.key !== 'Enter' || !event.target.matches('[data-tree-add]')) return;
       event.preventDefault();
       event.target.closest('[data-tree-index]')?.querySelector('[data-action="add-tree-sub"]')?.click();
-    });
-    tbody.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-action]');
-      if (!button) return;
-      try {
-        handleCategoryTreeClick(button);
-      } catch (err) {
-        console.error('Категории: ошибка действия', err);
-        showToast('Не удалось добавить подкатегорию: ' + (err && err.message ? err.message : err), 'error');
-      }
     });
     $('btnAddCategoryTree').addEventListener('click', () => {
       getCategoryTree().push({ category: '', subcategories: [] });
@@ -1112,6 +1119,23 @@
           <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-sub-map" title="Удалить строку" aria-label="Удалить строку">×</button></td>
         </tr>`;
     }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Впишите подкатегорию из файла слева и выберите подкатегорию справа — категория подставится сама.</td></tr>';
+    bindSupplierSubcategoryButtons();
+  }
+
+  function bindSupplierSubcategoryButtons() {
+    const tbody = $('supplierSubcategoryBody');
+    if (!tbody) return;
+    tbody.querySelectorAll('[data-action="remove-sub-map"]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const index = Number(button.closest('[data-sub-index]')?.dataset.subIndex);
+        const list = supplierSubcategoryList(String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim(), true);
+        if (!Number.isInteger(index) || !list[index]) return;
+        list.splice(index, 1);
+        markConfigDirty();
+        renderSupplierSubcategoryTable();
+        renderDataTable();
+      });
+    });
   }
 
   function initSupplierSubcategoryTable() {
@@ -1128,17 +1152,6 @@
       // Do not rebuild the table here: a re-render on blur replaces the button under the
       // mouse, so the click on «×» or «Добавить» is lost.
       markConfigDirty();
-      renderDataTable();
-    });
-    tbody.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-action="remove-sub-map"]');
-      if (!button) return;
-      const index = Number(button.closest('[data-sub-index]')?.dataset.subIndex);
-      const list = currentList();
-      if (!Number.isInteger(index) || !list[index]) return;
-      list.splice(index, 1);
-      markConfigDirty();
-      renderSupplierSubcategoryTable();
       renderDataTable();
     });
     $('btnAddSupplierSubcategory').addEventListener('click', () => {
