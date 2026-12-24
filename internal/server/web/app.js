@@ -1027,13 +1027,13 @@
   }
 
   function categoryPanelHtml(row, index) {
-    const chips = row.subcategories.map((sub, i) => `
-      <span class="tree-chip">${escapeHtml(sub)}<button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию">×</button></span>`).join('');
+    const items = row.subcategories.map((sub, i) => `
+      <div class="cat-sub-item"><span class="cat-sub-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
     return `
       <div class="cat-sub-panel" data-cat-panel="${index}">
-        <div class="tree-chips">${chips || '<span class="muted">Подкатегорий пока нет</span>'}</div>
+        <div class="cat-sub-list">${items || '<div class="cat-sub-empty">Подкатегорий пока нет</div>'}</div>
         <div class="tree-add-row">
-          <input class="cell-input" type="text" list="categoryRowsSubcategoryValues" data-cat-sub-input placeholder="Впишите подкатегорию">
+          <input class="cell-input" type="text" data-cat-sub-input placeholder="Впишите подкатегорию">
           <button type="button" class="btn btn-secondary btn-small" data-cat-sub-add>Добавить</button>
         </div>
       </div>`;
@@ -1043,8 +1043,6 @@
     const tbody = $('categoryRowsBody');
     if (!tbody || !state.config) return;
     const rows = categoryRows();
-    $('categoryRowsSubcategoryValues').innerHTML = subcategoryOptions()
-      .map(sub => `<option value="${escapeHtml(sub)}"></option>`).join('');
     tbody.innerHTML = rows.length ? rows.map((row, index) => {
       const summary = row.subcategories.length
         ? row.subcategories.map(sub => escapeHtml(sub)).join(', ')
