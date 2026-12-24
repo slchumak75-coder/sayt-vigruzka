@@ -102,59 +102,19 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-// CategoryMapping maps the incoming category label and its aliases to one
-// canonical category label chosen by the user.
-type CategoryMapping struct {
-	Name    string   `json:"name"`
-	Aliases []string `json:"aliases"`
-}
-
-type SupplierCategoryMapping struct {
+// CategoryTreeItem is one category from «Настройка категорий» and its subcategories.
+type CategoryTreeItem struct {
 	Category      string   `json:"category"`
-	Subcategories []string `json:"subcategories,omitempty"`
+	Subcategories []string `json:"subcategories"`
 }
 
-// StockSettings contains the four replacement rules for the incoming
-// warehouse_all value. Empty replacement text means "keep the source value".
-type StockSettings struct {
-	ZeroReplacement             string `json:"zero_replacement,omitempty"`
-	NonZeroReplacement          string `json:"nonzero_replacement,omitempty"`
-	DaysThreshold               int    `json:"days_threshold"`
-	BelowThresholdReplacement   string `json:"below_threshold_replacement,omitempty"`
-	AtOrAboveReplacement        string `json:"at_or_above_replacement,omitempty"`
+// SubcategorySourceMapping maps a subcategory label from a supplier's file to a
+// subcategory of the category tree. The category follows from the subcategory.
+type SubcategorySourceMapping struct {
+	Source      string `json:"source"`
+	Subcategory string `json:"subcategory"`
 }
 
-// SupplierExportSettings stores delivery, dimension, and weight rules for one supplier.
-type SupplierExportSettings struct {
-	LeadTimeMode     string `json:"lead_time_mode,omitempty"` // days or weekday
-	LeadTimeDays     string `json:"lead_time_days,omitempty"`
-	LeadTimeWeekday  string `json:"lead_time_weekday,omitempty"`
-	DeliveryMode     string `json:"delivery_mode,omitempty"` // free, free_from, paid, manager
-	FreeDeliveryFrom string `json:"free_delivery_from,omitempty"`
-	DeliveryCost     string `json:"delivery_cost,omitempty"`
-	DimensionUnit    string `json:"dimension_unit,omitempty"` // mm, cm, meter
-	WeightUnit      string `json:"weight_unit,omitempty"`    // g, kg
-}
-
-const (
-	SupplierLeadTimeDays    = "days"
-	SupplierLeadTimeWeekday = "weekday"
-
-	SupplierDeliveryFree     = "free"
-	SupplierDeliveryFreeFrom = "free_from"
-	SupplierDeliveryPaid     = "paid"
-	SupplierDeliveryManager  = "manager"
-
-	SupplierDimensionMM    = "mm"
-	SupplierDimensionCM    = "cm"
-	SupplierDimensionMeter = "meter"
-
-	SupplierWeightGram     = "g"
-	SupplierWeightKilogram = "kg"
-)
-
-// SupplierImportProfile stores the source columns selected for a supplier's file format.
-// References keep both the source index and header so a profile survives column reordering.
 type SupplierImportProfile struct {
 	HeaderRow int                               `json:"header_row,omitempty"`
 	SheetName string                            `json:"sheet_name,omitempty"`
@@ -166,22 +126,12 @@ type SupplierSourceColumn struct {
 	Header string `json:"header,omitempty"`
 }
 
-// SupplierNameMappings holds the category and subcategory replacements that apply
-// when a given supplier is selected. A supplier with its own entry uses only it;
-// suppliers without one fall back to the shared CategoryMappings/SubcategoryMappings.
-type SupplierNameMappings struct {
-	Categories    []CategoryMapping `json:"categories,omitempty"`
-	Subcategories []CategoryMapping `json:"subcategories,omitempty"`
-}
-
 // Config is the full application configuration.
 type Config struct {
 	Version          int               `json:"version"`
 	Columns          []Column          `json:"columns"`
-	CategoryMappings           []CategoryMapping                     `json:"category_mappings,omitempty"`
-	SubcategoryMappings        []CategoryMapping                     `json:"subcategory_mappings,omitempty"`
-	SupplierCategoryMappings   map[string][]SupplierCategoryMapping  `json:"supplier_category_mappings,omitempty"`
-	SupplierNameMappings       map[string]SupplierNameMappings       `json:"supplier_name_mappings,omitempty"`
+	CategoryTree               []CategoryTreeItem                    `json:"category_tree,omitempty"`
+	SupplierSubcategoryMappings map[string][]SubcategorySourceMapping `json:"supplier_subcategory_mappings,omitempty"`
 	StockSettings              StockSettings                         `json:"stock_settings,omitempty"`
 	Suppliers        []string                          `json:"suppliers,omitempty"`
 	SelectedSupplier string                            `json:"selected_supplier,omitempty"`
@@ -267,46 +217,88 @@ func NormalizeAlias(s string) string {
 	return NormalizeHeader(s)
 }
 
-// NameMappingsFor returns the category and subcategory replacements for a supplier.
-// An exact or case-insensitive supplier entry overrides the shared lists entirely.
-func (c Config) NameMappingsFor(supplier string) ([]CategoryMapping, []CategoryMapping) {
-	supplier = strings.TrimSpace(supplier)
-	if supplier == "" {
-		return c.CategoryMappings, c.SubcategoryMappings
-	}
-	if set, ok := c.SupplierNameMappings[supplier]; ok {
-		return set.Categories, set.Subcategories
-	}
-	for name, set := range c.SupplierNameMappings {
-		if strings.EqualFold(strings.TrimSpace(name), supplier) {
-			return set.Categories, set.Subcategories
+// normalizeCategoryTree trims labels and drops empty or duplicate entries.
+func normalizeCategoryTree(items []CategoryTreeItem) []CategoryTreeItem {
+	clean := make([]CategoryTreeItem, 0, len(items))
+	seenCategories := map[string]bool{}
+	for _, item := range items {
+		item.Category = strings.TrimSpace(item.Category)
+		key := NormalizeAlias(item.Category)
+		if key == "" || seenCategories[key] {
+			continue
 		}
-	}
-	return c.CategoryMappings, c.SubcategoryMappings
-}
-
-func normalizeCategoryMappings(mappings []CategoryMapping) []CategoryMapping {
-	clean := make([]CategoryMapping, 0, len(mappings))
-	for _, mapping := range mappings {
-		mapping.Name = strings.TrimSpace(mapping.Name)
-		aliases := make([]string, 0, len(mapping.Aliases))
-		seen := map[string]bool{}
-		if normalizedName := NormalizeAlias(mapping.Name); normalizedName != "" {
-			seen[normalizedName] = true
-		}
-		for _, alias := range mapping.Aliases {
-			alias = strings.TrimSpace(alias)
-			normalized := NormalizeAlias(alias)
-			if normalized == "" || seen[normalized] {
+		seenCategories[key] = true
+		seenSubs := map[string]bool{}
+		subs := make([]string, 0, len(item.Subcategories))
+		for _, sub := range item.Subcategories {
+			sub = strings.TrimSpace(sub)
+			subKey := NormalizeAlias(sub)
+			if subKey == "" || seenSubs[subKey] {
 				continue
 			}
-			seen[normalized] = true
-			aliases = append(aliases, alias)
+			seenSubs[subKey] = true
+			subs = append(subs, sub)
 		}
-		mapping.Aliases = aliases
-		clean = append(clean, mapping)
+		item.Subcategories = subs
+		clean = append(clean, item)
 	}
 	return clean
+}
+
+// SupplierSubcategoryMappingsFor returns the subcategory mappings of a supplier
+// (exact or case-insensitive supplier name).
+func (c Config) SupplierSubcategoryMappingsFor(supplier string) []SubcategorySourceMapping {
+	supplier = strings.TrimSpace(supplier)
+	if supplier == "" {
+		return nil
+	}
+	if list, ok := c.SupplierSubcategoryMappings[supplier]; ok {
+		return list
+	}
+	for name, list := range c.SupplierSubcategoryMappings {
+		if strings.EqualFold(strings.TrimSpace(name), supplier) {
+			return list
+		}
+	}
+	return nil
+}
+
+// ResolveSubcategory converts a subcategory label from a supplier's file into the
+// subcategory of the category tree and the category that owns it.
+// A supplier mapping (source -> subcategory) is tried first, then a direct match
+// against the tree. ok is false when the label is unknown.
+func (c Config) ResolveSubcategory(supplier, raw string) (subcategory, category string, ok bool) {
+	key := NormalizeAlias(raw)
+	if key == "" {
+		return "", "", false
+	}
+	for _, mapping := range c.SupplierSubcategoryMappingsFor(supplier) {
+		if NormalizeAlias(mapping.Source) == key && strings.TrimSpace(mapping.Subcategory) != "" {
+			subcategory = strings.TrimSpace(mapping.Subcategory)
+			break
+		}
+	}
+	if subcategory == "" {
+		for _, item := range c.CategoryTree {
+			for _, sub := range item.Subcategories {
+				if NormalizeAlias(sub) == key {
+					subcategory = sub
+				}
+			}
+		}
+	}
+	if subcategory == "" {
+		return "", "", false
+	}
+	subKey := NormalizeAlias(subcategory)
+	for _, item := range c.CategoryTree {
+		for _, sub := range item.Subcategories {
+			if NormalizeAlias(sub) == subKey {
+				return subcategory, item.Category, true
+			}
+		}
+	}
+	return subcategory, "", true
 }
 
 // SortedColumns returns enabled columns sorted by Order, then by original index for stability.
@@ -437,20 +429,7 @@ func (c *Config) Normalize() {
 			c.Columns[i].Order = 1
 		}
 	}
-	c.CategoryMappings = normalizeCategoryMappings(c.CategoryMappings)
-	c.SubcategoryMappings = normalizeCategoryMappings(c.SubcategoryMappings)
-	cleanNameMappings := make(map[string]SupplierNameMappings, len(c.SupplierNameMappings))
-	for name, set := range c.SupplierNameMappings {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		cleanNameMappings[name] = SupplierNameMappings{
-			Categories:    normalizeCategoryMappings(set.Categories),
-			Subcategories: normalizeCategoryMappings(set.Subcategories),
-		}
-	}
-	c.SupplierNameMappings = cleanNameMappings
+	c.CategoryTree = normalizeCategoryTree(c.CategoryTree)
 
 	c.StockSettings.ZeroReplacement = strings.TrimSpace(c.StockSettings.ZeroReplacement)
 	c.StockSettings.NonZeroReplacement = strings.TrimSpace(c.StockSettings.NonZeroReplacement)
@@ -472,43 +451,29 @@ func (c *Config) Normalize() {
 		cleanSuppliers = append(cleanSuppliers, supplier)
 	}
 	c.Suppliers = cleanSuppliers
-	cleanSupplierCategoryMappings := make(map[string][]SupplierCategoryMapping, len(c.SupplierCategoryMappings))
-	for _, supplier := range c.Suppliers {
-		var mappings []SupplierCategoryMapping
-		for name, candidate := range c.SupplierCategoryMappings {
-			if strings.EqualFold(strings.TrimSpace(name), supplier) {
-				mappings = candidate
-				break
-			}
+	cleanSubcategoryMappings := make(map[string][]SubcategorySourceMapping)
+	for name, list := range c.SupplierSubcategoryMappings {
+		supplier := strings.TrimSpace(name)
+		if supplier == "" {
+			continue
 		}
-		seenCategories := make(map[string]bool, len(mappings))
-		cleanMappings := make([]SupplierCategoryMapping, 0, len(mappings))
-		for _, mapping := range mappings {
-			mapping.Category = strings.TrimSpace(mapping.Category)
-			categoryKey := NormalizeAlias(mapping.Category)
-			if categoryKey == "" || seenCategories[categoryKey] {
+		seenSources := map[string]bool{}
+		clean := make([]SubcategorySourceMapping, 0, len(list))
+		for _, mapping := range list {
+			mapping.Source = strings.TrimSpace(mapping.Source)
+			mapping.Subcategory = strings.TrimSpace(mapping.Subcategory)
+			key := NormalizeAlias(mapping.Source)
+			if key == "" || mapping.Subcategory == "" || seenSources[key] {
 				continue
 			}
-			seenCategories[categoryKey] = true
-			seenSubcategories := make(map[string]bool, len(mapping.Subcategories))
-			subcategories := make([]string, 0, len(mapping.Subcategories))
-			for _, subcategory := range mapping.Subcategories {
-				subcategory = strings.TrimSpace(subcategory)
-				key := NormalizeAlias(subcategory)
-				if key == "" || seenSubcategories[key] {
-					continue
-				}
-				seenSubcategories[key] = true
-				subcategories = append(subcategories, subcategory)
-			}
-			mapping.Subcategories = subcategories
-			cleanMappings = append(cleanMappings, mapping)
+			seenSources[key] = true
+			clean = append(clean, mapping)
 		}
-		if len(cleanMappings) > 0 {
-			cleanSupplierCategoryMappings[supplier] = cleanMappings
+		if len(clean) > 0 {
+			cleanSubcategoryMappings[supplier] = clean
 		}
 	}
-	c.SupplierCategoryMappings = cleanSupplierCategoryMappings
+	c.SupplierSubcategoryMappings = cleanSubcategoryMappings
 	c.SelectedSupplier = strings.TrimSpace(c.SelectedSupplier)
 	if c.SelectedSupplier != "" {
 		selected := ""

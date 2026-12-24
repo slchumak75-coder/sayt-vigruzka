@@ -1350,3 +1350,16 @@ code {
 @media (max-width: 760px) {
   .supplier-category-tables { grid-template-columns: minmax(0, 1fr); }
 }
+.supplier-import-dialog { width: min(1200px, calc(100vw - 24px)); }
+.supplier-import-tables { display: flex; flex-direction: column; gap: 18px; padding: 0 18px; }
+.supplier-import-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.supplier-import-block .settings-toolbar { padding: 0; }
+.supplier-import-dialog .mail-settings-actions { justify-content: flex-end; }
+.import-field-name { padding: 6px 4px; font-size: 13px; }
+.tree-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.tree-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid #d0d7de; border-radius: 12px; background: #f4f7fb; font-size: 12px; }
+.tree-chip-remove { border: 0; background: none; cursor: pointer; font-size: 14px; line-height: 1; color: #8c4650; padding: 0 4px; }
+.tree-add-row { display: flex; gap: 6px; align-items: center; }
+.tree-add-row .cell-input { flex: 1 1 auto; min-width: 0; }
+#categoryTreeTable .col-category-name { width: 30%; }
+.supplier-import-block .col-actions, #categoryTreeTable .col-actions, #supplierSubcategoryTable .col-actions { width: 44px; }

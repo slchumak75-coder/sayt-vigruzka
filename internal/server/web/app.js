@@ -659,12 +659,7 @@
         : `<input class="input import-source-text" type="text" list="importSourceHeaders" autocomplete="off" data-import-target="${escapeHtml(col.key)}" aria-label="Название столбца поставщика для ${label}" placeholder="Например: Номенклатура" value="${escapeHtml(headerValues[0] || '')}">`;
       return `
         <tr data-key="${escapeHtml(col.key)}">
-          <td>
-            <div class="import-field-cell">
-              <input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order" aria-label="Порядок">
-              <input class="cell-input" type="text" value="${escapeHtml(col.name)}" data-field="name" placeholder="Название столбца">
-            </div>
-          </td>
+          <td><div class="import-field-name">${escapeHtml(col.name || col.key)}</div></td>
           <td><div class="import-source-cell">${sourceControl}</div></td>
         </tr>
       `;
@@ -689,6 +684,8 @@
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
     updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
+    renderCategoryTree();
+    renderSupplierSubcategoryTable();
     renderStockSettings();
     renderSupplierSettings();
     renderSelectedSupplierBadge();
@@ -775,7 +772,7 @@
             ${option('g', 'Гр.', weightUnit)}
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
-          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Загрузка</button><button type="button" class="btn btn-secondary btn-small supplier-categories-btn" data-action="configure-categories">Категории</button></td>
+          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
@@ -786,9 +783,6 @@
     });
     tbody.querySelectorAll('[data-supplier-field]:not([data-supplier-field="name"])').forEach((input) => {
       input.addEventListener('change', onSupplierRuleChange);
-    });
-    tbody.querySelectorAll('[data-action="configure-categories"]').forEach((button) => {
-      button.addEventListener('click', openSupplierCategoriesEditor);
     });
     tbody.querySelectorAll('[data-action="configure-import"]').forEach((button) => {
       button.addEventListener('click', onConfigureSupplierImport);
@@ -865,15 +859,10 @@
       importProfiles[next] = importProfiles[previous];
       delete importProfiles[previous];
     }
-    const nameMappings = state.config.supplier_name_mappings || (state.config.supplier_name_mappings = {});
-    if (nameMappings[previous]) {
-      nameMappings[next] = nameMappings[previous];
-      delete nameMappings[previous];
-    }
-    const categoryProfiles = state.config.supplier_category_mappings || (state.config.supplier_category_mappings = {});
-    if (categoryProfiles[previous]) {
-      categoryProfiles[next] = categoryProfiles[previous];
-      delete categoryProfiles[previous];
+    const subcategoryProfiles = state.config.supplier_subcategory_mappings || (state.config.supplier_subcategory_mappings = {});
+    if (subcategoryProfiles[previous]) {
+      subcategoryProfiles[next] = subcategoryProfiles[previous];
+      delete subcategoryProfiles[previous];
     }
     if (String(state.importSettingsSupplier || '').toLowerCase() === String(previous).toLowerCase()) state.importSettingsSupplier = next;
     if (String(state.config.selected_supplier || '').toLowerCase() === String(previous).toLowerCase()) {
@@ -900,9 +889,7 @@
     const index = Number(row?.getAttribute('data-supplier-index'));
     const name = state.config?.suppliers?.[index];
     if (!name) return;
-    state.importSettingsSupplier = name;
-    renderConfig();
-    switchTab('settings');
+    openSupplierImportDialog(name);
     if (!getCurrentImportSourceColumns(name).length) {
       showToast('Загрузите пример файла этого поставщика, затем выберите исходные столбцы.', 'warn');
     }
@@ -924,8 +911,7 @@
     state.config.suppliers.splice(index, 1);
     if (state.config.supplier_settings) delete state.config.supplier_settings[name];
     if (state.config.supplier_import_profiles) delete state.config.supplier_import_profiles[name];
-    if (state.config.supplier_category_mappings) delete state.config.supplier_category_mappings[name];
-    if (state.config.supplier_name_mappings) delete state.config.supplier_name_mappings[name];
+    if (state.config.supplier_subcategory_mappings) delete state.config.supplier_subcategory_mappings[name];
     if (String(state.importSettingsSupplier || '').toLowerCase() === String(name).toLowerCase()) state.importSettingsSupplier = '';
     if (String(state.config.selected_supplier || '').toLowerCase() === String(name).toLowerCase()) {
       state.config.selected_supplier = '';
@@ -956,137 +942,206 @@
 
   // Category and subcategory replacements are stored per supplier. A supplier without
   // its own entry uses the shared lists (older configs); its first edit copies them.
-  function findSupplierNameEntryKey(supplier) {
-    const entries = state.config?.supplier_name_mappings || {};
-    if (Object.prototype.hasOwnProperty.call(entries, supplier)) return supplier;
-    const wanted = String(supplier || '').trim().toLowerCase();
-    if (!wanted) return null;
-    const key = Object.keys(entries).find((name) => name.trim().toLowerCase() === wanted);
-    return key === undefined ? null : key;
+  // ---------- Настройка категорий (общая таблица): категория -> подкатегории ----------
+  function getCategoryTree() {
+    if (!state.config) return [];
+    if (!Array.isArray(state.config.category_tree)) state.config.category_tree = [];
+    return state.config.category_tree;
   }
 
-  function getNameMappings(supplier, kind) {
-    const key = findSupplierNameEntryKey(supplier);
-    if (key !== null) return state.config.supplier_name_mappings[key][kind] || [];
-    return (kind === 'categories' ? state.config?.category_mappings : state.config?.subcategory_mappings) || [];
+  function getAllTreeSubcategories() {
+    const seen = new Map();
+    getCategoryTree().forEach(item => (item.subcategories || []).forEach(sub => {
+      const key = normalizeForCompare(sub);
+      if (key && !seen.has(key)) seen.set(key, sub);
+    }));
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
   }
 
-  function editableNameList(supplier, kind) {
-    if (!state.config.supplier_name_mappings || typeof state.config.supplier_name_mappings !== 'object') {
-      state.config.supplier_name_mappings = {};
-    }
-    let key = findSupplierNameEntryKey(supplier);
-    if (key === null) {
-      const copy = (list) => JSON.parse(JSON.stringify(list || []));
-      state.config.supplier_name_mappings[supplier] = {
-        categories: copy(state.config.category_mappings),
-        subcategories: copy(state.config.subcategory_mappings),
-      };
-      key = supplier;
-    }
-    const entry = state.config.supplier_name_mappings[key];
-    if (!Array.isArray(entry[kind])) entry[kind] = [];
-    return entry[kind];
+  function findTreeCategoryOfSubcategory(subcategory) {
+    const key = normalizeForCompare(subcategory);
+    if (!key) return '';
+    const item = getCategoryTree().find(entry => (entry.subcategories || []).some(sub => normalizeForCompare(sub) === key));
+    return item ? item.category : '';
   }
 
-  function openSupplierCategoriesEditor(event) {
-    const row = event.currentTarget.closest('[data-supplier-index]');
-    const supplier = state.config?.suppliers?.[Number(row?.getAttribute('data-supplier-index'))];
-    if (!supplier) return;
-    state.supplierCategoriesEditing = supplier;
-    renderSupplierCategoriesDialog();
-    $('supplierCategoriesDialog').classList.remove('hidden');
+  // Subcategories allowed under a category (used by the row category editor).
+  function getSupplierSubcategories(category) {
+    const key = normalizeForCompare(category);
+    if (!key) return [];
+    const item = getCategoryTree().find(entry => normalizeForCompare(entry.category) === key);
+    return Array.isArray(item?.subcategories) ? item.subcategories.slice() : [];
   }
 
-  function closeSupplierCategoriesDialog() {
-    $('supplierCategoriesDialog').classList.add('hidden');
-    state.supplierCategoriesEditing = '';
+  function renderCategoryTree() {
+    const tbody = $('categoryTreeBody');
+    if (!tbody || !state.config) return;
+    const tree = getCategoryTree();
+    $('categoryTreeSubcategoryValues').innerHTML = getAllTreeSubcategories()
+      .map(sub => `<option value="${escapeHtml(sub)}"></option>`).join('');
+    tbody.innerHTML = tree.length ? tree.map((item, index) => `
+      <tr data-tree-index="${index}">
+        <td><input class="cell-input" type="text" data-tree-field="category" value="${escapeHtml(item.category || '')}" placeholder="Например: Обувь"></td>
+        <td>
+          <div class="tree-chips">${(item.subcategories || []).map((sub, subIndex) => `
+            <span class="tree-chip">${escapeHtml(sub)}<button type="button" class="tree-chip-remove" data-action="remove-tree-sub" data-sub-index="${subIndex}" aria-label="Удалить подкатегорию">×</button></span>`).join('')}</div>
+          <div class="tree-add-row">
+            <input class="cell-input" type="text" list="categoryTreeSubcategoryValues" data-tree-add placeholder="Выберите из списка или впишите подкатегорию">
+            <button type="button" class="btn btn-secondary btn-small" data-action="add-tree-sub">Добавить</button>
+          </div>
+        </td>
+        <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-tree-row" title="Удалить категорию" aria-label="Удалить категорию">×</button></td>
+      </tr>`).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Добавьте категорию и подкатегории, которые к ней относятся.</td></tr>';
   }
 
-  function renderSupplierCategoriesDialog() {
-    const supplier = state.supplierCategoriesEditing;
-    if (!supplier || !state.config) return;
-    $('supplierCategoriesSubtitle').textContent = 'Поставщик: ' + supplier;
-    const values = (field) => [...new Set((state.templateItems || []).map(item => String(item[field] || '').trim()).filter(Boolean))].sort();
-    $('supplierCategoryValues').innerHTML = values('category').map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
-    $('supplierSubcategoryValues').innerHTML = values('subcategory').map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
-    renderSupplierNameTable('categories', $('categorySettingsBody'));
-    renderSupplierNameTable('subcategories', $('subcategorySettingsBody'));
-  }
-
-  function renderSupplierNameTable(kind, tbody) {
+  function initCategoryTree() {
+    const tbody = $('categoryTreeBody');
     if (!tbody) return;
-    const supplier = state.supplierCategoriesEditing;
-    const rows = getNameMappings(supplier, kind);
-    const isCategory = kind === 'categories';
-    tbody.dataset.kind = kind;
-    tbody.innerHTML = rows.length ? rows.map((mapping, index) => `
-      <tr data-name-index="${index}">
-        <td><input class="cell-input" type="text" data-name-field="name" list="${isCategory ? 'supplierCategoryValues' : 'supplierSubcategoryValues'}" value="${escapeHtml(mapping.name || '')}" placeholder="${isCategory ? 'Например: Обувь' : 'Например: Летняя обувь'}"></td>
-        <td><input class="cell-input" type="text" data-name-field="aliases" list="${isCategory ? 'supplierCategoryValues' : 'supplierSubcategoryValues'}" value="${escapeHtml((mapping.aliases || []).join(', '))}" placeholder="Название из файла поставщика"></td>
-        <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-name-mapping" title="Удалить строку" aria-label="Удалить строку">×</button></td>
-      </tr>
-    `).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Слева название, которое попадёт в таблицу; справа — название из загружаемого файла.</td></tr>';
-    tbody.querySelectorAll('[data-name-field]').forEach((input) => {
-      input.addEventListener('change', onNameMappingFieldChange);
+    tbody.addEventListener('change', (event) => {
+      const row = event.target.closest('[data-tree-index]');
+      const index = Number(row?.dataset.treeIndex);
+      if (!Number.isInteger(index) || !getCategoryTree()[index]) return;
+      if (event.target.dataset.treeField === 'category') {
+        getCategoryTree()[index].category = event.target.value.trim();
+        markConfigDirty();
+        renderDataTable();
+      }
     });
-    tbody.querySelectorAll('[data-action="remove-name-mapping"]').forEach((button) => {
-      button.addEventListener('click', onRemoveNameMapping);
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button) return;
+      const row = button.closest('[data-tree-index]');
+      const index = Number(row?.dataset.treeIndex);
+      const tree = getCategoryTree();
+      if (!Number.isInteger(index) || !tree[index]) return;
+      if (button.dataset.action === 'remove-tree-row') {
+        tree.splice(index, 1);
+      } else if (button.dataset.action === 'remove-tree-sub') {
+        tree[index].subcategories.splice(Number(button.dataset.subIndex), 1);
+      } else if (button.dataset.action === 'add-tree-sub') {
+        const input = row.querySelector('[data-tree-add]');
+        const value = String(input?.value || '').trim();
+        if (!value) return;
+        const owner = findTreeCategoryOfSubcategory(value);
+        if (owner && normalizeForCompare(owner) !== normalizeForCompare(tree[index].category)) {
+          showToast('Подкатегория «' + value + '» уже относится к категории «' + owner + '».', 'error');
+          return;
+        }
+        if (!owner) tree[index].subcategories.push(value);
+      } else {
+        return;
+      }
+      markConfigDirty();
+      renderCategoryTree();
+      renderDataTable();
+    });
+    $('btnAddCategoryTree').addEventListener('click', () => {
+      getCategoryTree().push({ category: '', subcategories: [] });
+      markConfigDirty();
+      renderCategoryTree();
+      const inputs = tbody.querySelectorAll('[data-tree-field="category"]');
+      inputs[inputs.length - 1]?.focus();
     });
   }
 
-  function onNameMappingFieldChange(event) {
-    const index = Number(event.target.closest('[data-name-index]')?.getAttribute('data-name-index'));
-    const kind = event.target.closest('tbody')?.dataset.kind;
-    const supplier = state.supplierCategoriesEditing;
-    if (!kind || !supplier || !Number.isInteger(index)) return;
-    const list = editableNameList(supplier, kind);
-    if (!list[index]) return;
-    if (event.target.dataset.nameField === 'name') {
-      list[index].name = event.target.value.trim();
-    } else {
-      list[index].aliases = event.target.value.split(/[,;\n]+/).map((value) => value.trim()).filter(Boolean);
+  // ---------- Подкатегории поставщика: строка из файла -> подкатегория из таблицы категорий ----------
+  function supplierSubcategoryList(supplier, create) {
+    if (!state.config || !supplier) return [];
+    if (!state.config.supplier_subcategory_mappings || typeof state.config.supplier_subcategory_mappings !== 'object') {
+      state.config.supplier_subcategory_mappings = {};
     }
-    markConfigDirty();
-    renderDataTable();
+    const map = state.config.supplier_subcategory_mappings;
+    let key = Object.keys(map).find(name => name.trim().toLowerCase() === String(supplier).trim().toLowerCase());
+    if (key === undefined) {
+      if (!create) return [];
+      key = supplier;
+      map[key] = [];
+    }
+    if (!Array.isArray(map[key])) map[key] = [];
+    return map[key];
   }
 
-  function addNameMappingRow(kind) {
-    const supplier = state.supplierCategoriesEditing;
-    if (!supplier) return;
-    editableNameList(supplier, kind).push({ name: '', aliases: [] });
-    const tbody = kind === 'categories' ? $('categorySettingsBody') : $('subcategorySettingsBody');
-    renderSupplierNameTable(kind, tbody);
-    const inputs = tbody.querySelectorAll('[data-name-field="name"]');
-    inputs[inputs.length - 1]?.focus();
-    markConfigDirty();
+  function renderSupplierSubcategoryTable() {
+    const tbody = $('supplierSubcategoryBody');
+    if (!tbody || !state.config) return;
+    const supplier = String(state.importSettingsSupplier || state.config.selected_supplier || '').trim();
+    const list = supplierSubcategoryList(supplier, false);
+    const options = getAllTreeSubcategories();
+    $('supplierSourceSubcategoryValues').innerHTML = [...new Set((state.templateItems || [])
+      .map(item => String(item.subcategory || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }))
+      .map(value => `<option value="${escapeHtml(value)}"></option>`).join('');
+    tbody.innerHTML = list.length ? list.map((mapping, index) => {
+      const chosen = String(mapping.subcategory || '');
+      const list2 = chosen && !options.some(sub => normalizeForCompare(sub) === normalizeForCompare(chosen)) ? [chosen, ...options] : options;
+      const category = findTreeCategoryOfSubcategory(chosen);
+      return `
+        <tr data-sub-index="${index}">
+          <td><input class="cell-input" type="text" list="supplierSourceSubcategoryValues" data-sub-field="source" value="${escapeHtml(mapping.source || '')}" placeholder="Подкатегория из файла поставщика"></td>
+          <td>
+            <select class="input" data-sub-field="subcategory">
+              <option value="">— выберите подкатегорию —</option>
+              ${list2.map(sub => `<option value="${escapeHtml(sub)}" ${sub === chosen ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
+            </select>
+            <div class="muted small-note">Категория: ${escapeHtml(category || '—')}</div>
+          </td>
+          <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-sub-map" title="Удалить строку" aria-label="Удалить строку">×</button></td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Впишите подкатегорию из файла слева и выберите подкатегорию справа — категория подставится сама.</td></tr>';
   }
 
-  function onRemoveNameMapping(event) {
-    const index = Number(event.currentTarget.closest('[data-name-index]')?.getAttribute('data-name-index'));
-    const kind = event.currentTarget.closest('tbody')?.dataset.kind;
-    const supplier = state.supplierCategoriesEditing;
-    if (!kind || !supplier || !Number.isInteger(index)) return;
-    const list = editableNameList(supplier, kind);
-    if (!list[index]) return;
-    list.splice(index, 1);
-    renderSupplierNameTable(kind, event.currentTarget.closest('tbody'));
-    markConfigDirty();
-    renderDataTable();
-  }
-
-  function initSupplierCategoriesDialog() {
-    $('btnAddCategoryMapping').addEventListener('click', () => addNameMappingRow('categories'));
-    $('btnAddSubcategoryMapping').addEventListener('click', () => addNameMappingRow('subcategories'));
-    $('btnCloseSupplierCategories').addEventListener('click', closeSupplierCategoriesDialog);
-    $('btnDoneSupplierCategories').addEventListener('click', closeSupplierCategoriesDialog);
-    $('supplierCategoriesDialog').addEventListener('mousedown', (event) => {
-      if (event.target === $('supplierCategoriesDialog')) closeSupplierCategoriesDialog();
+  function initSupplierSubcategoryTable() {
+    const tbody = $('supplierSubcategoryBody');
+    if (!tbody) return;
+    const currentList = () => supplierSubcategoryList(String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim(), true);
+    tbody.addEventListener('change', (event) => {
+      const index = Number(event.target.closest('[data-sub-index]')?.dataset.subIndex);
+      const list = currentList();
+      if (!Number.isInteger(index) || !list[index]) return;
+      if (event.target.dataset.subField === 'source') list[index].source = event.target.value.trim();
+      else if (event.target.dataset.subField === 'subcategory') list[index].subcategory = event.target.value;
+      else return;
+      markConfigDirty();
+      renderSupplierSubcategoryTable();
+      renderDataTable();
+    });
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action="remove-sub-map"]');
+      if (!button) return;
+      const index = Number(button.closest('[data-sub-index]')?.dataset.subIndex);
+      const list = currentList();
+      if (!Number.isInteger(index) || !list[index]) return;
+      list.splice(index, 1);
+      markConfigDirty();
+      renderSupplierSubcategoryTable();
+      renderDataTable();
+    });
+    $('btnAddSupplierSubcategory').addEventListener('click', () => {
+      currentList().push({ source: '', subcategory: '' });
+      markConfigDirty();
+      renderSupplierSubcategoryTable();
+      const inputs = tbody.querySelectorAll('[data-sub-field="source"]');
+      inputs[inputs.length - 1]?.focus();
     });
   }
 
-  function getSelectedNameMappings(kind) {
-    return getNameMappings(state.config?.selected_supplier, kind);
+  function openSupplierImportDialog(name) {
+    state.importSettingsSupplier = name;
+    renderConfig();
+    $('supplierImportDialog').classList.remove('hidden');
+  }
+
+  function closeSupplierImportDialog() {
+    $('supplierImportDialog').classList.add('hidden');
+  }
+
+  function initSupplierImportDialog() {
+    $('btnDoneSupplierImport').addEventListener('click', closeSupplierImportDialog);
+    $('btnCloseSupplierImport').addEventListener('click', closeSupplierImportDialog);
+    $('supplierImportDialog').addEventListener('mousedown', (event) => {
+      if (event.target === $('supplierImportDialog')) closeSupplierImportDialog();
+    });
+    initSupplierSubcategoryTable();
   }
 
   function renderExportSettings() {
@@ -1099,7 +1154,7 @@
       const checked = isExportEnabled(col) ? 'checked' : '';
       return `
         <tr data-key="${escapeHtml(col.key)}">
-          <td style="text-align:center;">${escapeHtml(col.order)}</td>
+          <td style="text-align:center;"><input class="cell-input cell-input-num" type="number" min="1" step="1" value="${escapeHtml(col.order)}" data-field="order" aria-label="Номер столбца в выгрузке"></td>
           <td>${escapeHtml(col.name || col.key)}</td>
           <td style="text-align:center;">
             <input type="checkbox" data-export-field="export" ${checked}>
@@ -1108,6 +1163,9 @@
       `;
     }).join('');
 
+    tbody.querySelectorAll('[data-field="order"]').forEach(inp => {
+      inp.addEventListener('change', onColumnFieldChange);
+    });
     tbody.querySelectorAll('[data-export-field="export"]').forEach(inp => {
       inp.addEventListener('change', (e) => {
         const tr = e.target.closest('tr[data-key]');
@@ -1353,9 +1411,8 @@
       getFilterSourceIndex(targetKey),
       getHeaderRow(),
       getSelectedSheet(),
-      targetKey === 'parentid_name1' ? getSelectedNameMappings('categories') : null,
-      targetKey === 'parentid_name2' ? getSelectedNameMappings('subcategories') : null,
-      ['parentid_name1', 'parentid_name2'].includes(targetKey) ? (state.config?.supplier_category_mappings?.[state.config?.selected_supplier] || []) : null,
+      ['parentid_name1', 'parentid_name2'].includes(targetKey) ? getCategoryTree() : null,
+      ['parentid_name1', 'parentid_name2'].includes(targetKey) ? supplierSubcategoryList(state.config?.selected_supplier, false) : null,
       ['parentid_name1', 'parentid_name2'].includes(targetKey) ? state.templateRevision : null,
     ]);
   }
@@ -1368,16 +1425,14 @@
     const source = String(value ?? '');
     const normalized = normalizeForCompare(source);
     if (!normalized) return source;
-    const mappings = getSelectedNameMappings(targetKey === 'parentid_name2' ? 'subcategories' : 'categories');
-    for (const mapping of mappings) {
-      const name = String(mapping.name ?? '').trim();
-      if (!name) continue;
-      if (normalizeForCompare(name) === normalized
-        || (mapping.aliases || []).some(alias => normalizeForCompare(alias) === normalized)) {
-        return name;
-      }
+    if (targetKey === 'parentid_name2') {
+      const hit = supplierSubcategoryList(state.config?.selected_supplier, false)
+        .find(mapping => mapping.subcategory && normalizeForCompare(mapping.source) === normalized);
+      if (hit) return hit.subcategory;
+      return getAllTreeSubcategories().find(sub => normalizeForCompare(sub) === normalized) || source;
     }
-    return source;
+    const category = getCategoryTree().find(item => normalizeForCompare(item.category) === normalized);
+    return category ? category.category : source;
   }
 
   function getRawFilterValue(row, targetKey) {
@@ -1426,14 +1481,6 @@
     if (targetKey === SUPPLIER_DELIVERY_COLUMN_KEY) return getSupplierDeliveryPreview();
     if (targetKey === 'prop_weight_gross') return appendSupplierWeightUnitPreview(getMappedRowValue(row, targetKey));
     return getMappedRowValue(row, targetKey);
-  }
-
-  function getSupplierSubcategories(category) {
-    const supplier = String(state.config?.selected_supplier || '').trim();
-    const rules = state.config?.supplier_category_mappings?.[supplier] || [];
-    const normalized = normalizeForCompare(category);
-    const mapping = rules.find(item => normalizeForCompare(item.category) === normalized);
-    return Array.isArray(mapping?.subcategories) ? mapping.subcategories.slice() : [];
   }
 
   function getMappedRowValue(row, targetKey) {
@@ -1714,11 +1761,10 @@
     if (filterKey === 'parentid_name1' || filterKey === 'parentid_name2') {
       const valueKey = filterKey === 'parentid_name1' ? 'category' : 'subcategory';
       const extraValues = state.templateItems.map(item => mapConfiguredValue(item[valueKey], filterKey));
-      const supplierRules = state.config?.supplier_category_mappings?.[state.config?.selected_supplier] || [];
       if (filterKey === 'parentid_name1') {
-        extraValues.push(...supplierRules.map(rule => rule.category));
+        extraValues.push(...getCategoryTree().map(item => item.category));
       } else {
-        extraValues.push(...supplierRules.flatMap(rule => Array.isArray(rule.subcategories) ? rule.subcategories : []));
+        extraValues.push(...getAllTreeSubcategories());
       }
       const seen = new Set(values.map(value => normalizeForCompare(value)));
       extraValues.forEach(value => {
@@ -3753,7 +3799,8 @@
     initSettingsDropdown();
     initMailControls();
     initCategoryPopover();
-    initSupplierCategoriesDialog();
+    initCategoryTree();
+    initSupplierImportDialog();
     initDataTableInteractions();
     initSettingsMenu();
     initSettingsSaveWindowBridge();
