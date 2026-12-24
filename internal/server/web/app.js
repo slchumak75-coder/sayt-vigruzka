@@ -1125,8 +1125,9 @@
       if (event.target.dataset.subField === 'source') list[index].source = event.target.value.trim();
       else if (event.target.dataset.subField === 'subcategory') list[index].subcategory = event.target.value;
       else return;
+      // Do not rebuild the table here: a re-render on blur replaces the button under the
+      // mouse, so the click on «×» or «Добавить» is lost.
       markConfigDirty();
-      renderSupplierSubcategoryTable();
       renderDataTable();
     });
     tbody.addEventListener('click', (event) => {
