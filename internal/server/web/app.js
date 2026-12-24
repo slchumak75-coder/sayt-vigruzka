@@ -1094,7 +1094,6 @@
     tbody.innerHTML = list.length ? list.map((mapping, index) => {
       const chosen = String(mapping.subcategory || '');
       const list2 = chosen && !options.some(sub => normalizeForCompare(sub) === normalizeForCompare(chosen)) ? [chosen, ...options] : options;
-      const category = findTreeCategoryOfSubcategory(chosen);
       return `
         <tr data-sub-index="${index}">
           <td><input class="cell-input" type="text" list="supplierSourceSubcategoryValues" data-sub-field="source" value="${escapeHtml(mapping.source || '')}" placeholder="Подкатегория из файла поставщика"></td>
@@ -1103,7 +1102,6 @@
               <option value="">— выберите подкатегорию —</option>
               ${list2.map(sub => `<option value="${escapeHtml(sub)}" ${sub === chosen ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
             </select>
-            <div class="muted small-note">Категория: ${escapeHtml(category || '—')}</div>
           </td>
           <td><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-sub-map" title="Удалить строку" aria-label="Удалить строку">×</button></td>
         </tr>`;
