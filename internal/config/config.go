@@ -115,6 +115,47 @@ type SubcategorySourceMapping struct {
 	Subcategory string `json:"subcategory"`
 }
 
+// StockSettings contains the four replacement rules for the incoming
+// warehouse_all value. Empty replacement text means "keep the source value".
+type StockSettings struct {
+	ZeroReplacement             string `json:"zero_replacement,omitempty"`
+	NonZeroReplacement          string `json:"nonzero_replacement,omitempty"`
+	DaysThreshold               int    `json:"days_threshold"`
+	BelowThresholdReplacement   string `json:"below_threshold_replacement,omitempty"`
+	AtOrAboveReplacement        string `json:"at_or_above_replacement,omitempty"`
+}
+
+// SupplierExportSettings stores delivery, dimension, and weight rules for one supplier.
+type SupplierExportSettings struct {
+	LeadTimeMode     string `json:"lead_time_mode,omitempty"` // days or weekday
+	LeadTimeDays     string `json:"lead_time_days,omitempty"`
+	LeadTimeWeekday  string `json:"lead_time_weekday,omitempty"`
+	DeliveryMode     string `json:"delivery_mode,omitempty"` // free, free_from, paid, manager
+	FreeDeliveryFrom string `json:"free_delivery_from,omitempty"`
+	DeliveryCost     string `json:"delivery_cost,omitempty"`
+	DimensionUnit    string `json:"dimension_unit,omitempty"` // mm, cm, meter
+	WeightUnit      string `json:"weight_unit,omitempty"`    // g, kg
+}
+
+const (
+	SupplierLeadTimeDays    = "days"
+	SupplierLeadTimeWeekday = "weekday"
+
+	SupplierDeliveryFree     = "free"
+	SupplierDeliveryFreeFrom = "free_from"
+	SupplierDeliveryPaid     = "paid"
+	SupplierDeliveryManager  = "manager"
+
+	SupplierDimensionMM    = "mm"
+	SupplierDimensionCM    = "cm"
+	SupplierDimensionMeter = "meter"
+
+	SupplierWeightGram     = "g"
+	SupplierWeightKilogram = "kg"
+)
+
+// SupplierImportProfile stores the source columns selected for a supplier's file format.
+// References keep both the source index and header so a profile survives column reordering.
 type SupplierImportProfile struct {
 	HeaderRow int                               `json:"header_row,omitempty"`
 	SheetName string                            `json:"sheet_name,omitempty"`
@@ -130,7 +171,7 @@ type SupplierSourceColumn struct {
 type Config struct {
 	Version          int               `json:"version"`
 	Columns          []Column          `json:"columns"`
-	CategoryTree               []CategoryTreeItem                    `json:"category_tree,omitempty"`
+	CategoryTree                []CategoryTreeItem                    `json:"category_tree,omitempty"`
 	SupplierSubcategoryMappings map[string][]SubcategorySourceMapping `json:"supplier_subcategory_mappings,omitempty"`
 	StockSettings              StockSettings                         `json:"stock_settings,omitempty"`
 	Suppliers        []string                          `json:"suppliers,omitempty"`
@@ -300,6 +341,7 @@ func (c Config) ResolveSubcategory(supplier, raw string) (subcategory, category 
 	}
 	return subcategory, "", true
 }
+
 
 // SortedColumns returns enabled columns sorted by Order, then by original index for stability.
 func (c *Config) SortedColumns() []Column {
