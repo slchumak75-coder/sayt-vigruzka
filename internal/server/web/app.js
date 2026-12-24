@@ -1024,10 +1024,14 @@
         if (!value) return;
         const owner = findTreeCategoryOfSubcategory(value);
         if (owner && normalizeForCompare(owner) !== normalizeForCompare(tree[index].category)) {
-          showToast('Подкатегория «' + value + '» уже относится к категории «' + owner + '».', 'error');
-          return;
+          // Subcategory belongs to one category only: move it here and say so.
+          const from = tree.find(item => normalizeForCompare(item.category) === normalizeForCompare(owner));
+          if (from) from.subcategories = from.subcategories.filter(sub => normalizeForCompare(sub) !== normalizeForCompare(value));
+          showToast('Подкатегория «' + value + '» перенесена из категории «' + owner + '».', 'warn');
         }
-        if (!owner) tree[index].subcategories.push(value);
+        if (!tree[index].subcategories.some(sub => normalizeForCompare(sub) === normalizeForCompare(value))) {
+          tree[index].subcategories.push(value);
+        }
       } else {
         return;
       }

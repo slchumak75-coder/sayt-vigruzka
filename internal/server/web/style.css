@@ -1131,6 +1131,7 @@ code {
 
 /* Toast */
 .toast {
+  z-index: 1000;
   position: fixed;
   bottom: 22px;
   right: 22px;
@@ -1350,8 +1351,8 @@ code {
 @media (max-width: 760px) {
   .supplier-category-tables { grid-template-columns: minmax(0, 1fr); }
 }
-.supplier-import-dialog { width: min(1200px, calc(100vw - 24px)); }
-.supplier-import-tables { display: flex; flex-direction: column; gap: 18px; padding: 0 18px; }
+.supplier-import-dialog { width: min(1400px, calc(100vw - 24px)); }
+.supplier-import-tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; padding: 0 18px; align-items: start; }
 .supplier-import-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .supplier-import-block .settings-toolbar { padding: 0; }
 .supplier-import-dialog .mail-settings-actions { justify-content: flex-end; }
@@ -1363,3 +1364,6 @@ code {
 .tree-add-row .cell-input { flex: 1 1 auto; min-width: 0; }
 #categoryTreeTable .col-category-name { width: 30%; }
 .supplier-import-block .col-actions, #categoryTreeTable .col-actions, #supplierSubcategoryTable .col-actions { width: 44px; }
+@media (max-width: 1000px) {
+  .supplier-import-tables { grid-template-columns: minmax(0, 1fr); }
+}
