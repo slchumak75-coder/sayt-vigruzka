@@ -1007,6 +1007,11 @@
         renderDataTable();
       }
     });
+    tbody.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.target.matches('[data-tree-add]')) return;
+      event.preventDefault();
+      event.target.closest('[data-tree-index]')?.querySelector('[data-action="add-tree-sub"]')?.click();
+    });
     tbody.addEventListener('click', (event) => {
       const button = event.target.closest('[data-action]');
       if (!button) return;

@@ -1367,3 +1367,4 @@ code {
 @media (max-width: 1000px) {
   .supplier-import-tables { grid-template-columns: minmax(0, 1fr); }
 }
+.supplier-import-header { justify-content: flex-end; }
