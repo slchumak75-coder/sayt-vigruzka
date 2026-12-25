@@ -1042,7 +1042,6 @@
     const items = row.subcategories.map((sub, i) => `
         <div class="cat-dd-item"><span class="cat-dd-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
     return `
-      <div class="template-current-label">Подкатегории: ${row.subcategories.length}</div>
       ${row.subcategories.length ? `<div class="cat-dd-list">${items}</div>` : '<div class="template-current-label">Подкатегорий пока нет</div>'}
       <div class="cat-dd-add">
         <input class="cell-input" type="text" data-cat-sub-input placeholder="Новая подкатегория">

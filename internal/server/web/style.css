@@ -1373,6 +1373,11 @@ code {
 /* Category table: right column is one button per row; the subcategory list is a floating
    panel (.cat-dd-popup, styled like the «Шаблон» menu) attached to <body>. Row height never changes. */
 .data-table td.cat-dd-cell { overflow: hidden; }
+/* Fixed column widths: the trigger text must never change the table's column widths. */
+#categoryRowsTable { table-layout: fixed; width: 100%; }
+#categoryRowsTable th:nth-child(1), #categoryRowsTable td:nth-child(1) { width: 40%; }
+#categoryRowsTable th:nth-child(2), #categoryRowsTable td:nth-child(2) { width: auto; }
+#categoryRowsTable th:nth-child(3), #categoryRowsTable td:nth-child(3) { width: 56px; text-align: center; }
 .cat-dd-trigger {
   display: flex;
   align-items: center;
