@@ -2212,9 +2212,8 @@
       const toggleActive = isName ? state.templatePreview : state.noveltyOnly;
       const filterActive = state.columnFilters?.[col.key] ? ' active' : '';
       const filterBtn = `<button type="button" class="th-filter-btn${filterActive}" data-action="column-filter" data-filter-key="${escapeHtml(col.key)}" title="Фильтр: ${escapeHtml(title)}" aria-label="Фильтр ${escapeHtml(title)}">▾</button>`;
-      const toggleBtn = (isName || isNovelty)
-        ? `<span class="header-toggle-indicator${toggleActive ? ' active' : ''}" aria-hidden="true">${isName ? 'Ш' : 'Н'}</span>`
-        : '';
+      // The header itself is the toggle (click); no letter indicator is drawn.
+      const toggleBtn = '';
       const toggleHeaderClass = isName ? ' template-name-filter-header' : (isNovelty ? ' novelty-toggle-header' : '');
       const toggleActiveClass = toggleActive
         ? (isName ? ' template-name-filter-active' : (isNovelty ? ' novelty-toggle-active' : ''))
