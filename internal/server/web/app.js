@@ -1127,6 +1127,18 @@
       event.preventDefault();
       addSubcategory();
     });
+    adjustCategoryPanelPosition(tbody);
+  }
+
+  // The dropdown must stay visible: if there is not enough room below the row,
+  // the panel opens upward instead of being clipped by the scrollable tab.
+  function adjustCategoryPanelPosition(tbody) {
+    const panel = tbody.querySelector('[data-cat-panel]');
+    if (!panel || !panel.parentElement) return;
+    const rect = panel.parentElement.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    panel.classList.toggle('opens-up', spaceBelow < 260 && spaceAbove > spaceBelow);
   }
 
   function initCategoryRows() {

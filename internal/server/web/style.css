@@ -593,10 +593,6 @@ code {
 .template-name-toggle.is-selected {
   font-weight: 600;
 }
-.template-name-toggle:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
 .data-table thead th.row-num-head {
   width: var(--row-number-width, 46px);
   min-width: var(--row-number-width, 46px);
@@ -1401,6 +1397,12 @@ code {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
   min-width: 320px;
 }
+.cat-sub-panel.opens-up {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 4px;
+}
 .cat-sub-list {
   display: flex;
   flex-direction: column;
@@ -1423,8 +1425,17 @@ code {
 .cat-sub-item-name { overflow-wrap: anywhere; }
 .cat-sub-empty { font-size: 12px; color: #6b7a90; padding: 4px 2px; }
 
-/* Focus on any field: no outline, no halo, no border change (the oval focus frame is removed everywhere) */
-input:focus, input:focus-visible, select:focus, select:focus-visible, textarea:focus, textarea:focus-visible, button:focus-visible, [contenteditable]:focus {
+/* Focus anywhere in the program: no outline, no halo, no border change.
+   The oval focus frame is removed everywhere — for every focusable element
+   (inputs, selects, textareas, buttons, links, tabindex elements), both on
+   mouse click (:focus) and on keyboard navigation (:focus-visible). */
+*:focus, *:focus-visible {
+  outline: none !important;
+}
+input:focus, input:focus-visible, select:focus, select:focus-visible,
+textarea:focus, textarea:focus-visible, button:focus, button:focus-visible,
+a:focus, a:focus-visible, [tabindex]:focus, [tabindex]:focus-visible,
+[contenteditable]:focus, [contenteditable]:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
