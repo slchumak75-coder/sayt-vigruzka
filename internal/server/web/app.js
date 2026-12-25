@@ -995,7 +995,10 @@
     return map[key];
   }
 
-  // ---------- «Настройка категорий»: одна строка на категорию, подкатегории в выпадающем окне ----------
+  // ---------- «Настройка категорий» ----------
+  // Слева — название категории, справа — выпадающий список её подкатегорий.
+  // Категории и подкатегории вводит пользователь. Хранится в state.config.category_tree:
+  // [{category, subcategories: [...]}]. Выпадающий список — нативный <details>.
   function categoryRows() {
     if (!Array.isArray(state.categoryRows)) {
       state.categoryRows = (state.config?.category_tree || []).map(item => ({
@@ -1026,142 +1029,145 @@
       .filter(item => item.category);
   }
 
-  function categoryPanelHtml(row, index) {
+  function categoryDropdownHtml(row, index) {
+    const names = row.subcategories.map(sub => escapeHtml(sub)).join(', ');
+    const summary = names || '<span class="muted">Выберите или добавьте подкатегории</span>';
     const items = row.subcategories.map((sub, i) => `
-      <div class="cat-sub-item"><span class="cat-sub-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
+          <li class="cat-dd-item"><span>${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></li>`).join('');
+    const open = state.openCategoryRow === index ? ' open' : '';
     return `
-      <div class="cat-sub-panel" data-cat-panel="${index}">
-        <div class="cat-sub-list">${items || '<div class="cat-sub-empty">Подкатегорий пока нет</div>'}</div>
-        <div class="tree-add-row">
-          <input class="cell-input" type="text" data-cat-sub-input placeholder="Впишите подкатегорию">
-          <button type="button" class="btn btn-secondary btn-small" data-cat-sub-add>Добавить</button>
+      <details class="cat-dd" data-cat-dd="${index}"${open}>
+        <summary class="cat-dd-summary">${summary}</summary>
+        <div class="cat-dd-body">
+          ${row.subcategories.length ? `<ul class="cat-dd-list">${items}</ul>` : '<div class="cat-dd-empty">Подкатегорий пока нет</div>'}
+          <div class="cat-dd-add">
+            <input class="cell-input" type="text" data-cat-sub-input placeholder="Новая подкатегория">
+            <button type="button" class="btn btn-secondary btn-small" data-cat-sub-add>Добавить</button>
+          </div>
         </div>
-      </div>`;
+      </details>`;
   }
 
   function renderCategoryRows() {
     const tbody = $('categoryRowsBody');
     if (!tbody || !state.config) return;
     const rows = categoryRows();
-    tbody.innerHTML = rows.length ? rows.map((row, index) => {
-      const summary = row.subcategories.length
-        ? row.subcategories.map(sub => escapeHtml(sub)).join(', ')
-        : '<span class="muted">Выберите или добавьте подкатегории</span>';
-      return `
+    if (state.openCategoryRow !== null && !rows[state.openCategoryRow]) state.openCategoryRow = null;
+    tbody.innerHTML = rows.length ? rows.map((row, index) => `
       <tr data-cat-row="${index}">
         <td><input class="cell-input" type="text" data-cat-field="category" value="${escapeHtml(row.category)}" placeholder="Например: Обувь"></td>
-        <td class="cat-sub-cell">
-          <button type="button" class="cat-sub-toggle" data-cat-toggle="${index}">
-            <span class="cat-sub-summary">${summary}</span><span class="cat-sub-arrow">▾</span>
-          </button>
-          ${state.openCategoryRow === index ? categoryPanelHtml(row, index) : ''}
-        </td>
+        <td class="cat-dd-cell">${categoryDropdownHtml(row, index)}</td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию">×</button></td>
-      </tr>`;
-    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
+      </tr>`).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
+  }
 
-    tbody.querySelectorAll('[data-cat-field="category"]').forEach((input) => {
-      input.addEventListener('input', () => {
-        const index = Number(input.closest('[data-cat-row]').dataset.catRow);
-        if (!rows[index]) return;
-        rows[index].category = input.value;
-        syncCategoryTree();
-        markConfigDirty();
-      });
+  function initCategoryRows() {
+    const tbody = $('categoryRowsBody');
+    const addButton = $('btnAddCategoryRow');
+    if (!tbody || !addButton) return;
+    const rowIndexOf = (el) => Number(el.closest('[data-cat-row]')?.dataset.catRow);
+
+    addButton.addEventListener('click', () => {
+      categoryRows().push({ category: '', subcategories: [] });
+      renderCategoryRows();
+      const inputs = tbody.querySelectorAll('[data-cat-field="category"]');
+      inputs[inputs.length - 1]?.focus();
     });
-    tbody.querySelectorAll('[data-cat-remove]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const index = Number(button.dataset.catRemove);
-        rows.splice(index, 1);
-        if (state.openCategoryRow === index) state.openCategoryRow = null;
-        else if (state.openCategoryRow > index) state.openCategoryRow -= 1;
+
+    // Typing a category name only updates the state; no re-render, so the field keeps focus.
+    tbody.addEventListener('input', (event) => {
+      const input = event.target.closest('[data-cat-field="category"]');
+      if (!input) return;
+      const row = categoryRows()[rowIndexOf(input)];
+      if (!row) return;
+      row.category = input.value;
+      syncCategoryTree();
+      markConfigDirty();
+    });
+
+    function addSubcategory(dd) {
+      const index = Number(dd.dataset.catDd);
+      const row = categoryRows()[index];
+      const input = dd.querySelector('[data-cat-sub-input]');
+      if (!row || !input) return;
+      const value = input.value.trim();
+      if (!value) {
+        showToast('Впишите подкатегорию.', 'error');
+        input.focus();
+        return;
+      }
+      if (row.subcategories.some(sub => normalizeForCompare(sub) === normalizeForCompare(value))) {
+        showToast('Эта подкатегория уже есть в категории.', 'error');
+        input.focus();
+        return;
+      }
+      row.subcategories.push(value);
+      state.openCategoryRow = index;
+      syncCategoryTree();
+      markConfigDirty();
+      renderCategoryRows();
+      tbody.querySelector(`[data-cat-dd="${index}"] [data-cat-sub-input]`)?.focus();
+    }
+
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button || !tbody.contains(button)) return;
+      if (button.hasAttribute('data-cat-remove')) {
+        categoryRows().splice(Number(button.dataset.catRemove), 1);
+        state.openCategoryRow = null;
         syncCategoryTree();
         markConfigDirty();
         renderCategoryRows();
-      });
-    });
-    tbody.querySelectorAll('[data-cat-toggle]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const index = Number(button.dataset.catToggle);
-        state.openCategoryRow = state.openCategoryRow === index ? null : index;
-        renderCategoryRows();
-        tbody.querySelector('[data-cat-panel] [data-cat-sub-input]')?.focus();
-      });
-    });
-    tbody.querySelectorAll('[data-cat-sub-remove]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const index = state.openCategoryRow;
-        const row = rows[index];
+        return;
+      }
+      if (button.hasAttribute('data-cat-sub-remove')) {
+        const row = categoryRows()[state.openCategoryRow];
         if (!row) return;
         row.subcategories.splice(Number(button.dataset.catSubRemove), 1);
         syncCategoryTree();
         markConfigDirty();
         renderCategoryRows();
+        return;
+      }
+      if (button.hasAttribute('data-cat-sub-add')) addSubcategory(button.closest('details.cat-dd'));
+    });
+
+    tbody.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.target.matches('[data-cat-sub-input]')) return;
+      event.preventDefault();
+      addSubcategory(event.target.closest('details.cat-dd'));
+    });
+
+    // Only one dropdown is open at a time; state follows the native open/close of <details>.
+    // The toggle event does not bubble, so it is caught in the capture phase.
+    tbody.addEventListener('toggle', (event) => {
+      const dd = event.target;
+      if (!dd.matches || !dd.matches('details.cat-dd')) return;
+      const index = Number(dd.dataset.catDd);
+      if (dd.open) {
+        state.openCategoryRow = index;
+        tbody.querySelectorAll('details.cat-dd[open]').forEach(other => {
+          if (other !== dd) other.open = false;
+        });
+      } else if (state.openCategoryRow === index) {
+        state.openCategoryRow = null;
+      }
+    }, true);
+
+    // Click outside or Escape closes the open dropdown.
+    // State is cleared synchronously here: the toggle event is asynchronous, and a re-render
+    // that happens before it would otherwise reopen the dropdown.
+    document.addEventListener('mousedown', (event) => {
+      tbody.querySelectorAll('details.cat-dd[open]').forEach(dd => {
+        if (dd.contains(event.target)) return;
+        dd.open = false;
+        state.openCategoryRow = null;
       });
     });
-    const panelInput = tbody.querySelector('[data-cat-panel] [data-cat-sub-input]');
-    const addSubcategory = () => {
-      const index = state.openCategoryRow;
-      const row = rows[index];
-      if (!row || !panelInput) return;
-      const value = panelInput.value.trim();
-      if (!value) {
-        showToast('Впишите подкатегорию.', 'error');
-        panelInput.focus();
-        return;
-      }
-      if (row.subcategories.some(sub => normalizeForCompare(sub) === normalizeForCompare(value))) {
-        showToast('Эта подкатегория уже есть в категории.', 'error');
-        panelInput.focus();
-        return;
-      }
-      row.subcategories.push(value);
-      syncCategoryTree();
-      markConfigDirty();
-      renderCategoryRows();
-      tbody.querySelector('[data-cat-panel] [data-cat-sub-input]')?.focus();
-    };
-    tbody.querySelector('[data-cat-sub-add]')?.addEventListener('click', addSubcategory);
-    panelInput?.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      addSubcategory();
-    });
-    adjustCategoryPanelPosition(tbody);
-  }
-
-  // The dropdown must stay visible: if there is not enough room below the row,
-  // the panel opens upward instead of being clipped by the scrollable tab.
-  function adjustCategoryPanelPosition(tbody) {
-    const panel = tbody.querySelector('[data-cat-panel]');
-    if (!panel || !panel.parentElement) return;
-    const rect = panel.parentElement.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    panel.classList.toggle('opens-up', spaceBelow < 260 && spaceAbove > spaceBelow);
-  }
-
-  function initCategoryRows() {
-    const button = $('btnAddCategoryRow');
-    if (!button) return;
-    button.addEventListener('click', () => {
-      categoryRows().push({ category: '', subcategories: [] });
-      renderCategoryRows();
-      const inputs = $('categoryRowsBody').querySelectorAll('[data-cat-field="category"]');
-      inputs[inputs.length - 1]?.focus();
-    });
-    // Closing the dropdown only removes its node: re-rendering here would
-    // replace the element the user is clicking.
-    document.addEventListener('mousedown', (event) => {
-      if (state.openCategoryRow === null || state.openCategoryRow === undefined) return;
-      if (event.target.closest && event.target.closest('.cat-sub-cell')) return;
-      state.openCategoryRow = null;
-      document.querySelector('#categoryRowsBody .cat-sub-panel')?.remove();
-    });
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || state.openCategoryRow === null || state.openCategoryRow === undefined) return;
+      if (event.key !== 'Escape') return;
+      tbody.querySelectorAll('details.cat-dd[open]').forEach(dd => { dd.open = false; });
       state.openCategoryRow = null;
-      document.querySelector('#categoryRowsBody .cat-sub-panel')?.remove();
     });
   }
 
