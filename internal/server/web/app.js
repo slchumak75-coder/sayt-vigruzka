@@ -996,9 +996,12 @@
   }
 
   // ---------- «Настройка категорий» ----------
-  // Слева — название категории, справа — выпадающий список её подкатегорий.
-  // Категории и подкатегории вводит пользователь. Хранится в state.config.category_tree:
-  // [{category, subcategories: [...]}]. Выпадающий список — нативный <details>.
+  // Слева — название категории (вводит пользователь). Справа — одна кнопка-триггер в строке
+  // (строка не растёт), по клику открывается плавающая панель в стиле меню «Шаблон»
+  // со списком подкатегорий этой категории (тоже вводит пользователь).
+  // Данные: state.config.category_tree = [{category, subcategories: [...]}].
+  let catPopupEl = null;
+
   function categoryRows() {
     if (!Array.isArray(state.categoryRows)) {
       state.categoryRows = (state.config?.category_tree || []).map(item => ({
@@ -1029,39 +1032,73 @@
       .filter(item => item.category);
   }
 
-  // Строка таблицы не растёт: в ячейке одна кнопка-триггер (как «Шаблон ▾»),
-  // а список подкатегорий открывается плавающей панелью .template-menu поверх таблицы.
-  function categoryDropdownHtml(row, index) {
-    const names = row.subcategories.map(sub => escapeHtml(sub)).join(', ');
-    const summary = names || '<span class="muted">Выберите или добавьте подкатегории</span>';
+  function closeCategoryPopup() {
+    state.openCategoryRow = null;
+    if (catPopupEl) catPopupEl.remove();
+    catPopupEl = null;
+  }
+
+  function categoryPopupHtml(row, index) {
     const items = row.subcategories.map((sub, i) => `
-          <div class="cat-dd-item"><span class="cat-dd-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
-    const open = state.openCategoryRow === index ? ' open' : '';
+        <div class="cat-dd-item"><span class="cat-dd-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
     return `
-      <details class="cat-dd" data-cat-dd="${index}"${open}>
-        <summary class="btn btn-secondary cat-dd-trigger"><span class="cat-dd-names">${summary}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></summary>
-        <div class="template-menu cat-dd-menu">
-          <div class="template-current-label">Подкатегории: ${row.subcategories.length}</div>
-          ${row.subcategories.length ? `<div class="cat-dd-list">${items}</div>` : '<div class="cat-dd-empty template-current-label">Подкатегорий пока нет</div>'}
-          <div class="cat-dd-add">
-            <input class="cell-input" type="text" data-cat-sub-input placeholder="Новая подкатегория">
-            <button type="button" class="btn btn-secondary btn-small" data-cat-sub-add>Добавить</button>
-          </div>
-        </div>
-      </details>`;
+      <div class="template-current-label">Подкатегории: ${row.subcategories.length}</div>
+      ${row.subcategories.length ? `<div class="cat-dd-list">${items}</div>` : '<div class="template-current-label">Подкатегорий пока нет</div>'}
+      <div class="cat-dd-add">
+        <input class="cell-input" type="text" data-cat-sub-input placeholder="Новая подкатегория">
+        <button type="button" class="btn btn-secondary btn-small" data-cat-sub-add>Добавить</button>
+      </div>`;
+  }
+
+  // Places the popup under its trigger button (above it if there is no room below).
+  function positionCategoryPopup() {
+    if (!catPopupEl || state.openCategoryRow === null) return;
+    const anchor = document.querySelector(`#categoryRowsBody [data-cat-toggle="${state.openCategoryRow}"]`);
+    if (!anchor) { closeCategoryPopup(); return; }
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.max(rect.width, 280);
+    const height = catPopupEl.offsetHeight || 200;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= height + 8 || spaceBelow >= rect.top
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - height - 4);
+    catPopupEl.style.top = `${top}px`;
+    catPopupEl.style.left = `${Math.min(rect.left, window.innerWidth - width - 8)}px`;
+    catPopupEl.style.width = `${width}px`;
+  }
+
+  // Re-draws the popup content for the open row (keeps it open across add/remove).
+  function renderCategoryPopup() {
+    const index = state.openCategoryRow;
+    const row = index === null ? null : categoryRows()[index];
+    if (!row) { closeCategoryPopup(); return; }
+    if (!catPopupEl) {
+      catPopupEl = document.createElement('div');
+      catPopupEl.className = 'template-menu cat-dd-popup';
+      catPopupEl.setAttribute('role', 'group');
+      catPopupEl.setAttribute('aria-label', 'Подкатегории категории');
+      document.body.appendChild(catPopupEl);
+    }
+    catPopupEl.innerHTML = categoryPopupHtml(row, index);
+    positionCategoryPopup();
   }
 
   function renderCategoryRows() {
     const tbody = $('categoryRowsBody');
     if (!tbody || !state.config) return;
     const rows = categoryRows();
-    if (state.openCategoryRow !== null && !rows[state.openCategoryRow]) state.openCategoryRow = null;
-    tbody.innerHTML = rows.length ? rows.map((row, index) => `
+    if (state.openCategoryRow !== null && !rows[state.openCategoryRow]) closeCategoryPopup();
+    tbody.innerHTML = rows.length ? rows.map((row, index) => {
+      const names = row.subcategories.map(sub => escapeHtml(sub)).join(', ');
+      const summary = names || '<span class="muted">Выберите или добавьте подкатегории</span>';
+      return `
       <tr data-cat-row="${index}">
         <td><input class="cell-input" type="text" data-cat-field="category" value="${escapeHtml(row.category)}" placeholder="Например: Обувь"></td>
-        <td class="cat-dd-cell">${categoryDropdownHtml(row, index)}</td>
+        <td class="cat-dd-cell"><button type="button" class="btn btn-secondary cat-dd-trigger" data-cat-toggle="${index}" aria-haspopup="true" aria-expanded="${state.openCategoryRow === index}"><span class="cat-dd-names">${summary}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию">×</button></td>
-      </tr>`).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
+      </tr>`;
+    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
+    renderCategoryPopup();
   }
 
   function initCategoryRows() {
@@ -1071,6 +1108,7 @@
     const rowIndexOf = (el) => Number(el.closest('[data-cat-row]')?.dataset.catRow);
 
     addButton.addEventListener('click', () => {
+      closeCategoryPopup();
       categoryRows().push({ category: '', subcategories: [] });
       renderCategoryRows();
       const inputs = tbody.querySelectorAll('[data-cat-field="category"]');
@@ -1088,10 +1126,29 @@
       markConfigDirty();
     });
 
-    function addSubcategory(dd) {
-      const index = Number(dd.dataset.catDd);
-      const row = categoryRows()[index];
-      const input = dd.querySelector('[data-cat-sub-input]');
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-cat-toggle], button[data-cat-remove]');
+      if (!button) return;
+      if (button.hasAttribute('data-cat-toggle')) {
+        const index = Number(button.dataset.catToggle);
+        if (state.openCategoryRow === index) { closeCategoryPopup(); return; }
+        state.openCategoryRow = index;
+        tbody.querySelectorAll('[data-cat-toggle]').forEach(b => b.setAttribute('aria-expanded', String(b === button)));
+        renderCategoryPopup();
+        catPopupEl?.querySelector('[data-cat-sub-input]')?.focus();
+        return;
+      }
+      closeCategoryPopup();
+      categoryRows().splice(Number(button.dataset.catRemove), 1);
+      syncCategoryTree();
+      markConfigDirty();
+      renderCategoryRows();
+    });
+
+    function addSubcategory() {
+      const index = state.openCategoryRow;
+      const row = index === null ? null : categoryRows()[index];
+      const input = catPopupEl?.querySelector('[data-cat-sub-input]');
       if (!row || !input) return;
       const value = input.value.trim();
       if (!value) {
@@ -1105,22 +1162,19 @@
         return;
       }
       row.subcategories.push(value);
-      state.openCategoryRow = index;
       syncCategoryTree();
       markConfigDirty();
       renderCategoryRows();
-      tbody.querySelector(`[data-cat-dd="${index}"] [data-cat-sub-input]`)?.focus();
+      catPopupEl?.querySelector('[data-cat-sub-input]')?.focus();
     }
 
-    tbody.addEventListener('click', (event) => {
+    // The popup lives in <body>, so its clicks are handled here, not in the table.
+    document.addEventListener('click', (event) => {
+      if (!catPopupEl) return;
       const button = event.target.closest('button');
-      if (!button || !tbody.contains(button)) return;
-      if (button.hasAttribute('data-cat-remove')) {
-        categoryRows().splice(Number(button.dataset.catRemove), 1);
-        state.openCategoryRow = null;
-        syncCategoryTree();
-        markConfigDirty();
-        renderCategoryRows();
+      if (!button || !catPopupEl.contains(button)) return;
+      if (button.hasAttribute('data-cat-sub-add')) {
+        addSubcategory();
         return;
       }
       if (button.hasAttribute('data-cat-sub-remove')) {
@@ -1130,48 +1184,26 @@
         syncCategoryTree();
         markConfigDirty();
         renderCategoryRows();
-        return;
       }
-      if (button.hasAttribute('data-cat-sub-add')) addSubcategory(button.closest('details.cat-dd'));
-    });
-
-    tbody.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || !event.target.matches('[data-cat-sub-input]')) return;
-      event.preventDefault();
-      addSubcategory(event.target.closest('details.cat-dd'));
-    });
-
-    // Only one dropdown is open at a time; state follows the native open/close of <details>.
-    // The toggle event does not bubble, so it is caught in the capture phase.
-    tbody.addEventListener('toggle', (event) => {
-      const dd = event.target;
-      if (!dd.matches || !dd.matches('details.cat-dd')) return;
-      const index = Number(dd.dataset.catDd);
-      if (dd.open) {
-        state.openCategoryRow = index;
-        tbody.querySelectorAll('details.cat-dd[open]').forEach(other => {
-          if (other !== dd) other.open = false;
-        });
-      } else if (state.openCategoryRow === index) {
-        state.openCategoryRow = null;
-      }
-    }, true);
-
-    // Click outside or Escape closes the open dropdown.
-    // State is cleared synchronously here: the toggle event is asynchronous, and a re-render
-    // that happens before it would otherwise reopen the dropdown.
-    document.addEventListener('mousedown', (event) => {
-      tbody.querySelectorAll('details.cat-dd[open]').forEach(dd => {
-        if (dd.contains(event.target)) return;
-        dd.open = false;
-        state.openCategoryRow = null;
-      });
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
-      tbody.querySelectorAll('details.cat-dd[open]').forEach(dd => { dd.open = false; });
-      state.openCategoryRow = null;
+      if (!catPopupEl) return;
+      if (event.key === 'Escape') { closeCategoryPopup(); renderCategoryRows(); return; }
+      if (event.key === 'Enter' && event.target.matches?.('[data-cat-sub-input]')) {
+        event.preventDefault();
+        addSubcategory();
+      }
     });
+    // Click outside the trigger and the popup closes it.
+    document.addEventListener('mousedown', (event) => {
+      if (!catPopupEl) return;
+      if (catPopupEl.contains(event.target) || event.target.closest?.('[data-cat-toggle]')) return;
+      closeCategoryPopup();
+      renderCategoryRows();
+    });
+    // The popup is fixed to the viewport: follow the trigger on scroll, close on resize.
+    window.addEventListener('scroll', () => positionCategoryPopup(), true);
+    window.addEventListener('resize', () => { if (catPopupEl) { closeCategoryPopup(); renderCategoryRows(); } });
   }
 
   // ---------- «Настройка загрузки»: таблица «Подкатегории» поставщика ----------

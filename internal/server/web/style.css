@@ -1370,11 +1370,9 @@ code {
   padding: 4px 6px;
 }
 
-/* Category table: left — category name, right — one-line trigger that opens a floating
-   .template-menu-style panel with the subcategories. The row height never changes. */
-#categoryRowsCard, #categoryRowsCard .table-wrap { overflow: visible; }
-.data-table td.cat-dd-cell { overflow: visible; }
-.cat-dd { position: relative; width: 100%; }
+/* Category table: right column is one button per row; the subcategory list is a floating
+   panel (.cat-dd-popup, styled like the «Шаблон» menu) attached to <body>. Row height never changes. */
+.data-table td.cat-dd-cell { overflow: hidden; }
 .cat-dd-trigger {
   display: flex;
   align-items: center;
@@ -1382,10 +1380,8 @@ code {
   gap: 8px;
   width: 100%;
   min-height: 30px;
-  list-style: none;
   text-align: left;
 }
-.cat-dd-trigger::-webkit-details-marker { display: none; }
 .cat-dd-names {
   flex: 1 1 auto;
   min-width: 0;
@@ -1393,13 +1389,16 @@ code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cat-dd-menu {
-  top: calc(100% + 4px);
-  left: 0;
+.cat-dd-popup {
+  position: fixed;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 280px;
-  max-width: 360px;
-  max-height: 320px;
+  max-height: 60vh;
   overflow-y: auto;
+  box-sizing: border-box;
   padding: 8px;
 }
 .cat-dd-list { display: flex; flex-direction: column; gap: 4px; }
@@ -1416,7 +1415,6 @@ code {
   color: #22324a;
 }
 .cat-dd-item-name { overflow-wrap: anywhere; }
-.cat-dd-empty { padding-bottom: 0; }
 .cat-dd-add { display: flex; align-items: center; gap: 6px; padding-top: 4px; }
 .cat-dd-add .btn { width: auto; }
 .cat-dd-add .cell-input { flex: 1 1 auto; min-width: 0; border: 1px solid #d2dbe8; padding: 5px 8px; background: #fff; }
