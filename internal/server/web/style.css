@@ -1360,6 +1360,19 @@ code {
 }
 .supplier-import-header { justify-content: flex-end; }
 
+/* Table cells: the cell's own grid lines are the frame; inputs inside cells have no extra box */
+.data-table td .cell-input,
+.settings-table td .cell-input,
+.data-table td .cat-sub-toggle,
+.settings-table td .cat-sub-toggle,
+#categoryRowsTable td .cat-sub-toggle {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 6px;
+}
+
 /* Category table: one row per category, subcategories in a dropdown panel */
 #categoryRowsCard, #categoryRowsCard .table-wrap { overflow: visible; }
 .cat-sub-cell { position: relative; }
