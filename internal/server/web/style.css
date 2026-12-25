@@ -1511,3 +1511,26 @@ textarea,
 }
 .import-multi-item input { margin: 0; }
 .import-multi-item span { overflow-wrap: anywhere; }
+
+/* Supplier table ("Настройка поставщиков"): every row has the same height and every cell
+   centres its content vertically, so the cells line up horizontally. */
+#supplierRowsTable tr { height: 44px; }
+#supplierRowsTable td {
+  height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+}
+#supplierRowsTable select,
+#supplierRowsTable .cell-input,
+#supplierRowsTable input:not([type="checkbox"]) {
+  height: 28px;
+  box-sizing: border-box;
+}
+#supplierRowsTable .btn.supplier-import-config-btn,
+#supplierRowsTable .btn.supplier-import-config-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  line-height: 1;
+}
