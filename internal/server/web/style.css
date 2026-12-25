@@ -1442,3 +1442,21 @@ a:focus, a:focus-visible, [tabindex]:focus, [tabindex]:focus-visible,
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* Program-wide: no oval (rounded or pill) outlines on buttons, fields and chips.
+   Panels, cards, menus and tabs keep their own corners. Keep this block last. */
+button:not(.tab),
+input,
+select,
+textarea,
+.btn,
+.input,
+.cell-input,
+.tree-chip,
+.pill,
+.supplier-badge,
+.alias-count,
+.cat-dd-item,
+.cat-dd-trigger {
+  border-radius: 0 !important;
+}
