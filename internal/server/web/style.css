@@ -1460,3 +1460,21 @@ textarea,
 .cat-dd-trigger {
   border-radius: 0 !important;
 }
+
+/* Tables work like Excel: fields and dropdowns inside a cell have no box of their own;
+   the cell grid is the only frame. Checkboxes keep their native look. Keep this block last. */
+.data-table td input:not([type="checkbox"]):not([type="radio"]),
+.data-table td select,
+.data-table td textarea,
+.data-table td .cat-dd-trigger,
+.settings-table td input:not([type="checkbox"]):not([type="radio"]),
+.settings-table td select,
+.settings-table td textarea,
+.settings-table td .cat-dd-trigger {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  width: 100%;
+  box-sizing: border-box;
+}
