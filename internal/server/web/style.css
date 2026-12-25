@@ -1497,3 +1497,17 @@ textarea,
   max-width: none !important;
   max-height: calc(100vh - 32px);
 }
+
+/* "Настройка загрузки": составные поля (краткая/полная характеристика) выбирают столбцы
+   флажками в плавающей панели; пункты панели — простые строки без рамок. */
+.import-multi-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #22324a;
+  cursor: pointer;
+}
+.import-multi-item input { margin: 0; }
+.import-multi-item span { overflow-wrap: anywhere; }

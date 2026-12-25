@@ -589,10 +589,14 @@
 
   function onSupplierImportColumnChange(event) {
     const field = event.currentTarget;
+    const headers = String(field.value || '').split('\n').map((value) => value.trim()).filter(Boolean);
+    applyImportHeaders(String(field.dataset.importTarget || ''), headers);
+  }
+
+  // Stores the chosen supplier column names for one target field and refreshes the table.
+  function applyImportHeaders(key, headers) {
     const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
     if (!supplierName || !state.config) return;
-    const key = String(field.dataset.importTarget || '');
-    const headers = String(field.value || '').split('\n').map((value) => value.trim()).filter(Boolean);
     const sourceColumns = getCurrentImportSourceColumns(supplierName);
     const profile = getSupplierImportProfile(supplierName, true);
     profile.columns = profile.columns || {};
@@ -602,7 +606,7 @@
     }
     const isComposite = key === 'description_short' || key === 'description';
     if (headers.length === 0) {
-      // An empty field means "not set": the column is matched automatically by its name.
+      // An empty value means "not set": the column is matched automatically by its name.
       delete profile.columns[key];
       state.mapping[key] = -1;
       if (isComposite) state.compositeMapping[key] = [];
@@ -619,6 +623,117 @@
     markConfigDirty();
     renderDataTable();
     renderConfig();
+  }
+
+  // Column names currently chosen for a target field (same rules as the table shows them).
+  function currentImportHeaderValues(key) {
+    const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+    const sourceColumns = getCurrentImportSourceColumns(supplierName);
+    const profile = getSupplierImportProfile(supplierName);
+    const headerByIndex = (index) => String(sourceColumns.find((column) => Number(column.index) === Number(index))?.header || '').trim();
+    let values;
+    if (Object.prototype.hasOwnProperty.call(profile.columns || {}, key)) {
+      values = (profile.columns[key] || []).map((ref) => String(ref?.header || '').trim() || headerByIndex(ref?.index));
+    } else {
+      const multi = key === 'description_short' || key === 'description';
+      const indices = multi && Array.isArray(state.compositeMapping[key]) ? state.compositeMapping[key] : [Number(state.mapping[key])];
+      values = indices.filter((index) => index >= 0).map(headerByIndex);
+    }
+    return values.filter(Boolean);
+  }
+
+  // ---------- «Настройка загрузки»: составные поля (краткая/полная характеристика) ----------
+  // Кнопка + плавающая панель с флажками столбцов из загруженного файла поставщика.
+  let importMultiPopupEl = null;
+
+  function uniqueSourceHeaders(supplierName) {
+    const seen = new Map();
+    getCurrentImportSourceColumns(supplierName).forEach((column) => {
+      const header = String(column.header || '').trim();
+      const key = normalizeForCompare(header);
+      if (header && !seen.has(key)) seen.set(key, header);
+    });
+    return [...seen.values()];
+  }
+
+  function closeImportMulti() {
+    state.importMultiKey = null;
+    if (importMultiPopupEl) importMultiPopupEl.remove();
+    importMultiPopupEl = null;
+  }
+
+  function importMultiPopupHtml(key) {
+    const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+    const headers = uniqueSourceHeaders(supplierName);
+    if (!headers.length) {
+      return '<div class="template-current-label">Сначала загрузите пример файла поставщика (кнопка «Загрузить пример»).</div>';
+    }
+    const selected = new Set(currentImportHeaderValues(key).map((header) => normalizeForCompare(header)));
+    return headers.map((header) => `
+      <label class="import-multi-item"><input type="checkbox" data-import-check="${escapeHtml(header)}"${selected.has(normalizeForCompare(header)) ? ' checked' : ''}><span>${escapeHtml(header)}</span></label>`).join('');
+  }
+
+  // Places a fixed panel under its anchor (above it when there is no room below).
+  function placeFloatingPanel(panel, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.max(rect.width, 280);
+    const height = panel.offsetHeight || 200;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= height + 8 || spaceBelow >= rect.top
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - height - 4);
+    panel.style.top = `${top}px`;
+    panel.style.left = `${Math.min(rect.left, window.innerWidth - width - 8)}px`;
+    panel.style.width = `${width}px`;
+  }
+
+  function renderImportMultiPopup() {
+    const key = state.importMultiKey;
+    const anchor = key ? document.querySelector(`#settingsBody [data-import-multi="${key}"]`) : null;
+    if (!anchor) { closeImportMulti(); return; }
+    if (!importMultiPopupEl) {
+      importMultiPopupEl = document.createElement('div');
+      importMultiPopupEl.className = 'template-menu cat-dd-popup import-multi-popup';
+      importMultiPopupEl.setAttribute('role', 'group');
+      document.body.appendChild(importMultiPopupEl);
+    }
+    importMultiPopupEl.innerHTML = importMultiPopupHtml(key);
+    placeFloatingPanel(importMultiPopupEl, anchor);
+  }
+
+  function initImportMulti() {
+    const tbody = $('settingsBody');
+    if (!tbody) return;
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-import-multi]');
+      if (!button) return;
+      const key = String(button.dataset.importMulti || '');
+      if (state.importMultiKey === key) { closeImportMulti(); return; }
+      state.importMultiKey = key;
+      renderImportMultiPopup();
+    });
+    document.addEventListener('change', (event) => {
+      if (!importMultiPopupEl || !event.target.matches?.('[data-import-check]')) return;
+      const supplierName = String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+      const checked = new Set([...importMultiPopupEl.querySelectorAll('[data-import-check]:checked')]
+        .map((input) => normalizeForCompare(input.dataset.importCheck)));
+      const headers = uniqueSourceHeaders(supplierName).filter((header) => checked.has(normalizeForCompare(header)));
+      applyImportHeaders(state.importMultiKey, headers);
+    });
+    // Clicking outside the trigger and the panel closes it.
+    document.addEventListener('mousedown', (event) => {
+      if (!importMultiPopupEl) return;
+      if (importMultiPopupEl.contains(event.target) || event.target.closest?.('[data-import-multi]')) return;
+      closeImportMulti();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && importMultiPopupEl) closeImportMulti();
+    });
+    window.addEventListener('scroll', () => {
+      const anchor = state.importMultiKey ? document.querySelector(`#settingsBody [data-import-multi="${state.importMultiKey}"]`) : null;
+      if (importMultiPopupEl && anchor) placeFloatingPanel(importMultiPopupEl, anchor);
+    }, true);
+    window.addEventListener('resize', () => closeImportMulti());
   }
 
   function renderConfig() {
@@ -658,8 +773,8 @@
       headerValues = headerValues.filter(Boolean);
       const label = escapeHtml(col.name);
       const sourceControl = multi
-        ? `<textarea class="input import-source-text" rows="3" data-import-target="${escapeHtml(col.key)}" aria-label="Названия столбцов поставщика для ${label}" placeholder="Например: Номенклатура">${escapeHtml(headerValues.join('\n'))}</textarea><span class="muted small-note">Несколько столбцов — с новой строки; они объединятся.</span>`
-        : `<input class="input import-source-text" type="text" list="importSourceHeaders" autocomplete="off" data-import-target="${escapeHtml(col.key)}" aria-label="Название столбца поставщика для ${label}" placeholder="Например: Номенклатура" value="${escapeHtml(headerValues[0] || '')}">`;
+        ? `<button type="button" class="btn btn-secondary cat-dd-trigger import-multi-trigger" data-import-multi="${escapeHtml(col.key)}" aria-haspopup="true" aria-label="Столбцы поставщика для ${label}"><span class="cat-dd-names">${headerValues.length ? escapeHtml(headerValues.join(', ')) : '<span class="muted">Выберите столбцы</span>'}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>`
+        : `<input class="input import-source-text" type="text" list="importSourceHeaders" autocomplete="off" data-import-target="${escapeHtml(col.key)}" aria-label="Название столбца поставщика для ${label}" value="${escapeHtml(headerValues[0] || '')}">`;
       return `
         <tr data-key="${escapeHtml(col.key)}">
           <td><div class="import-field-name">${escapeHtml(col.name || col.key)}</div></td>
@@ -687,6 +802,7 @@
     if (lg) lg.value = cfg.settings?.legend_gap_rows ?? 3;
     updateOutputDirectoryControls(cfg.settings?.output_directory || '');
     renderExportSettings();
+    if (state.importMultiKey) renderImportMultiPopup();
     renderCategoryRows();
     renderSupplierRows();
     renderStockSettings();
@@ -1302,6 +1418,7 @@
   }
 
   function closeSupplierImportDialog() {
+    closeImportMulti();
     $('supplierImportDialog').classList.add('hidden');
   }
 
@@ -3960,6 +4077,7 @@
     initMailControls();
     initCategoryPopover();
     initCategoryRows();
+    initImportMulti();
     initSupplierRows();
     initSupplierImportDialog();
     initDataTableInteractions();
