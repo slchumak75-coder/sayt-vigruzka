@@ -7,30 +7,6 @@ import (
 	"testing"
 )
 
-func TestNormalizeCategoryMappings(t *testing.T) {
-	cfg := Config{
-		Columns: []Column{{Order: 1, Key: "name", Name: "Наименование"}},
-		CategoryMappings: []CategoryMapping{
-			{Name: "  Обувь  ", Aliases: []string{" ботинки ", "ботинки", "", "ОБУВЬ"}},
-			{Name: " ", Aliases: []string{"игнорировать"}},
-		},
-	}
-	cfg.Normalize()
-	if len(cfg.CategoryMappings) != 2 {
-		t.Fatalf("category mapping count = %d, want 2 (including the editable empty row)", len(cfg.CategoryMappings))
-	}
-	mapping := cfg.CategoryMappings[0]
-	if mapping.Name != "Обувь" {
-		t.Fatalf("category name = %q, want Обувь", mapping.Name)
-	}
-	if len(mapping.Aliases) != 1 || mapping.Aliases[0] != "ботинки" {
-		t.Fatalf("category aliases = %#v, want [ботинки]", mapping.Aliases)
-	}
-	if len(cfg.CategoryMappings[1].Aliases) != 1 || cfg.CategoryMappings[1].Aliases[0] != "игнорировать" {
-		t.Fatalf("editable blank mapping was not preserved: %#v", cfg.CategoryMappings[1])
-	}
-}
-
 func TestNormalizeCorrectsLegacySubcategoryLabelTypo(t *testing.T) {
 	cfg := Config{Columns: []Column{{Order: 2, Key: subcategoryColumnKey, Name: "Название подкотегории"}}}
 	cfg.Normalize()
@@ -43,31 +19,6 @@ func TestNormalizeCorrectsLegacySubcategoryLabelTypo(t *testing.T) {
 		}
 	}
 	t.Fatal("subcategory column was removed during normalization")
-}
-
-func TestNormalizeSupplierCategoryMappings(t *testing.T) {
-	cfg := Config{
-		Suppliers: []string{"Поставщик А"},
-		SupplierCategoryMappings: map[string][]SupplierCategoryMapping{
-			" поставщик а ": {
-				{Category: " Освещение ", Subcategories: []string{" Люстры ", "Люстры", "Бра", ""}},
-				{Category: "освещение", Subcategories: []string{"Дубликат категории"}},
-				{Category: ""},
-			},
-			"Удалённый поставщик": {{Category: "Не сохранять"}},
-		},
-	}
-	cfg.Normalize()
-	mappings := cfg.SupplierCategoryMappings["Поставщик А"]
-	if len(mappings) != 1 || mappings[0].Category != "Освещение" {
-		t.Fatalf("normalized supplier categories = %#v, want one canonical category", mappings)
-	}
-	if len(mappings[0].Subcategories) != 2 || mappings[0].Subcategories[0] != "Люстры" || mappings[0].Subcategories[1] != "Бра" {
-		t.Fatalf("normalized supplier subcategories = %#v, want [Люстры Бра]", mappings[0].Subcategories)
-	}
-	if _, exists := cfg.SupplierCategoryMappings["Удалённый поставщик"]; exists {
-		t.Fatal("mapping for a supplier missing from the supplier list was retained")
-	}
 }
 
 func TestFutureSettingsSurviveConfigRoundTrip(t *testing.T) {
@@ -397,5 +348,31 @@ func TestEnsureExistsMigratesSubcategoryAfterCategoryAndPersists(t *testing.T) {
 	}
 	if len(stored.AllColumnsSorted()) != 25 || stored.AllColumnsSorted()[1].Key != subcategoryColumnKey {
 		t.Fatalf("subcategory migration was not persisted: %+v", stored.AllColumnsSorted())
+	}
+}
+
+func TestResolveSubcategoryUsesSupplierMappingThenTree(t *testing.T) {
+	cfg := Config{
+		Columns: []Column{{Order: 1, Key: "name", Name: "Наименование"}},
+		CategoryTree: []CategoryTreeItem{
+			{Category: "Обувь", Subcategories: []string{"Летняя", "Зимняя"}},
+			{Category: "Одежда", Subcategories: []string{"Куртки"}},
+		},
+		SupplierSubcategoryMappings: map[string][]SubcategorySourceMapping{
+			"ТД Комплект": {{Source: "Летние сапоги", Subcategory: "Летняя"}},
+		},
+	}
+	cfg.Normalize()
+
+	sub, cat, ok := cfg.ResolveSubcategory("тд комплект", "летние сапоги")
+	if !ok || sub != "Летняя" || cat != "Обувь" {
+		t.Fatalf("supplier mapping = (%q, %q, %v), want (Летняя, Обувь, true)", sub, cat, ok)
+	}
+	sub, cat, ok = cfg.ResolveSubcategory("ТД Комплект", "Куртки")
+	if !ok || sub != "Куртки" || cat != "Одежда" {
+		t.Fatalf("direct tree match = (%q, %q, %v), want (Куртки, Одежда, true)", sub, cat, ok)
+	}
+	if _, _, ok := cfg.ResolveSubcategory("ТД Комплект", "Неизвестная"); ok {
+		t.Fatalf("unknown label must not resolve")
 	}
 }

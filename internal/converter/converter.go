@@ -384,28 +384,6 @@ func InspectForSupplier(sourcePath string, cfg config.Config, headerRow int, she
 	}, nil
 }
 
-func replaceCategoryAlias(value string, mappings []config.CategoryMapping) string {
-	normalized := config.NormalizeAlias(value)
-	if normalized == "" {
-		return value
-	}
-	for _, mapping := range mappings {
-		canonical := strings.TrimSpace(mapping.Name)
-		if canonical == "" {
-			continue
-		}
-		if config.NormalizeAlias(canonical) == normalized {
-			return canonical
-		}
-		for _, alias := range mapping.Aliases {
-			if config.NormalizeAlias(alias) == normalized {
-				return canonical
-			}
-		}
-	}
-	return value
-}
-
 var warehouseNumberPattern = regexp.MustCompile(`[-+]?[0-9]+(?:[.,][0-9]+)?`)
 
 // transformWarehouseValue applies the four configured replacement cases to the
@@ -857,6 +835,16 @@ func splitDimension(dim string) (string, string, error) {
 	return "", "", fmt.Errorf("invalid dimension: %s", dim)
 }
 
+// subcategoryFromRow resolves the source subcategory of a row through the
+// supplier's subcategory table; the category comes from the category tree.
+func subcategoryFromRow(cfg config.Config, finalMapping map[string]int, srcRow []string) (string, string, bool) {
+	idx, exists := finalMapping["parentid_name2"]
+	if !exists || idx < 0 || idx >= len(srcRow) {
+		return "", "", false
+	}
+	return cfg.ResolveSubcategory(cfg.SelectedSupplier, srcRow[idx])
+}
+
 // Convert performs the conversion according to cfg and request.
 func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 	headerRow := req.HeaderRow
@@ -1145,7 +1133,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 							val = repl
 						}
 					}
-					val = replaceCategoryAlias(val, cfg.CategoryMappings)
+					if _, category, ok := subcategoryFromRow(cfg, finalMapping, srcRow); ok && category != "" {
+						val = category
+					}
 				}
 			}
 			if t.Key == "parentid_name2" {
@@ -1154,7 +1144,9 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				} else if req.TemplateMode && templateSubcategory != "" {
 					val = templateSubcategory
 				} else {
-					val = replaceCategoryAlias(val, cfg.SubcategoryMappings)
+					if subcategory, _, ok := subcategoryFromRow(cfg, finalMapping, srcRow); ok {
+						val = subcategory
+					}
 				}
 			}
 			if t.Key == "warehouse_all" {

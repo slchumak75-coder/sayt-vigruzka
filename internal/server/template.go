@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -270,6 +271,9 @@ func (s *Server) saveSupplierTemplateWithLegacyMarker(template supplierTemplate,
 	}
 	workbookPath := filepath.Join(filepath.Dir(path), supplierTemplateWorkbookName(template.Supplier))
 	if err := writeTemplateWorkbook(workbookPath, template.Items); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return errors.New("шаблон сохранён в программе, но Excel-копия не обновлена: файл открыт в Excel или другой программе. Закройте его и сохраните шаблон ещё раз")
+		}
 		return fmt.Errorf("write supplier Excel template: %w", err)
 	}
 	return nil
@@ -770,10 +774,7 @@ func (s *Server) handleTemplateImport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректный шаблон: " + err.Error()})
 		return
 	}
-	if len(items) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "В шаблоне нет строк с идентификаторами товара"})
-		return
-	}
+	// An empty template (headers only) is allowed: it clears the supplier's stored template.
 	template := supplierTemplate{Supplier: supplier, Date: date, Items: items}
 	if err := s.saveSupplierTemplate(template); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Не удалось сохранить шаблон: " + err.Error()})

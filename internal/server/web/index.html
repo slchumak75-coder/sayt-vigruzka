@@ -53,6 +53,7 @@
               <button class="btn btn-secondary" id="btnLoadTemplate">Импортировать шаблон из XLSX</button>
               <button class="btn btn-secondary" id="btnImportLegacyTemplate" disabled>Назначить старый шаблон…</button>
               <button class="btn btn-secondary" id="btnTransferTemplate" disabled>Перенести шаблон к поставщику…</button>
+              <button class="btn btn-secondary" id="btnClearTemplate" disabled title="Удалить все позиции шаблона выбранного поставщика">Очистить шаблон</button>
               <button class="btn btn-secondary btn-template-mode" id="btnTemplateMode" aria-pressed="false">Режим шаблон</button>
               <button class="btn btn-secondary btn-template-preview" id="btnTemplatePreview" aria-pressed="false" disabled>Просмотр шаблона</button>
             </div>
@@ -81,7 +82,7 @@
       <nav class="tabs">
         <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
-        <button class="tab" data-tab="categories">Настройка категории</button>
+        <button class="tab" data-tab="categories">Настройка категорий</button>
         <button class="tab" data-tab="stock">Настройка остатков</button>
         <button class="tab" data-tab="suppliers">Настройка поставщиков</button>
       </nav>
@@ -113,41 +114,6 @@
       </section>
 
       <!-- SETTINGS TAB (загрузка) -->
-      <section class="tab-panel" id="tab-settings">
-        <div class="settings-layout">
-          <div class="settings-content">
-            <div class="settings-section active" id="settings-section-columns">
-              <div class="settings-toolbar">
-                <div class="settings-toolbar-left">
-                  <div class="settings-title">Настройка загрузки</div>
-                  <div class="muted" id="settingsSupplierContext">Выберите поставщика в разделе «Настройка поставщиков» — правила загрузки сохраняются отдельно для каждого.</div>
-                  <div class="supplier-import-actions">
-                    <button type="button" class="btn btn-secondary btn-small" id="btnLoadImportSample">Загрузить пример файла</button>
-                    <span class="muted small-note">После загрузки выберите исходные столбцы для каждого поля; для характеристик можно выбрать несколько.</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="card card-table">
-                <div class="table-wrap">
-                  <table class="data-table settings-table" id="settingsTable">
-                    <thead>
-                    <tr>
-                      <th class="col-num">№</th>
-                      <th class="col-name">Название поля</th>
-                      <th class="col-source-columns">Столбцы источника (точное совпадение)</th>
-                    </tr>
-                    </thead>
-                    <tbody id="settingsBody">
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <!-- EXPORT SETTINGS TAB -->
       <section class="tab-panel" id="tab-export">
         <div class="settings-layout">
@@ -181,46 +147,29 @@
       </section>
 
       <!-- CATEGORY NAME REPLACEMENT SETTINGS -->
+      <!-- CATEGORY TABLE TAB -->
       <section class="tab-panel" id="tab-categories">
         <div class="settings-layout">
           <div class="settings-content">
             <div class="settings-section active" id="settings-section-categories">
               <div class="settings-toolbar">
                 <div class="settings-toolbar-left">
-                  <div class="settings-title">Настройка категорий и подкатегорий</div>
-                  <div class="muted">Задайте итоговые названия и варианты входных значений. Замены применяются отдельно к категориям и подкатегориям.</div>
+                  <div class="settings-title">Настройка категорий</div>
+                  <div class="muted">Слева — название категории. Справа — подкатегория, которую вы вносите. В таблицы категорий и подкатегорий попадают только значения из этой таблицы. Таблица общая для всех поставщиков.</div>
                 </div>
                 <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary" id="btnAddCategoryMapping">Добавить категорию</button>
+                  <button type="button" class="btn btn-secondary" id="btnAddCategoryRow">Добавить строку</button>
                 </div>
               </div>
-              <div class="card card-table">
+              <div class="card card-table" id="categoryRowsCard">
                 <div class="table-wrap">
-                  <table class="data-table settings-table category-settings-table" id="categorySettingsTable">
+                  <table class="data-table settings-table" id="categoryRowsTable">
                     <thead><tr>
                       <th class="col-category-name">Название категории</th>
-                      <th class="col-category-aliases">Синонимы (варианты названий во входном файле)</th>
+                      <th class="col-category-aliases">Подкатегория</th>
+                      <th class="col-actions"></th>
                     </tr></thead>
-                    <tbody id="categorySettingsBody"></tbody>
-                  </table>
-                </div>
-              </div>
-              <div class="settings-toolbar subcategory-settings-toolbar">
-                <div class="settings-toolbar-left">
-                  <div class="settings-title">Замена подкатегорий</div>
-                </div>
-                <div class="settings-toolbar-right">
-                  <button class="btn btn-secondary" id="btnAddSubcategoryMapping">Добавить подкатегорию</button>
-                </div>
-              </div>
-              <div class="card card-table">
-                <div class="table-wrap">
-                  <table class="data-table settings-table category-settings-table" id="subcategorySettingsTable">
-                    <thead><tr>
-                      <th class="col-category-name">Итоговое название подкатегории</th>
-                      <th class="col-category-aliases">Входные варианты</th>
-                    </tr></thead>
-                    <tbody id="subcategorySettingsBody"></tbody>
+                    <tbody id="categoryRowsBody"></tbody>
                   </table>
                 </div>
               </div>
@@ -230,6 +179,7 @@
       </section>
 
       <!-- STOCK VALUE REPLACEMENT SETTINGS -->
+
       <section class="tab-panel" id="tab-stock">
         <div class="settings-layout stock-settings-layout">
           <div class="settings-content">
@@ -285,12 +235,11 @@
                 <table class="data-table settings-table supplier-settings-table" id="supplierSettingsTable">
                   <thead><tr>
                     <th class="col-supplier-name">Поставщик</th>
-                    <th class="col-supplier-rule">Срок поставки</th>
-                    <th class="col-supplier-rule">Доставка</th>
+                    <th class="col-supplier-lead">Срок поставки</th>
+                    <th class="col-supplier-delivery">Доставка</th>
                     <th class="col-supplier-unit">Ед. измерения</th>
                     <th class="col-supplier-weight">Вес брутто</th>
-                    <th class="col-supplier-select">Активный</th>
-                    <th class="col-supplier-import">Загрузка</th>
+                    <th class="col-supplier-import">Настройка</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>
                   <tbody id="supplierSettingsBody"></tbody>
@@ -345,23 +294,53 @@
       </section>
     </div>
 
-    <div class="modal-backdrop hidden" id="supplierCategoriesDialog" role="presentation">
-      <section class="mail-settings-dialog supplier-categories-dialog" role="dialog" aria-modal="true" aria-labelledby="supplierCategoriesTitle">
-        <header class="mail-settings-dialog-header">
-          <div>
-            <h2 class="settings-title" id="supplierCategoriesTitle">Категории поставщика</h2>
-            <div class="muted" id="supplierCategoriesSubtitle"></div>
-          </div>
-          <button class="btn btn-ghost btn-small" id="btnCloseSupplierCategories" aria-label="Закрыть">✕</button>
+    <div class="modal-backdrop hidden" id="supplierImportDialog" role="presentation">
+      <section class="mail-settings-dialog supplier-import-dialog" role="dialog" aria-modal="true" aria-labelledby="supplierImportTitle">
+        <header class="mail-settings-dialog-header supplier-import-header">
+          <div class="muted" id="settingsSupplierContext" hidden></div>
+          <button class="btn btn-ghost btn-small" id="btnCloseSupplierImport" aria-label="Закрыть">✕</button>
         </header>
-        <div class="supplier-category-rules" id="supplierCategoryRules"></div>
-        <div class="supplier-category-actions">
-          <button class="btn btn-secondary btn-small" id="btnAddSupplierCategoryRule">Добавить категорию</button>
-          <span class="muted small-note">Перечислите подкатегории, разрешённые внутри категории; каждая с новой строки.</span>
+        <div class="supplier-import-tables">
+          <div class="supplier-import-block">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left">
+                <div class="settings-title">Настройка загрузки</div>
+              </div>
+            </div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <datalist id="importSourceHeaders"></datalist>
+                <table class="data-table settings-table" id="settingsTable">
+                  <thead><tr>
+                    <th class="col-name">Название поля</th>
+                    <th class="col-source-columns">Название столбца у поставщика</th>
+                  </tr></thead>
+                  <tbody id="settingsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="supplier-import-block">
+            <div class="settings-toolbar">
+              <div class="settings-toolbar-left"><div class="settings-title">Подкатегории</div></div>
+              <div class="settings-toolbar-right"><button type="button" class="btn btn-secondary" id="btnAddSupplierRow">Добавить подкатегорию</button></div>
+            </div>
+            <div class="card card-table">
+              <div class="table-wrap">
+                <table class="data-table settings-table" id="supplierRowsTable">
+                  <thead><tr>
+                    <th class="col-category-name">Подкатегория из файла поставщика</th>
+                    <th class="col-category-aliases">Подкатегория в программе</th>
+                    <th class="col-actions"></th>
+                  </tr></thead>
+                  <tbody id="supplierRowsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="mail-settings-actions">
-          <button class="btn btn-primary" id="btnSaveSupplierCategories">Сохранить категории</button>
-          <button class="btn btn-ghost" id="btnCancelSupplierCategories">Закрыть</button>
+          <button class="btn btn-primary" id="btnDoneSupplierImport">Готово</button>
         </div>
       </section>
     </div>
@@ -431,26 +410,6 @@
       </div>
     </div>
 
-    <!-- Category replacement variants editor -->
-    <div id="aliasPopover" class="popover hidden" role="dialog" aria-label="Варианты названия категории">
-      <div class="popover-header">
-        <div>
-          <div class="popover-title">Варианты названия категории</div>
-          <div class="popover-subtitle" id="aliasPopoverSubtitle"></div>
-        </div>
-        <button class="btn btn-ghost btn-small" id="aliasPopoverClose">✕</button>
-      </div>
-      <div class="popover-body">
-        <div class="alias-list" id="aliasList"></div>
-        <div class="alias-add-row">
-          <input type="text" id="aliasNewInput" class="input" placeholder="Новый вариант названия категории">
-          <button class="btn btn-secondary btn-small" id="aliasAddBtn">Добавить</button>
-        </div>
-      </div>
-      <div class="popover-footer">
-        <span class="muted">Каждый вариант — с новой строки. Удалите лишние крестиком.</span>
-      </div>
-    </div>
     <div id="popoverBackdrop" class="popover-backdrop hidden"></div>
 
     <div id="toast" class="toast hidden"></div>

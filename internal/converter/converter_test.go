@@ -218,24 +218,6 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	}
 }
 
-func TestReplaceCategoryAliasUsesCanonicalName(t *testing.T) {
-	mappings := []config.CategoryMapping{{Name: "Женская обувь", Aliases: []string{"жен., обувь", "женская обувь (старое название)"}}}
-	cases := []struct {
-		input string
-		want  string
-	}{
-		{input: "  Жен.,   обувь ", want: "Женская обувь"},
-		{input: "ЖЕНСКАЯ ОБУВЬ (старое название)", want: "Женская обувь"},
-		{input: "Без соответствия", want: "Без соответствия"},
-		{input: "", want: ""},
-	}
-	for _, tc := range cases {
-		if got := replaceCategoryAlias(tc.input, mappings); got != tc.want {
-			t.Errorf("replaceCategoryAlias(%q) = %q, want %q", tc.input, got, tc.want)
-		}
-	}
-}
-
 func TestUniqueColumnValuesReadsAllRows(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "categories.xlsx")
