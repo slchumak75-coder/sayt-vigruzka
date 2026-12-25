@@ -1478,3 +1478,22 @@ textarea,
   width: 100%;
   box-sizing: border-box;
 }
+
+/* Supplier table: the "Настройка загрузки" action is a plain text action (no frame),
+   and its cell is vertically centred like the rest of the row. */
+.supplier-tools-cell { vertical-align: middle; text-align: center; }
+.btn.supplier-import-config-btn {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #2b5ea7;
+  text-decoration: underline;
+  padding: 4px 6px;
+}
+
+/* Supplier import window ("Настройка загрузки"): full width of the screen. */
+.mail-settings-dialog.supplier-import-dialog {
+  width: calc(100vw - 32px) !important;
+  max-width: none !important;
+  max-height: calc(100vh - 32px);
+}
