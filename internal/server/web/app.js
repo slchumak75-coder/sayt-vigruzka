@@ -805,33 +805,9 @@
     if (state.importMultiKey) renderImportMultiPopup();
     renderCategoryRows();
     renderSupplierRows();
-    renderStockSettings();
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     renderSupplierPicker();
-  }
-
-  function renderStockSettings() {
-    if (!state.config) return;
-    const stock = state.config.stock_settings || (state.config.stock_settings = {});
-    const threshold = document.getElementById('stockDaysThreshold');
-    if (threshold) threshold.value = Number(stock.days_threshold) > 0 ? stock.days_threshold : 4;
-    document.querySelectorAll('[data-stock-field]').forEach((input) => {
-      const field = input.dataset.stockField;
-      input.value = stock[field] || '';
-      input.onchange = () => {
-        const current = state.config.stock_settings || (state.config.stock_settings = {});
-        current[field] = input.value;
-        markConfigDirty();
-      };
-    });
-    if (threshold) threshold.onchange = () => {
-      const parsed = Number.parseInt(threshold.value, 10);
-      const current = state.config.stock_settings || (state.config.stock_settings = {});
-      current.days_threshold = Number.isFinite(parsed) && parsed > 0 ? parsed : 4;
-      threshold.value = current.days_threshold;
-      markConfigDirty();
-    };
   }
 
   function renderSupplierSettings() {
@@ -855,6 +831,8 @@
       const deliveryMode = rules.delivery_mode || '';
       const dimensionUnit = rules.dimension_unit || '';
       const weightUnit = rules.weight_unit || '';
+      const stockFlag = rules.stock_flag || '';
+      const stockSource = rules.stock_source || '';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -891,6 +869,14 @@
             ${option('g', 'Гр.', weightUnit)}
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
+          <td><div class="supplier-stock-pair">
+            <select class="input supplier-setting-control" data-supplier-field="stock_flag" aria-label="Значение остатка для замены">
+              <option value="">Не менять</option>
+              ${option('1', '1', stockFlag)}
+              ${option('0', '0', stockFlag)}
+            </select>
+            <input class="input supplier-setting-control" type="text" data-supplier-field="stock_source" value="${escapeHtml(stockSource)}" placeholder="Текст из файла" aria-label="Текст из столбца остатков файла">
+          </div></td>
           <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>

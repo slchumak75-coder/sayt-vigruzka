@@ -426,6 +426,21 @@ func transformWarehouseValue(value string, rules config.StockSettings) string {
 	return replacement
 }
 
+// applySupplierStockRule replaces the supplier's stock text with the chosen flag ("1" or "0").
+// The text is compared after trimming spaces, ignoring letter case. If no rule is set,
+// the source value is kept.
+func applySupplierStockRule(value string, rules config.SupplierExportSettings) string {
+	source := strings.TrimSpace(rules.StockSource)
+	flag := strings.TrimSpace(rules.StockFlag)
+	if source == "" || flag == "" {
+		return value
+	}
+	if strings.EqualFold(strings.TrimSpace(value), source) {
+		return flag
+	}
+	return value
+}
+
 func hasDayUnit(value string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
 	return strings.Contains(value, "дн") || strings.Contains(value, "день") ||
@@ -1150,7 +1165,7 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				}
 			}
 			if t.Key == "warehouse_all" {
-				val = transformWarehouseValue(val, cfg.StockSettings)
+				val = applySupplierStockRule(val, supplierRules)
 			}
 			if t.Key == "prop_length" || t.Key == "prop_width" || t.Key == "prop_height" {
 				val = appendDimensionUnit(val, supplierRules.DimensionUnit)

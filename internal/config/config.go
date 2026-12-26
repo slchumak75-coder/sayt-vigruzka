@@ -135,6 +135,10 @@ type SupplierExportSettings struct {
 	DeliveryCost     string `json:"delivery_cost,omitempty"`
 	DimensionUnit    string `json:"dimension_unit,omitempty"` // mm, cm, meter
 	WeightUnit      string `json:"weight_unit,omitempty"`    // g, kg
+	// StockFlag is the value written to the output "остаток товаров" column ("1" or "0").
+	StockFlag string `json:"stock_flag,omitempty"`
+	// StockSource is the text from the supplier file that is replaced by StockFlag.
+	StockSource string `json:"stock_source,omitempty"`
 }
 
 const (
@@ -559,6 +563,11 @@ func (c *Config) Normalize() {
 		rules.DeliveryCost = strings.TrimSpace(rules.DeliveryCost)
 		rules.DimensionUnit = normalizeSupplierDimensionUnit(rules.DimensionUnit)
 		rules.WeightUnit = normalizeSupplierWeightUnit(rules.WeightUnit)
+		rules.StockSource = strings.TrimSpace(rules.StockSource)
+		rules.StockFlag = strings.TrimSpace(rules.StockFlag)
+		if rules.StockFlag != "1" && rules.StockFlag != "0" {
+			rules.StockFlag = ""
+		}
 		cleanSupplierSettings[supplier] = rules
 	}
 	c.SupplierSettings = cleanSupplierSettings

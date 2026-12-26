@@ -83,7 +83,6 @@
         <button class="tab active" data-tab="table">Таблица</button>
         <button class="tab" data-tab="export">Настройка выгрузки</button>
         <button class="tab" data-tab="categories">Настройка категорий</button>
-        <button class="tab" data-tab="stock">Настройка остатков</button>
         <button class="tab" data-tab="suppliers">Настройка поставщиков</button>
       </nav>
 
@@ -178,45 +177,6 @@
         </div>
       </section>
 
-      <!-- STOCK VALUE REPLACEMENT SETTINGS -->
-
-      <section class="tab-panel" id="tab-stock">
-        <div class="settings-layout stock-settings-layout">
-          <div class="settings-content">
-            <div class="settings-toolbar">
-              <div class="settings-toolbar-left">
-                <div class="settings-title">Настройка остатков</div>
-                <div class="muted">Во входном столбце три вида значений: 0, число без слова «дней» и число со словом «дней». Порог применяется только к третьему виду, который делится на «меньше порога» и «порог или больше». Если поле замены пустое, исходное значение сохраняется.</div>
-              </div>
-            </div>
-            <div class="card stock-settings-card">
-              <label class="stock-threshold-field">
-                <span>Порог для значений в днях</span>
-                <span class="stock-threshold-input"><input class="input input-tiny" id="stockDaysThreshold" type="number" min="1" step="1"><span>дней</span></span>
-              </label>
-              <div class="stock-rules-list">
-                <label class="stock-rule-row">
-                  <span class="stock-rule-condition">Входное значение равно 0</span>
-                  <input class="input" type="text" data-stock-field="zero_replacement" placeholder="Чем заменить 0">
-                </label>
-                <label class="stock-rule-row">
-                  <span class="stock-rule-condition">Число без указания дней, не равное 0</span>
-                  <input class="input" type="text" data-stock-field="nonzero_replacement" placeholder="Чем заменить любое другое число">
-                </label>
-                <label class="stock-rule-row">
-                  <span class="stock-rule-condition">Число дней меньше порога</span>
-                  <input class="input" type="text" data-stock-field="below_threshold_replacement" placeholder="Чем заменить значение ниже порога">
-                </label>
-                <label class="stock-rule-row">
-                  <span class="stock-rule-condition">Число дней равно порогу или больше</span>
-                  <input class="input" type="text" data-stock-field="at_or_above_replacement" placeholder="Чем заменить значение от порога и выше">
-                </label>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <!-- SUPPLIER SETTINGS -->
       <section class="tab-panel" id="tab-suppliers">
         <div class="settings-layout suppliers-settings-layout">
@@ -239,6 +199,7 @@
                     <th class="col-supplier-delivery">Доставка</th>
                     <th class="col-supplier-unit">Ед. измерения</th>
                     <th class="col-supplier-weight">Вес брутто</th>
+                    <th class="col-supplier-stock">Настройка остатков</th>
                     <th class="col-supplier-import">Настройка</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>

@@ -149,12 +149,9 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Suppliers = []string{"Поставщик тест"}
 	cfg.SelectedSupplier = "Поставщик тест"
-	cfg.StockSettings = config.StockSettings{
-		ZeroReplacement:          "нет",
-		NonZeroReplacement:       "есть",
-		DaysThreshold:             4,
-		BelowThresholdReplacement: "скоро",
-		AtOrAboveReplacement:      "ожидание",
+	// Supplier rule: the source text "7" is replaced by "1"; other values stay as they are.
+	cfg.SupplierSettings = map[string]config.SupplierExportSettings{
+		"Поставщик тест": {StockSource: "7", StockFlag: "1"},
 	}
 	includeLegend := false
 	outputPath := filepath.Join(dir, "warehouse-output.xlsx")
@@ -201,7 +198,7 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	if got, err := out.GetCellValue(out.GetSheetName(0), quantityCell); err != nil || got != "6" {
 		t.Fatalf("minimum quantity in %s = %q, err=%v; want 6", quantityCell, got, err)
 	}
-	want := []string{"нет", "есть", "скоро", "ожидание"}
+	want := []string{"0", "1", "3 дня", "4 дня"}
 	for rowIndex, expected := range want {
 		rowNumber := rowIndex + 2
 		if got, err := out.GetCellValue(out.GetSheetName(0), fmt.Sprintf("A%d", rowNumber)); err != nil || got != "Поставщик тест" {
