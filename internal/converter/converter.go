@@ -476,7 +476,8 @@ func supplierRetailPrice(srcRow []string, finalMapping map[string]int, rules con
 	wholesale := cell("price_wholesale")
 	recommended := cell("price_recommended")
 
-	if rules.MarkupMode == config.SupplierMarkupWholesale {
+	// Wholesale markup is the default; without a percent the file's retail price stays.
+	if rules.MarkupMode != config.SupplierMarkupRetail {
 		if base, ok := parseSupplierPrice(wholesale); ok {
 			if percent, ok := parseSupplierPrice(rules.MarkupPercent); ok {
 				retail = formatSupplierPrice(base*(1+percent/100), wholesale)

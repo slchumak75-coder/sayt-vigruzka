@@ -851,6 +851,8 @@ func TestSupplierRetailPriceMarkupAndRecommendedFloor(t *testing.T) {
 		{"no wholesale keeps file retail", []string{"900", "", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "900"},
 		{"no source retail and no wholesale stays empty", []string{"", "", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, ""},
 		{"unset mode still checks recommended floor", []string{"800", "", "1000"}, config.SupplierExportSettings{}, "1000"},
+		{"unset mode defaults to wholesale markup", []string{"1500", "1000", ""}, config.SupplierExportSettings{MarkupPercent: "20"}, "1200"},
+		{"unset mode without percent keeps file retail", []string{"1500", "1000", ""}, config.SupplierExportSettings{}, "1500"},
 	}
 	for _, tc := range cases {
 		if got := supplierRetailPrice(tc.row, mapping, tc.rules); got != tc.want {

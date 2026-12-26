@@ -833,7 +833,8 @@
       const weightUnit = rules.weight_unit || '';
       const stockSources = Array.isArray(rules.stock_sources) ? rules.stock_sources : [];
       const stockSourcesLabel = stockSources.length ? escapeHtml(stockSources.join(', ')) : '<span class="muted">Выберите из файла</span>';
-      const markupMode = rules.markup_mode || '';
+      // Wholesale markup is the default source when nothing is chosen.
+      const markupMode = rules.markup_mode || 'wholesale';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -872,7 +873,6 @@
           </select></td>
           <td class="col-supplier-markup"><div class="supplier-stock-pair">
             <select class="input supplier-setting-control" data-supplier-field="markup_mode" aria-label="Источник розничной цены">
-              <option value="">Выберите</option>
               ${option('wholesale', 'Оптовая цена + наценка', markupMode)}
               ${option('retail', 'Розничная цена из файла', markupMode)}
             </select>
