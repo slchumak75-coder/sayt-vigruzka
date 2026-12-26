@@ -552,11 +552,11 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("expected header and two product rows, got %d: %v", len(rows), rows)
 	}
-	if len(rows[0]) != 28 {
-		t.Fatalf("expected 28 output columns including supplier fields, got %d", len(rows[0]))
+	if len(rows[0]) != 29 {
+		t.Fatalf("expected 29 output columns including supplier fields, got %d", len(rows[0]))
 	}
-	if rows[0][0] != "Поставщик" || rows[0][1] != "Срок доставки" || rows[0][2] != "Стоимость доставки" || rows[0][3] != "Название категории" || rows[0][4] != "Название подкатегории" || rows[0][15] != "Новинка" || rows[0][16] != "Дата ближайшей поставки" {
-		t.Fatalf("unexpected fixed supplier columns or target order: A:Q=%q:%q:%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[0][4], rows[0][15], rows[0][16])
+	if rows[0][0] != "Поставщик" || rows[0][1] != "Срок доставки" || rows[0][2] != "Стоимость доставки" || rows[0][3] != "Название категории" || rows[0][4] != "Название подкатегории" || rows[0][12] != "Наценка" || rows[0][16] != "Новинка" || rows[0][17] != "Дата ближайшей поставки" {
+		t.Fatalf("unexpected fixed supplier columns or target order: A:R=%q:%q:%q:%q:%q:%q:%q:%q", rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[0][4], rows[0][12], rows[0][16], rows[0][17])
 	}
 	if got, _ := out.GetCellValue(outSheet, "A2"); got != "Поставщик тестовый" {
 		t.Fatalf("supplier column = %q", got)
@@ -567,11 +567,11 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if got, _ := out.GetCellValue(outSheet, "C2"); got != "Бесплатно от 1000 руб." {
 		t.Fatalf("delivery cost = %q", got)
 	}
-	if got, _ := out.GetCellValue(outSheet, "P2"); got != "1" {
-		t.Fatalf("expected new-item flag in P2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "Q2"); got != "1" {
+		t.Fatalf("expected new-item flag in Q2, got %q", got)
 	}
-	if got, _ := out.GetCellValue(outSheet, "Q2"); got != "2027-06-01" {
-		t.Fatalf("expected delivery date in Q2, got %q", got)
+	if got, _ := out.GetCellValue(outSheet, "R2"); got != "2027-06-01" {
+		t.Fatalf("expected delivery date in R2, got %q", got)
 	}
 	for cell, want := range map[string]string{"Y2": "0,17 мм.", "Z2": "0,2 мм.", "AA2": "1 мм.", "AB2": "0.5 Кг."} {
 		if got, _ := out.GetCellValue(outSheet, cell); got != want {
