@@ -833,6 +833,7 @@
       const weightUnit = rules.weight_unit || '';
       const stockSources = Array.isArray(rules.stock_sources) ? rules.stock_sources : [];
       const stockSourcesLabel = stockSources.length ? escapeHtml(stockSources.join(', ')) : '<span class="muted">Выберите из файла</span>';
+      const markupMode = rules.markup_mode || '';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -869,6 +870,14 @@
             ${option('g', 'Гр.', weightUnit)}
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
+          <td class="col-supplier-markup"><div class="supplier-stock-pair">
+            <select class="input supplier-setting-control" data-supplier-field="markup_mode" aria-label="Источник розничной цены">
+              <option value="">Выберите</option>
+              ${option('wholesale', 'Оптовая цена + наценка', markupMode)}
+              ${option('retail', 'Розничная цена из файла', markupMode)}
+            </select>
+            <input class="input supplier-setting-control" type="text" inputmode="decimal" data-supplier-field="markup_percent" value="${escapeHtml(rules.markup_percent || '')}" placeholder="Наценка, %" aria-label="Процент наценки" ${markupMode === 'wholesale' ? '' : 'disabled'}>
+          </div></td>
           <td><div class="supplier-stock-pair">
             <div class="input supplier-setting-control stock-fixed-label" aria-label="Настраивается только «Нет в наличии»">Нет в наличии</div>
             <button type="button" class="btn btn-secondary cat-dd-trigger stock-sources-trigger" data-stock-sources="${index}" aria-haspopup="true" aria-label="Тексты из столбца остатков файла"><span class="cat-dd-names">${stockSourcesLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>
@@ -877,7 +886,7 @@
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="8" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="9" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
@@ -1020,7 +1029,13 @@
     const allRules = state.config.supplier_settings || (state.config.supplier_settings = {});
     const rules = allRules[name] || (allRules[name] = {});
     rules[field] = String(event.target.value || '').trim();
-    if (field === 'lead_time_mode' || field === 'delivery_mode') {
+    if (field === 'markup_percent' && rules[field] !== '' && !/^[0-9]+(?:[.,][0-9]+)?$/.test(rules[field])) {
+      showToast('Наценка — число в процентах, например 20.', 'error');
+      rules[field] = '';
+      renderSupplierSettings();
+      return;
+    }
+    if (field === 'lead_time_mode' || field === 'delivery_mode' || field === 'markup_mode') {
       renderSupplierSettings();
     }
     renderDataTable();

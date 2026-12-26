@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -430,6 +431,66 @@ func transformWarehouseValue(value string, rules config.StockSettings) string {
 // one of the supplier's "Нет в наличии" texts (spaces at the ends and letter case ignored) are
 // exported as "0"; all other values are exported as "1". With no texts chosen, the source value
 // is kept unchanged.
+// retailPriceColumnKey is the exported "Розничная цена" column; its value comes from supplierRetailPrice.
+const retailPriceColumnKey = "price"
+
+var supplierPriceNumberPattern = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?$`)
+
+// parseSupplierPrice reads a price or percent written with a comma or a dot and optional spaces.
+func parseSupplierPrice(value string) (float64, bool) {
+	cleaned := strings.NewReplacer(" ", "", "\u00a0", "", ",", ".").Replace(strings.TrimSpace(value))
+	if !supplierPriceNumberPattern.MatchString(cleaned) {
+		return 0, false
+	}
+	number, err := strconv.ParseFloat(cleaned, 64)
+	if err != nil {
+		return 0, false
+	}
+	return number, true
+}
+
+// formatSupplierPrice rounds to kopecks and uses a comma when the source price used one.
+func formatSupplierPrice(value float64, sample string) string {
+	rounded := math.Round(value*100) / 100
+	text := strconv.FormatFloat(rounded, 'f', -1, 64)
+	if strings.Contains(sample, ",") {
+		text = strings.ReplaceAll(text, ".", ",")
+	}
+	return text
+}
+
+// supplierRetailPrice returns the exported retail price for one source row.
+// In wholesale mode the retail price is the wholesale price plus the markup percent and
+// replaces the file's retail price (or fills it when empty). In retail mode, or when no
+// wholesale price is available, the file's retail price is used. Finally, a retail price
+// below the recommended retail price is replaced by the recommended one.
+func supplierRetailPrice(srcRow []string, finalMapping map[string]int, rules config.SupplierExportSettings) string {
+	cell := func(key string) string {
+		idx, ok := finalMapping[key]
+		if !ok || idx < 0 || idx >= len(srcRow) {
+			return ""
+		}
+		return strings.TrimSpace(srcRow[idx])
+	}
+	retail := cell(retailPriceColumnKey)
+	wholesale := cell("price_wholesale")
+	recommended := cell("price_recommended")
+
+	if rules.MarkupMode == config.SupplierMarkupWholesale {
+		if base, ok := parseSupplierPrice(wholesale); ok {
+			if percent, ok := parseSupplierPrice(rules.MarkupPercent); ok {
+				retail = formatSupplierPrice(base*(1+percent/100), wholesale)
+			}
+		}
+	}
+	if floor, ok := parseSupplierPrice(recommended); ok {
+		if value, ok := parseSupplierPrice(retail); ok && value < floor {
+			return recommended
+		}
+	}
+	return retail
+}
+
 func applySupplierStockRule(value string, rules config.SupplierExportSettings) string {
 	if len(rules.StockSources) == 0 {
 		return value
@@ -1119,6 +1180,8 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 				val = supplierLeadTimeValue(exportTime, supplierRules)
 			} else if t.Key == supplierDeliveryCostKey {
 				val = supplierDeliveryCostValue(supplierRules)
+			} else if t.Key == retailPriceColumnKey {
+				val = supplierRetailPrice(srcRow, finalMapping, supplierRules)
 			} else if sourceIndices, composite := req.CompositeMapping[t.Key]; composite {
 				val = composeSourceValue(srcRow, sourceIndices)
 			} else if t.Key == minimumQuantityColumnKey {

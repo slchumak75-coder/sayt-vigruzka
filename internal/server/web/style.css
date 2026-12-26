@@ -1578,6 +1578,8 @@ textarea,
   height: 100%;
 }
 #supplierSettingsTable .col-supplier-stock { width: 240px; }
+#supplierSettingsTable .col-supplier-markup { width: 320px; }
+#supplierSettingsTable .col-supplier-markup .supplier-stock-pair { grid-template-columns: 170px minmax(0, 1fr); }
 
 /* Левая часть «Настройка остатков»: фиксированная подпись «Нет в наличии», не редактируется. */
 #supplierSettingsTable .stock-fixed-label {

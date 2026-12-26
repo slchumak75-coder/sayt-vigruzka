@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -138,7 +139,19 @@ type SupplierExportSettings struct {
 	// StockSources are the texts from the supplier file's "остаток товаров" column that mean
 	// "Нет в наличии" and are exported as "0". Every other value is exported as "1".
 	StockSources []string `json:"stock_sources,omitempty"`
+	// MarkupMode says where the exported retail price comes from: SupplierMarkupWholesale
+	// (wholesale price plus MarkupPercent) or SupplierMarkupRetail (retail price from the file).
+	// Empty means the file's retail price is used.
+	MarkupMode string `json:"markup_mode,omitempty"`
+	// MarkupPercent is the markup in percent over the wholesale price, as typed (for example "20").
+	MarkupPercent string `json:"markup_percent,omitempty"`
 }
+
+// Supplier retail price sources for MarkupMode.
+const (
+	SupplierMarkupWholesale = "wholesale"
+	SupplierMarkupRetail    = "retail"
+)
 
 const (
 	SupplierLeadTimeDays    = "days"
@@ -565,6 +578,8 @@ func (c *Config) Normalize() {
 		rules.DimensionUnit = normalizeSupplierDimensionUnit(rules.DimensionUnit)
 		rules.WeightUnit = normalizeSupplierWeightUnit(rules.WeightUnit)
 		rules.StockSources = normalizeStockSources(rules.StockSources)
+		rules.MarkupMode = normalizeSupplierMarkupMode(rules.MarkupMode)
+		rules.MarkupPercent = normalizeSupplierMarkupPercent(rules.MarkupPercent)
 		cleanSupplierSettings[supplier] = rules
 	}
 	c.SupplierSettings = cleanSupplierSettings
@@ -632,6 +647,28 @@ func normalizeSupplierDimensionUnit(unit string) string {
 	default:
 		return ""
 	}
+}
+
+// normalizeSupplierMarkupMode keeps only the known retail price sources.
+func normalizeSupplierMarkupMode(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case SupplierMarkupWholesale:
+		return SupplierMarkupWholesale
+	case SupplierMarkupRetail:
+		return SupplierMarkupRetail
+	}
+	return ""
+}
+
+var supplierMarkupPercentPattern = regexp.MustCompile(`^[0-9]+(?:[.,][0-9]+)?$`)
+
+// normalizeSupplierMarkupPercent keeps the typed percent only when it is a plain non-negative number.
+func normalizeSupplierMarkupPercent(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if !supplierMarkupPercentPattern.MatchString(trimmed) {
+		return ""
+	}
+	return trimmed
 }
 
 // normalizeStockSources trims values, drops empty ones and removes duplicates

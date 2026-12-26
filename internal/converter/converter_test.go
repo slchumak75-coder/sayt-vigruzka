@@ -832,3 +832,29 @@ func TestAppendWeightUnit(t *testing.T) {
 		}
 	}
 }
+
+func TestSupplierRetailPriceMarkupAndRecommendedFloor(t *testing.T) {
+	mapping := map[string]int{"price": 0, "price_wholesale": 1, "price_recommended": 2}
+	cases := []struct {
+		name  string
+		row   []string
+		rules config.SupplierExportSettings
+		want  string
+	}{
+		{"wholesale markup replaces file retail", []string{"1500", "1000", "1000"}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "1200"},
+		{"wholesale markup fills empty retail", []string{"", "1000", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "1200"},
+		{"computed retail below recommended takes recommended", []string{"", "1000", "1300"}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "1300"},
+		{"computed retail above recommended is kept", []string{"", "1000", "1000"}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "1200"},
+		{"comma prices keep comma", []string{"", "100,5", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "10"}, "110,55"},
+		{"retail mode keeps file retail above recommended", []string{"1500", "1000", "1000"}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupRetail}, "1500"},
+		{"retail mode raises retail below recommended", []string{"900", "1000", "1000"}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupRetail}, "1000"},
+		{"no wholesale keeps file retail", []string{"900", "", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, "900"},
+		{"no source retail and no wholesale stays empty", []string{"", "", ""}, config.SupplierExportSettings{MarkupMode: config.SupplierMarkupWholesale, MarkupPercent: "20"}, ""},
+		{"unset mode still checks recommended floor", []string{"800", "", "1000"}, config.SupplierExportSettings{}, "1000"},
+	}
+	for _, tc := range cases {
+		if got := supplierRetailPrice(tc.row, mapping, tc.rules); got != tc.want {
+			t.Errorf("%s: supplierRetailPrice = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
