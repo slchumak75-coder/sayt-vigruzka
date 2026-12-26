@@ -1568,3 +1568,13 @@ textarea,
   line-height: 1;
   vertical-align: middle;
 }
+
+/* Supplier table "Настройка остатков": a dropdown (1 / 0) on the left, the supplier's text on the right. */
+.supplier-stock-pair {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  height: 100%;
+}
+#supplierSettingsTable .col-supplier-stock { width: 240px; }
