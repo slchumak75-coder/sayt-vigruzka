@@ -151,7 +151,7 @@ func TestConvertAppliesWarehouseReplacementsToExport(t *testing.T) {
 	cfg.SelectedSupplier = "Поставщик тест"
 	// Supplier rule: the source text "7" is replaced by "1"; other values stay as they are.
 	cfg.SupplierSettings = map[string]config.SupplierExportSettings{
-		"Поставщик тест": {StockSource: "7", StockFlag: "1"},
+		"Поставщик тест": {StockSources: []string{"7"}, StockFlag: "1"},
 	}
 	includeLegend := false
 	outputPath := filepath.Join(dir, "warehouse-output.xlsx")

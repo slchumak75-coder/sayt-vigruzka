@@ -426,17 +426,19 @@ func transformWarehouseValue(value string, rules config.StockSettings) string {
 	return replacement
 }
 
-// applySupplierStockRule replaces the supplier's stock text with the chosen flag ("1" or "0").
-// The text is compared after trimming spaces, ignoring letter case. If no rule is set,
-// the source value is kept.
+// applySupplierStockRule replaces the supplier's stock text with the chosen flag ("1" or "0")
+// when the source value equals one of the supplier's chosen texts. The comparison ignores
+// spaces around the value and letter case. If no rule is set, the source value is kept.
 func applySupplierStockRule(value string, rules config.SupplierExportSettings) string {
-	source := strings.TrimSpace(rules.StockSource)
 	flag := strings.TrimSpace(rules.StockFlag)
-	if source == "" || flag == "" {
+	if flag == "" || len(rules.StockSources) == 0 {
 		return value
 	}
-	if strings.EqualFold(strings.TrimSpace(value), source) {
-		return flag
+	trimmed := strings.TrimSpace(value)
+	for _, source := range rules.StockSources {
+		if strings.EqualFold(trimmed, strings.TrimSpace(source)) {
+			return flag
+		}
 	}
 	return value
 }

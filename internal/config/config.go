@@ -137,8 +137,9 @@ type SupplierExportSettings struct {
 	WeightUnit      string `json:"weight_unit,omitempty"`    // g, kg
 	// StockFlag is the value written to the output "остаток товаров" column ("1" or "0").
 	StockFlag string `json:"stock_flag,omitempty"`
-	// StockSource is the text from the supplier file that is replaced by StockFlag.
-	StockSource string `json:"stock_source,omitempty"`
+	// StockSources are the texts from the supplier file's "остаток товаров" column that are
+	// replaced by StockFlag.
+	StockSources []string `json:"stock_sources,omitempty"`
 }
 
 const (
@@ -563,7 +564,7 @@ func (c *Config) Normalize() {
 		rules.DeliveryCost = strings.TrimSpace(rules.DeliveryCost)
 		rules.DimensionUnit = normalizeSupplierDimensionUnit(rules.DimensionUnit)
 		rules.WeightUnit = normalizeSupplierWeightUnit(rules.WeightUnit)
-		rules.StockSource = strings.TrimSpace(rules.StockSource)
+		rules.StockSources = normalizeStockSources(rules.StockSources)
 		rules.StockFlag = strings.TrimSpace(rules.StockFlag)
 		if rules.StockFlag != "1" && rules.StockFlag != "0" {
 			rules.StockFlag = ""
@@ -635,6 +636,29 @@ func normalizeSupplierDimensionUnit(unit string) string {
 	default:
 		return ""
 	}
+}
+
+// normalizeStockSources trims values, drops empty ones and removes duplicates
+// (compared without letter case), keeping the first spelling.
+func normalizeStockSources(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		key := strings.ToLower(trimmed)
+		if trimmed == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func normalizeSupplierWeightUnit(unit string) string {

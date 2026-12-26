@@ -832,7 +832,8 @@
       const dimensionUnit = rules.dimension_unit || '';
       const weightUnit = rules.weight_unit || '';
       const stockFlag = rules.stock_flag || '';
-      const stockSource = rules.stock_source || '';
+      const stockSources = Array.isArray(rules.stock_sources) ? rules.stock_sources : [];
+      const stockSourcesLabel = stockSources.length ? escapeHtml(stockSources.join(', ')) : '<span class="muted">Выберите из файла</span>';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -875,7 +876,7 @@
               ${option('1', '1', stockFlag)}
               ${option('0', '0', stockFlag)}
             </select>
-            <input class="input supplier-setting-control" type="text" data-supplier-field="stock_source" value="${escapeHtml(stockSource)}" placeholder="Текст из файла" aria-label="Текст из столбца остатков файла">
+            <button type="button" class="btn btn-secondary cat-dd-trigger stock-sources-trigger" data-stock-sources="${index}" aria-haspopup="true" aria-label="Тексты из столбца остатков файла"><span class="cat-dd-names">${stockSourcesLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>
           </div></td>
           <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
@@ -896,6 +897,123 @@
       button.addEventListener('click', onRemoveSupplier);
     });
     if (addButton) addButton.onclick = addSupplier;
+    if (state.stockPopupIndex != null) renderStockPopup();
+  }
+
+  // ---------- «Настройка поставщиков»: тексты остатков из файла (несколько значений) ----------
+  // Кнопка в столбце «Настройка остатков» открывает панель с флажками: все значения
+  // столбца «остаток товаров» из загруженного файла. Выбранные значения пишутся в
+  // supplier_settings[поставщик].stock_sources и заменяются на 1 или 0 при выгрузке.
+  let stockPopupEl = null;
+  const stockValuesCache = { key: '', values: [] };
+
+  function closeStockPopup() {
+    state.stockPopupIndex = null;
+    if (stockPopupEl) stockPopupEl.remove();
+    stockPopupEl = null;
+  }
+
+  async function loadStockSourceValues(columnIndex) {
+    const key = [state.sourceToken, getSelectedSheet(), getHeaderRow(), columnIndex].join('|');
+    if (stockValuesCache.key === key) return stockValuesCache.values;
+    const query = new URLSearchParams({
+      source_token: state.sourceToken,
+      column_index: String(columnIndex),
+      header_row: String(getHeaderRow()),
+      sheet_name: getSelectedSheet(),
+    });
+    const result = await api('/api/categories?' + query.toString());
+    const values = Array.isArray(result.categories) ? result.categories.map(v => String(v || '').trim()).filter(Boolean) : [];
+    stockValuesCache.key = key;
+    stockValuesCache.values = values;
+    return values;
+  }
+
+  async function renderStockPopup() {
+    const index = state.stockPopupIndex;
+    const anchor = index == null ? null : document.querySelector(`#supplierSettingsBody [data-stock-sources="${index}"]`);
+    if (!anchor) { closeStockPopup(); return; }
+    if (!stockPopupEl) {
+      stockPopupEl = document.createElement('div');
+      stockPopupEl.className = 'template-menu cat-dd-popup stock-sources-popup';
+      stockPopupEl.setAttribute('role', 'group');
+      document.body.appendChild(stockPopupEl);
+    }
+    const name = state.config?.suppliers?.[index];
+    const rules = (state.config?.supplier_settings || {})[name] || {};
+    const chosen = Array.isArray(rules.stock_sources) ? rules.stock_sources : [];
+    const columnIndex = getFilterSourceIndex('warehouse_all');
+    if (!state.sourceToken || columnIndex < 0) {
+      stockPopupEl.innerHTML = '<div class="template-current-label">Сначала загрузите файл поставщика: в нём должен быть столбец «остаток товаров» (сопоставьте его в «Настройка загрузки»).</div>';
+      placeFloatingPanel(stockPopupEl, anchor);
+      return;
+    }
+    // Cached values are drawn at once, so a re-render does not flash a loading text.
+    const cacheKey = [state.sourceToken, getSelectedSheet(), getHeaderRow(), columnIndex].join('|');
+    let values = stockValuesCache.key === cacheKey ? stockValuesCache.values : null;
+    if (!values) {
+      stockPopupEl.innerHTML = '<div class="template-current-label">Загрузка значений…</div>';
+      placeFloatingPanel(stockPopupEl, anchor);
+    }
+    try {
+      if (!values) values = await loadStockSourceValues(columnIndex);
+    } catch (err) {
+      if (state.stockPopupIndex !== index) return;
+      stockPopupEl.innerHTML = `<div class="template-current-label">${escapeHtml(err.message)}</div>`;
+      placeFloatingPanel(stockPopupEl, anchor);
+      return;
+    }
+    if (state.stockPopupIndex !== index) return;
+    // Values already chosen stay in the list even if the file no longer contains them.
+    const seen = new Map();
+    [...values, ...chosen].forEach(value => {
+      const key = normalizeForCompare(value);
+      if (value && !seen.has(key)) seen.set(key, value);
+    });
+    const selected = new Set(chosen.map(value => normalizeForCompare(value)));
+    const items = [...seen.values()].map(value => `
+      <label class="import-multi-item"><input type="checkbox" data-stock-check="${escapeHtml(value)}"${selected.has(normalizeForCompare(value)) ? ' checked' : ''}><span>${escapeHtml(value)}</span></label>`).join('');
+    stockPopupEl.innerHTML = items || '<div class="template-current-label">В столбце «остаток товаров» нет значений.</div>';
+    placeFloatingPanel(stockPopupEl, anchor);
+  }
+
+  function initStockPopup() {
+    const tbody = $('supplierSettingsBody');
+    if (!tbody) return;
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-stock-sources]');
+      if (!button) return;
+      const index = Number(button.dataset.stockSources);
+      if (state.stockPopupIndex === index) { closeStockPopup(); return; }
+      state.stockPopupIndex = index;
+      renderStockPopup();
+    });
+    document.addEventListener('change', (event) => {
+      if (!stockPopupEl || !event.target.matches?.('[data-stock-check]')) return;
+      const index = state.stockPopupIndex;
+      const name = state.config?.suppliers?.[index];
+      if (!name) return;
+      const values = [...stockPopupEl.querySelectorAll('[data-stock-check]')].map(input => input.dataset.stockCheck);
+      const checked = new Set([...stockPopupEl.querySelectorAll('[data-stock-check]:checked')].map(input => normalizeForCompare(input.dataset.stockCheck)));
+      const allRules = state.config.supplier_settings || (state.config.supplier_settings = {});
+      const rules = allRules[name] || (allRules[name] = {});
+      rules.stock_sources = values.filter(value => checked.has(normalizeForCompare(value)));
+      markConfigDirty();
+      renderSupplierSettings();
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (!stockPopupEl) return;
+      if (stockPopupEl.contains(event.target) || event.target.closest?.('[data-stock-sources]')) return;
+      closeStockPopup();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && stockPopupEl) closeStockPopup();
+    });
+    window.addEventListener('scroll', () => {
+      const anchor = state.stockPopupIndex == null ? null : document.querySelector(`#supplierSettingsBody [data-stock-sources="${state.stockPopupIndex}"]`);
+      if (stockPopupEl && anchor) placeFloatingPanel(stockPopupEl, anchor);
+    }, true);
+    window.addEventListener('resize', () => closeStockPopup());
   }
 
   function onSupplierRuleChange(event) {
@@ -4063,6 +4181,7 @@
     initCategoryPopover();
     initCategoryRows();
     initImportMulti();
+    initStockPopup();
     initSupplierRows();
     initSupplierImportDialog();
     initDataTableInteractions();
