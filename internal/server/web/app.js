@@ -873,8 +873,8 @@
           <td><div class="supplier-stock-pair">
             <select class="input supplier-setting-control" data-supplier-field="stock_flag" aria-label="Значение остатка для замены">
               <option value="">Не менять</option>
-              ${option('1', '1', stockFlag)}
-              ${option('0', '0', stockFlag)}
+              ${option('1', 'В наличии', stockFlag)}
+              ${option('0', 'Нет в наличии', stockFlag)}
             </select>
             <button type="button" class="btn btn-secondary cat-dd-trigger stock-sources-trigger" data-stock-sources="${index}" aria-haspopup="true" aria-label="Тексты из столбца остатков файла"><span class="cat-dd-names">${stockSourcesLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>
           </div></td>
