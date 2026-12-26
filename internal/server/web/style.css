@@ -1534,3 +1534,37 @@ textarea,
   height: 28px;
   line-height: 1;
 }
+
+/* Supplier settings table ("Настройка поставщиков", #supplierSettingsTable), redrawn:
+   every row has the same fixed height, every cell fills it and centres its content,
+   so the "Настройка" cell sits on the same line as its neighbours. */
+#supplierSettingsTable { border-collapse: collapse; }
+#supplierSettingsTable tbody tr { height: 56px; }
+#supplierSettingsTable tbody td {
+  height: 56px;
+  padding: 0 8px;
+  vertical-align: middle;
+}
+#supplierSettingsTable .supplier-rule-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+}
+#supplierSettingsTable .supplier-setting-control,
+#supplierSettingsTable .cell-input {
+  height: 28px;
+  box-sizing: border-box;
+}
+#supplierSettingsTable td.supplier-tools-cell {
+  display: table-cell;
+  text-align: center;
+}
+#supplierSettingsTable .supplier-import-config-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  line-height: 1;
+  vertical-align: middle;
+}
