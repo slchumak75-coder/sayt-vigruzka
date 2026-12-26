@@ -873,10 +873,10 @@
           </select></td>
           <td class="col-supplier-markup"><div class="supplier-stock-pair">
             <select class="input supplier-setting-control" data-supplier-field="markup_mode" aria-label="Источник розничной цены">
-              ${option('wholesale', 'Оптовая цена + наценка', markupMode)}
-              ${option('retail', 'Розничная цена из файла', markupMode)}
+              ${option('wholesale', 'Оптовая цена', markupMode)}
+              ${option('retail', 'Розничная цена', markupMode)}
             </select>
-            <input class="input supplier-setting-control" type="text" inputmode="decimal" data-supplier-field="markup_percent" value="${escapeHtml(rules.markup_percent || '')}" placeholder="Наценка, %" aria-label="Процент наценки" ${markupMode === 'wholesale' ? '' : 'disabled'}>
+            <input class="input supplier-setting-control ${markupMode === 'retail' ? 'hidden' : ''}" type="text" inputmode="decimal" data-supplier-field="markup_percent" value="${escapeHtml(rules.markup_percent || '')}" placeholder="Наценка, %" aria-label="Процент наценки">
           </div></td>
           <td><div class="supplier-stock-pair">
             <div class="input supplier-setting-control stock-fixed-label" aria-label="Настраивается только «Нет в наличии»">Нет в наличии</div>
@@ -1882,6 +1882,7 @@
     if (targetKey === SUPPLIER_LEAD_TIME_COLUMN_KEY) return getSupplierLeadTimePreview();
     if (targetKey === SUPPLIER_DELIVERY_COLUMN_KEY) return getSupplierDeliveryPreview();
     if (targetKey === 'prop_weight_gross') return appendSupplierWeightUnitPreview(getMappedRowValue(row, targetKey));
+    if (DIMENSION_COLUMN_KEYS.includes(targetKey)) return appendSupplierDimensionUnitPreview(getMappedRowValue(row, targetKey));
     return getMappedRowValue(row, targetKey);
   }
 
@@ -1953,6 +1954,18 @@
     const suffix = unit === 'g' ? 'Гр.' : (unit === 'kg' ? 'Кг.' : '');
     if (!suffix || !original) return original;
     const numeric = original.replace(/\s*(?:килограммов|килограмма|килограмм|kilograms?|граммов|грамма|грамм|grams?|кг\.?|гр\.?|г\.?|kg|g)$/i, '').trim();
+    return /^[+-]?\d+(?:[.,]\d+)?$/.test(numeric) ? `${numeric} ${suffix}` : original;
+  }
+
+  const DIMENSION_COLUMN_KEYS = ['prop_length', 'prop_width', 'prop_height'];
+
+  // Shows the supplier's dimension unit after length, width and height, as the export does.
+  function appendSupplierDimensionUnitPreview(value) {
+    const original = String(value ?? '').trim();
+    const unit = String(getSupplierExportRules().dimension_unit || '').trim().toLowerCase();
+    const suffix = unit === 'mm' ? 'мм.' : (unit === 'cm' ? 'см.' : (unit === 'meter' ? 'метра' : ''));
+    if (!suffix || !original) return original;
+    const numeric = original.replace(/\s*(?:миллиметров|миллиметра|миллиметр|сантиметров|сантиметра|сантиметр|метров|метра|метр|мм\.?|см\.?|м\.?|mm|cm|m)$/i, '').trim();
     return /^[+-]?\d+(?:[.,]\d+)?$/.test(numeric) ? `${numeric} ${suffix}` : original;
   }
 
@@ -4034,6 +4047,42 @@
     });
 
     renderDataTable();
+    autoFillMarkupPercent();
+  }
+
+  // When the loaded file has both wholesale and retail prices, the markup percent is worked
+  // out from them (the most common value in the preview rows) and shown in the supplier's
+  // «Наценка» field. A percent the user already typed is kept.
+  function autoFillMarkupPercent() {
+    if (!state.config || !state.inspect) return;
+    const selected = String(state.config.selected_supplier || '').trim();
+    if (!selected) return;
+    const toNumber = (value) => {
+      const cleaned = String(value ?? '').replace(/[\s\u00a0]/g, '').replace(',', '.');
+      return /^\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+    };
+    const counts = new Map();
+    (state.inspect?.source?.preview_rows || []).forEach((row, previewIndex) => {
+      const rowNumber = getSourceRowNumber(previewIndex);
+      const retail = toNumber(getPreviewColumnValue(row, rowNumber, 'price'));
+      const wholesale = toNumber(getPreviewColumnValue(row, rowNumber, 'price_wholesale'));
+      if (!(retail > 0) || !(wholesale > 0)) return;
+      const percent = Math.round((retail / wholesale - 1) * 10000) / 100;
+      if (percent < 0) return;
+      counts.set(percent, (counts.get(percent) || 0) + 1);
+    });
+    let best = null;
+    counts.forEach((count, percent) => {
+      if (best === null || count > counts.get(best)) best = percent;
+    });
+    if (best === null) return;
+    const allRules = state.config.supplier_settings || (state.config.supplier_settings = {});
+    const key = Object.keys(allRules).find((name) => name.trim().toLowerCase() === selected.toLowerCase()) || selected;
+    const rules = allRules[key] || (allRules[key] = {});
+    if (String(rules.markup_percent || '').trim()) return;
+    rules.markup_percent = String(best).replace('.', ',');
+    markConfigDirty();
+    renderSupplierSettings();
   }
 
   async function doConvert() {
