@@ -59,6 +59,8 @@
   const TABLE_OVERSCAN_ROWS = 8;
   const ROW_NUMBER_COLUMN_KEY = '__row_number__';
   const MINIMUM_QUANTITY_COLUMN_KEY = 'prop_quantity_min';
+  const DIMENSION_COLUMN_KEYS = ['prop_length', 'prop_width', 'prop_height'];
+  const MARKUP_COLUMN_KEY = 'markup';
   const SUPPLIER_LEAD_TIME_COLUMN_KEY = '__supplier_delivery_time__';
   const SUPPLIER_DELIVERY_COLUMN_KEY = '__supplier_delivery__';
   let tableImageObserver = null;
@@ -1883,6 +1885,8 @@
     if (targetKey === SUPPLIER_DELIVERY_COLUMN_KEY) return getSupplierDeliveryPreview();
     if (targetKey === 'prop_weight_gross') return appendSupplierWeightUnitPreview(getMappedRowValue(row, targetKey));
     if (DIMENSION_COLUMN_KEYS.includes(targetKey)) return appendSupplierDimensionUnitPreview(getMappedRowValue(row, targetKey));
+    if (targetKey === 'price') return supplierRetailPreview(row, rowNumber);
+    if (targetKey === MARKUP_COLUMN_KEY) return supplierMarkupPreview(row);
     return getMappedRowValue(row, targetKey);
   }
 
@@ -1957,7 +1961,50 @@
     return /^[+-]?\d+(?:[.,]\d+)?$/.test(numeric) ? `${numeric} ${suffix}` : original;
   }
 
-  const DIMENSION_COLUMN_KEYS = ['prop_length', 'prop_width', 'prop_height'];
+  function parsePriceNumber(value) {
+    const cleaned = String(value ?? '').replace(/[\s\u00a0]/g, '').replace(',', '.');
+    return /^\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+  }
+
+  // Same rule as the export: kopecks, comma kept when the source price used a comma.
+  function formatPriceValue(value, sample) {
+    const text = String(Math.round(value * 100) / 100);
+    return String(sample ?? '').includes(',') ? text.replace('.', ',') : text;
+  }
+
+  // Retail price as the export will write it: wholesale plus markup (default source),
+  // then never below the recommended retail price.
+  function supplierRetailPreview(row, rowNumber) {
+    const retailRaw = getMappedRowValue(row, 'price').trim();
+    const wholesaleRaw = getMappedRowValue(row, 'price_wholesale').trim();
+    const recommendedRaw = getMappedRowValue(row, 'price_recommended').trim();
+    const rules = getSupplierExportRules();
+    let retail = retailRaw;
+    if ((rules.markup_mode || 'wholesale') !== 'retail') {
+      const base = parsePriceNumber(wholesaleRaw);
+      const percent = parsePriceNumber(rules.markup_percent);
+      if (!Number.isNaN(base) && !Number.isNaN(percent)) {
+        retail = formatPriceValue(base * (1 + percent / 100), wholesaleRaw);
+      }
+    }
+    const floor = parsePriceNumber(recommendedRaw);
+    const value = parsePriceNumber(retail);
+    if (!Number.isNaN(floor) && !Number.isNaN(value) && value < floor) return recommendedRaw;
+    return retail;
+  }
+
+  // The markup in effect: the typed percent in wholesale mode, otherwise the percent
+  // worked out from this row's wholesale and retail prices.
+  function supplierMarkupPreview(row) {
+    const rules = getSupplierExportRules();
+    const typed = String(rules.markup_percent || '').trim();
+    if ((rules.markup_mode || 'wholesale') === 'wholesale' && typed) return `${typed}%`;
+    const retail = parsePriceNumber(getMappedRowValue(row, 'price'));
+    const wholesale = parsePriceNumber(getMappedRowValue(row, 'price_wholesale'));
+    if (!(retail > 0) || !(wholesale > 0)) return '';
+    const percent = Math.round((retail / wholesale - 1) * 100);
+    return percent >= 0 ? `${percent}%` : '';
+  }
 
   // Shows the supplier's dimension unit after length, width and height, as the export does.
   function appendSupplierDimensionUnitPreview(value) {
@@ -2643,17 +2690,7 @@
     let tds = `<td class="row-num-cell">${displayIndex + 1}</td>`;
     const templateSelected = !!getTemplateItemForRow(row);
     targets.forEach((col) => {
-      const val = col.key === MINIMUM_QUANTITY_COLUMN_KEY
-        ? getMinimumQuantityValue(row, rowNumber)
-        : (col.key === SUPPLIER_LEAD_TIME_COLUMN_KEY
-          ? getSupplierLeadTimePreview()
-          : (col.key === SUPPLIER_DELIVERY_COLUMN_KEY
-            ? getSupplierDeliveryPreview()
-              : (col.key === 'prop_weight_gross'
-              ? appendSupplierWeightUnitPreview(getMappedRowValue(row, col.key))
-              : ((col.key === 'parentid_name1' || col.key === 'parentid_name2')
-                ? getPreviewColumnValue(row, rowNumber, col.key)
-                : getMappedRowValue(row, col.key)))));
+      const val = getPreviewColumnValue(row, rowNumber, col.key);
       let rendered;
       if (col.key === MINIMUM_QUANTITY_COLUMN_KEY) {
         rendered = `<input class="input minimum-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${escapeHtml(val)}" data-action="minimum-quantity-edit" data-source-row="${rowNumber}" data-preview-index="${previewIndex}" aria-label="Минимальное количество для строки ${rowNumber}" title="Можно изменить минимальное количество для этой строки">`;
@@ -4067,7 +4104,7 @@
       const retail = toNumber(getPreviewColumnValue(row, rowNumber, 'price'));
       const wholesale = toNumber(getPreviewColumnValue(row, rowNumber, 'price_wholesale'));
       if (!(retail > 0) || !(wholesale > 0)) return;
-      const percent = Math.round((retail / wholesale - 1) * 10000) / 100;
+      const percent = Math.round((retail / wholesale - 1) * 100);
       if (percent < 0) return;
       counts.set(percent, (counts.get(percent) || 0) + 1);
     });
@@ -4080,7 +4117,7 @@
     const key = Object.keys(allRules).find((name) => name.trim().toLowerCase() === selected.toLowerCase()) || selected;
     const rules = allRules[key] || (allRules[key] = {});
     if (String(rules.markup_percent || '').trim()) return;
-    rules.markup_percent = String(best).replace('.', ',');
+    rules.markup_percent = String(best);
     markConfigDirty();
     renderSupplierSettings();
   }
