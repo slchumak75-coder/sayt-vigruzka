@@ -190,7 +190,8 @@ const (
 	subcategoryColumnKey   = "parentid_name2"
 	subcategoryColumnOrder = 2
 	noveltyColumnKey       = "prop_new"
-	noveltyColumnOrder     = 13
+	markupColumnKey        = "markup"
+	noveltyColumnOrder     = 14
 )
 
 // DefaultConfig returns the built-in config derived from the reference template
@@ -213,27 +214,28 @@ func DefaultConfig() Config {
 			{Order: 2, Key: "parentid_name2", Name: "Название подкатегории", Enabled: true},
 			{Order: 6, Key: "name", Name: "Наименование", Enabled: true},
 			{Order: 4, Key: "vendor_code", Name: "Артикул", Enabled: true},
-			{Order: 15, Key: "brand", Name: "Бренд", Enabled: true},
-			{Order: 10, Key: "price", Name: "Розничная цена", Enabled: true},
-			{Order: 11, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true},
+			{Order: 16, Key: "brand", Name: "Бренд", Enabled: true},
+			{Order: 11, Key: "price", Name: "Розничная цена", Enabled: true},
+			{Order: 12, Key: "price_recommended", Name: "Рекомендованная цена", Enabled: true},
 			{Order: 9, Key: "price_wholesale", Name: "Оптовая цена", Enabled: true},
-			{Order: 12, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true},
-			{Order: 13, Key: "prop_new", Name: "Новинка", Enabled: true},
-			{Order: 14, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true},
+			{Order: 13, Key: "warehouse_all", Name: "Остаток товара в днях", Enabled: true},
+			{Order: 14, Key: "prop_new", Name: "Новинка", Enabled: true},
+			{Order: 15, Key: "delivery", Name: "Дата ближайшей поставки", Enabled: true},
 			{Order: 3, Key: "barcode", Name: "Штрихкод", Enabled: true},
-			{Order: 16, Key: "country", Name: "Страна изготовитель", Enabled: true},
-			{Order: 19, Key: "description_short", Name: "Краткая характеристика", Enabled: true},
-			{Order: 20, Key: "description", Name: "Полная характеристика", Enabled: true},
-			{Order: 21, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true},
+			{Order: 17, Key: "country", Name: "Страна изготовитель", Enabled: true},
+			{Order: 20, Key: "description_short", Name: "Краткая характеристика", Enabled: true},
+			{Order: 21, Key: "description", Name: "Полная характеристика", Enabled: true},
+			{Order: 22, Key: "prop_warranty", Name: "Срок гарантии в месяцах", Enabled: true},
 			{Order: 8, Key: "prop_quantity_min", Name: "Минимальное количество для продажи", Enabled: true},
-			{Order: 22, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true},
-			{Order: 23, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true},
-			{Order: 24, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true},
-			{Order: 25, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true},
+			{Order: 23, Key: "prop_length", Name: "Длина товара в метрах", Enabled: true},
+			{Order: 24, Key: "prop_width", Name: "Ширина товара в метрах", Enabled: true},
+			{Order: 25, Key: "prop_height", Name: "Высота товара в метрах", Enabled: true},
+			{Order: 26, Key: "prop_weight_gross", Name: "Вес брутто в кг", Enabled: true},
 			{Order: 7, Key: "prop_unit", Name: "Единица измерения", Enabled: true},
-			{Order: 17, Key: "prop_manufacturer", Name: "Производитель", Enabled: true},
-			{Order: 18, Key: "prop_importer", Name: "Импортер", Enabled: true},
+			{Order: 18, Key: "prop_manufacturer", Name: "Производитель", Enabled: true},
+			{Order: 19, Key: "prop_importer", Name: "Импортер", Enabled: true},
 			{Order: 5, Key: "media_img", Name: "Ссылка на картинку", Enabled: true},
+			{Order: 10, Key: markupColumnKey, Name: "Наценка", Enabled: true},
 		},
 	}
 }
@@ -761,6 +763,9 @@ func (cfg *Config) Migrate() {
 	if migrateNoveltyColumn(cfg) {
 		changed = true
 	}
+	if migrateMarkupColumn(cfg) {
+		changed = true
+	}
 	if changed {
 		cfg.Normalize()
 	}
@@ -849,6 +854,48 @@ func migrateNoveltyColumn(cfg *Config) bool {
 	copy(columns[insertAt+1:], columns[insertAt:len(columns)-1])
 	novelty.Order = insertAt + 1
 	columns[insertAt] = novelty
+	for i := range columns {
+		columns[i].Order = i + 1
+	}
+	cfg.Columns = columns
+	return true
+}
+
+// migrateMarkupColumn inserts the empty "Наценка" field right after the wholesale price
+// for older saved configs, renumbering the columns and keeping their settings.
+func migrateMarkupColumn(cfg *Config) bool {
+	if cfg == nil || len(cfg.Columns) == 0 {
+		return false
+	}
+	if hasColumnKey(*cfg, markupColumnKey) {
+		return false
+	}
+
+	var markup Column
+	for _, col := range DefaultConfig().Columns {
+		if col.Key == markupColumnKey {
+			markup = col
+			break
+		}
+	}
+	if markup.Key == "" {
+		return false
+	}
+
+	columns := append([]Column(nil), cfg.Columns...)
+	sort.SliceStable(columns, func(i, j int) bool {
+		return columns[i].Order < columns[j].Order
+	})
+	insertAt := len(columns)
+	for i, col := range columns {
+		if strings.EqualFold(strings.TrimSpace(col.Key), "price_wholesale") {
+			insertAt = i + 1
+			break
+		}
+	}
+	columns = append(columns, Column{})
+	copy(columns[insertAt+1:], columns[insertAt:len(columns)-1])
+	columns[insertAt] = markup
 	for i := range columns {
 		columns[i].Order = i + 1
 	}
