@@ -573,7 +573,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if got, _ := out.GetCellValue(outSheet, "R2"); got != "2027-06-01" {
 		t.Fatalf("expected delivery date in R2, got %q", got)
 	}
-	for cell, want := range map[string]string{"Y2": "0,17 мм.", "Z2": "0,2 мм.", "AA2": "1 мм.", "AB2": "0.5 Кг."} {
+	for cell, want := range map[string]string{"Z2": "0,17 мм.", "AA2": "0,2 мм.", "AB2": "1 мм.", "AC2": "0.5 Кг."} {
 		if got, _ := out.GetCellValue(outSheet, cell); got != want {
 			t.Fatalf("dimension %s = %q, want %q", cell, got, want)
 		}
@@ -586,7 +586,7 @@ func TestConvertAddsNoveltyColumnAndHighlightsNewRows(t *testing.T) {
 	if rowStyle == 0 {
 		t.Fatal("expected the row with Новинка=1 to have a fill style")
 	}
-	for _, cell := range []string{"P2", "AB2"} {
+	for _, cell := range []string{"Q2", "AC2"} {
 		got, err := out.GetCellStyle(outSheet, cell)
 		if err != nil {
 			t.Fatalf("get style for %s: %v", cell, err)
