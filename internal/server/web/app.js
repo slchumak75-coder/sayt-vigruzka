@@ -858,7 +858,7 @@
             <input class="input supplier-setting-control supplier-rule-value ${deliveryMode === 'free_from' ? '' : 'hidden'}" type="text" inputmode="decimal" data-supplier-field="free_delivery_from" value="${escapeHtml(rules.free_delivery_from || '')}" placeholder="Сумма, руб." aria-label="Сумма бесплатной доставки">
             <input class="input supplier-setting-control supplier-rule-value ${deliveryMode === 'paid' ? '' : 'hidden'}" type="text" inputmode="decimal" data-supplier-field="delivery_cost" value="${escapeHtml(rules.delivery_cost || '')}" placeholder="Сумма, руб." aria-label="Стоимость доставки">
           </div></td>
-          <td><select class="input supplier-setting-control" data-supplier-field="dimension_unit" aria-label="Единица измерения">
+          <td><select class="input supplier-setting-control" data-supplier-field="dimension_unit" aria-label="Размерные единицы">
             <option value="">Не добавлять</option>
             ${option('mm', 'мм.', dimensionUnit)}
             ${option('cm', 'см.', dimensionUnit)}
