@@ -1301,6 +1301,8 @@
     const tbody = $('categoryRowsBody');
     if (!tbody || !state.config) return;
     const rows = categoryRows();
+    // The table always has at least one editable row; a blank row is not written to the tree.
+    if (!rows.length) rows.push({ category: '', subcategories: [] });
     if (state.openCategoryRow !== null && !rows[state.openCategoryRow]) closeCategoryPopup();
     tbody.innerHTML = rows.length ? rows.map((row, index) => {
       const names = row.subcategories.map(sub => escapeHtml(sub)).join(', ');
@@ -1311,7 +1313,7 @@
         <td class="cat-dd-cell"><button type="button" class="btn btn-secondary cat-dd-trigger" data-cat-toggle="${index}" aria-haspopup="true" aria-expanded="${state.openCategoryRow === index}"><span class="cat-dd-names">${summary}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-cat-remove="${index}" title="Удалить категорию" aria-label="Удалить категорию">×</button></td>
       </tr>`;
-    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить строку».</td></tr>';
+    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить подкатегорию».</td></tr>';
     renderCategoryPopup();
   }
 
