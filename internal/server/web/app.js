@@ -831,7 +831,6 @@
       const deliveryMode = rules.delivery_mode || '';
       const dimensionUnit = rules.dimension_unit || '';
       const weightUnit = rules.weight_unit || '';
-      const stockFlag = rules.stock_flag || '';
       const stockSources = Array.isArray(rules.stock_sources) ? rules.stock_sources : [];
       const stockSourcesLabel = stockSources.length ? escapeHtml(stockSources.join(', ')) : '<span class="muted">Выберите из файла</span>';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
@@ -871,11 +870,7 @@
             ${option('kg', 'Кг.', weightUnit)}
           </select></td>
           <td><div class="supplier-stock-pair">
-            <select class="input supplier-setting-control" data-supplier-field="stock_flag" aria-label="Значение остатка для замены">
-              <option value="">Не менять</option>
-              ${option('1', 'В наличии', stockFlag)}
-              ${option('0', 'Нет в наличии', stockFlag)}
-            </select>
+            <div class="input supplier-setting-control stock-fixed-label" aria-label="Настраивается только «Нет в наличии»">Нет в наличии</div>
             <button type="button" class="btn btn-secondary cat-dd-trigger stock-sources-trigger" data-stock-sources="${index}" aria-haspopup="true" aria-label="Тексты из столбца остатков файла"><span class="cat-dd-names">${stockSourcesLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>
           </div></td>
           <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>

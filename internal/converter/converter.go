@@ -426,21 +426,21 @@ func transformWarehouseValue(value string, rules config.StockSettings) string {
 	return replacement
 }
 
-// applySupplierStockRule replaces the supplier's stock text with the chosen flag ("1" or "0")
-// when the source value equals one of the supplier's chosen texts. The comparison ignores
-// spaces around the value and letter case. If no rule is set, the source value is kept.
+// applySupplierStockRule exports the supplier's stock column as "1" or "0". Values that match
+// one of the supplier's "Нет в наличии" texts (spaces at the ends and letter case ignored) are
+// exported as "0"; all other values are exported as "1". With no texts chosen, the source value
+// is kept unchanged.
 func applySupplierStockRule(value string, rules config.SupplierExportSettings) string {
-	flag := strings.TrimSpace(rules.StockFlag)
-	if flag == "" || len(rules.StockSources) == 0 {
+	if len(rules.StockSources) == 0 {
 		return value
 	}
 	trimmed := strings.TrimSpace(value)
 	for _, source := range rules.StockSources {
 		if strings.EqualFold(trimmed, strings.TrimSpace(source)) {
-			return flag
+			return "0"
 		}
 	}
-	return value
+	return "1"
 }
 
 func hasDayUnit(value string) bool {

@@ -1578,3 +1578,16 @@ textarea,
   height: 100%;
 }
 #supplierSettingsTable .col-supplier-stock { width: 240px; }
+
+/* Левая часть «Настройка остатков»: фиксированная подпись «Нет в наличии», не редактируется. */
+#supplierSettingsTable .stock-fixed-label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: #f5f6f8;
+  color: #333;
+  cursor: default;
+}
