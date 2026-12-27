@@ -23,7 +23,8 @@
     categoryEditingRow: null,
     categoryOverrides: {},    // original worksheet row number -> replacement category
     subcategoryOverrides: {}, // original worksheet row number -> replacement subcategory
-    columnFilters: {},
+    columnFilters: {},        // column key -> array of selected values (absent = no filter)
+    columnSort: null,         // { key, dir: 'asc' | 'desc' } chosen in the column filter panel
     minimumQuantityOverrides: {}, // original worksheet row number -> minimum quantity
     categoryOptions: [],      // complete category list returned for the mapped source column
     categoryOptionsKey: '',
@@ -837,6 +838,8 @@
       const stockSourcesLabel = stockSources.length ? escapeHtml(stockSources.join(', ')) : '<span class="muted">Выберите из файла</span>';
       // Wholesale markup is the default source when nothing is chosen.
       const markupMode = rules.markup_mode || 'wholesale';
+      const templateColumns = Array.isArray(rules.template_columns) ? rules.template_columns : [];
+      const templateColumnsLabel = templateColumns.length ? `Выбрано столбцов: ${templateColumns.length}` : '<span class="muted">Выберите столбцы</span>';
       const weekdaySelect = weekdayOptions.map(([value, label]) => option(value, label, rules.lead_time_weekday || '')).join('');
       return `
         <tr data-supplier-index="${index}" class="${selected ? 'supplier-selected-row' : ''}">
@@ -884,11 +887,12 @@
             <div class="input supplier-setting-control stock-fixed-label" aria-label="Настраивается только «Нет в наличии»">Нет в наличии</div>
             <button type="button" class="btn btn-secondary cat-dd-trigger stock-sources-trigger" data-stock-sources="${index}" aria-haspopup="true" aria-label="Тексты из столбца остатков файла"><span class="cat-dd-names">${stockSourcesLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button>
           </div></td>
+          <td class="col-supplier-template"><button type="button" class="btn btn-secondary cat-dd-trigger template-columns-trigger" data-template-columns="${index}" aria-haspopup="true" aria-label="Столбцы, которые запоминаются в шаблон"><span class="cat-dd-names">${templateColumnsLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
           <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="9" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="10" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
@@ -904,6 +908,71 @@
     });
     if (addButton) addButton.onclick = addSupplier;
     if (state.stockPopupIndex != null) renderStockPopup();
+    if (templateColumnsPopupIndex != null) renderTemplateColumnsPopup();
+  }
+
+  // ---------- «Настройка поставщиков»: столбцы, которые запоминаются в шаблон ----------
+  // The button opens a floating list of the table's columns with checkboxes; the checked keys
+  // are saved as supplier_settings[поставщик].template_columns.
+  let templateColumnsPopupIndex = null;
+  let templateColumnsPopupEl = null;
+
+  function closeTemplateColumnsPopup() {
+    templateColumnsPopupIndex = null;
+    if (templateColumnsPopupEl) templateColumnsPopupEl.remove();
+    templateColumnsPopupEl = null;
+  }
+
+  function renderTemplateColumnsPopup() {
+    const index = templateColumnsPopupIndex;
+    const anchor = index == null ? null : document.querySelector(`#supplierSettingsBody [data-template-columns="${index}"]`);
+    if (!anchor) { closeTemplateColumnsPopup(); return; }
+    if (!templateColumnsPopupEl) {
+      templateColumnsPopupEl = document.createElement('div');
+      templateColumnsPopupEl.className = 'template-menu cat-dd-popup template-columns-popup';
+      templateColumnsPopupEl.setAttribute('role', 'group');
+      document.body.appendChild(templateColumnsPopupEl);
+    }
+    const name = state.config?.suppliers?.[index];
+    const rules = (state.config?.supplier_settings || {})[name] || {};
+    const chosen = new Set(Array.isArray(rules.template_columns) ? rules.template_columns : []);
+    const items = getTargetColumnsForTable().map((column) => `
+      <label class="import-multi-item"><input type="checkbox" data-tpl-check="${escapeHtml(column.key)}"${chosen.has(column.key) ? ' checked' : ''}><span>${escapeHtml(column.name || column.key)}</span></label>`).join('');
+    templateColumnsPopupEl.innerHTML = items || '<div class="template-current-label">Столбцы таблицы не настроены.</div>';
+    placeFloatingPanel(templateColumnsPopupEl, anchor);
+  }
+
+  function initTemplateColumnsPopup() {
+    const tbody = $('supplierSettingsBody');
+    if (!tbody) return;
+    tbody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-template-columns]');
+      if (!button) return;
+      const index = Number(button.dataset.templateColumns);
+      if (templateColumnsPopupIndex === index) { closeTemplateColumnsPopup(); return; }
+      templateColumnsPopupIndex = index;
+      renderTemplateColumnsPopup();
+    });
+    document.addEventListener('change', (event) => {
+      if (!templateColumnsPopupEl || !event.target.matches?.('[data-tpl-check]')) return;
+      const name = state.config?.suppliers?.[templateColumnsPopupIndex];
+      if (!name) return;
+      const keys = [...templateColumnsPopupEl.querySelectorAll('[data-tpl-check]:checked')].map(input => input.dataset.tplCheck);
+      const allRules = state.config.supplier_settings || (state.config.supplier_settings = {});
+      const rules = allRules[name] || (allRules[name] = {});
+      rules.template_columns = keys;
+      markConfigDirty();
+      renderSupplierSettings();
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (!templateColumnsPopupEl) return;
+      if (templateColumnsPopupEl.contains(event.target) || event.target.closest?.('[data-template-columns]')) return;
+      closeTemplateColumnsPopup();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && templateColumnsPopupEl) closeTemplateColumnsPopup();
+    });
+    window.addEventListener('resize', () => closeTemplateColumnsPopup());
   }
 
   // ---------- «Настройка поставщиков»: тексты остатков из файла (несколько значений) ----------
@@ -2036,11 +2105,219 @@
     return values.sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
   }
 
+  // ---------- Column filter panel (Excel-like): sort, search, checkbox list with counts ----------
+  let columnFilterEl = null;
+  let columnFilterState = null; // { key, title, values: [{ value, label, count }], selected: Set, search }
+
+  function normalizeFilterSelection(value) {
+    if (Array.isArray(value)) return value.length ? value.map(item => String(item)) : null;
+    const text = String(value ?? '').trim();
+    return text ? [text] : null;
+  }
+
+  function hasColumnFilter(key) {
+    return normalizeFilterSelection(state.columnFilters?.[key]) !== null;
+  }
+
+  function getColumnValueCounts(key) {
+    const counts = new Map();
+    (state.inspect?.source?.preview_rows || []).forEach((row, previewIndex) => {
+      const value = getPreviewColumnValue(row, getSourceRowNumber(previewIndex), key).trim();
+      counts.set(value, (counts.get(value) || 0) + 1);
+    });
+    return counts;
+  }
+
+  function closeColumnFilterPanel() {
+    if (columnFilterEl) columnFilterEl.remove();
+    columnFilterEl = null;
+    columnFilterState = null;
+  }
+
+  function placeColumnFilterPanel(anchor) {
+    if (!columnFilterEl || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = 340;
+    const height = columnFilterEl.offsetHeight || 420;
+    let top = rect.bottom + 4;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+    columnFilterEl.style.top = `${top}px`;
+    columnFilterEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    columnFilterEl.style.width = `${width}px`;
+  }
+
+  function openColumnFilterPanel(anchor, key) {
+    if (!state.inspect) {
+      showToast('Сначала загрузите файл', 'error');
+      return;
+    }
+    if (columnFilterEl && columnFilterState?.key === key) {
+      closeColumnFilterPanel();
+      return;
+    }
+    closeColumnFilterPanel();
+    const target = getTargetColumnsForTable().find(column => column.key === key);
+    const title = target?.name || key;
+    const values = [...getColumnValueCounts(key).entries()]
+      .sort(([a], [b]) => {
+        if (a === '') return 1;
+        if (b === '') return -1;
+        return a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
+      })
+      .map(([value, count]) => ({ value, label: value || '(пусто)', count }));
+    const current = normalizeFilterSelection(state.columnFilters?.[key]);
+    columnFilterState = {
+      key,
+      title,
+      values,
+      selected: new Set(current ? current : values.map(item => item.value)),
+      search: '',
+    };
+    columnFilterEl = document.createElement('div');
+    columnFilterEl.className = 'column-filter-panel';
+    columnFilterEl.setAttribute('role', 'dialog');
+    columnFilterEl.setAttribute('aria-label', 'Фильтр столбца ' + title);
+    document.body.appendChild(columnFilterEl);
+    columnFilterEl.addEventListener('click', onColumnFilterClick);
+    columnFilterEl.addEventListener('change', onColumnFilterChange);
+    columnFilterEl.addEventListener('input', onColumnFilterInput);
+    renderColumnFilterPanel(anchor);
+  }
+
+  function visibleColumnFilterValues() {
+    const query = columnFilterState.search.trim().toLowerCase();
+    return columnFilterState.values.filter(item => !query || item.label.toLowerCase().includes(query));
+  }
+
+  function renderColumnFilterPanel(anchor) {
+    const st = columnFilterState;
+    if (!st || !columnFilterEl) return;
+    const visible = visibleColumnFilterValues();
+    const allChecked = visible.length > 0 && visible.every(item => st.selected.has(item.value));
+    const someChecked = visible.some(item => st.selected.has(item.value));
+    const titleText = escapeHtml(st.title);
+    const hasFilter = hasColumnFilter(st.key);
+    const list = visible.length
+      ? visible.map((item, index) => `
+        <label class="cf-row">
+          <input type="checkbox" data-cf="value" data-cf-index="${index}"${st.selected.has(item.value) ? ' checked' : ''}>
+          <span class="cf-val">${escapeHtml(item.label)}</span>
+          <span class="cf-count">${item.count}</span>
+        </label>`).join('')
+      : '<div class="cf-empty">Ничего не найдено</div>';
+    columnFilterEl.innerHTML = `
+      <div class="cf-head"><span class="cf-title">${titleText}</span><button type="button" class="cf-close" data-cf="close" aria-label="Закрыть">×</button></div>
+      <button type="button" class="cf-action" data-cf="sort-asc"><span class="cf-badge">А↓Я</span>Сортировка от А до Я</button>
+      <button type="button" class="cf-action" data-cf="sort-desc"><span class="cf-badge">Я↓А</span>Сортировка от Я до А</button>
+      <button type="button" class="cf-action" data-cf="clear"${hasFilter ? '' : ' disabled'}><span class="cf-badge">×</span>Удалить фильтр с «${titleText}»</button>
+      <div class="cf-search"><input type="search" data-cf="search" value="${escapeHtml(st.search)}" placeholder="Поиск" aria-label="Поиск значений"></div>
+      <label class="cf-row cf-all"><input type="checkbox" data-cf="all"${allChecked ? ' checked' : ''}><span class="cf-val">(Выделить все)</span></label>
+      <div class="cf-list">${list}</div>
+      <div class="cf-foot">
+        <span class="cf-summary">Выбрано: ${st.selected.size} из ${st.values.length}</span>
+        <span class="cf-buttons">
+          <button type="button" class="btn btn-secondary" data-cf="cancel">Отмена</button>
+          <button type="button" class="btn btn-primary" data-cf="ok">OK</button>
+        </span>
+      </div>`;
+    const allBox = columnFilterEl.querySelector('[data-cf="all"]');
+    if (allBox) allBox.indeterminate = someChecked && !allChecked;
+    placeColumnFilterPanel(anchor || document.querySelector(`#headNamesRow [data-action="column-filter"][data-filter-key="${CSS.escape(st.key)}"]`));
+  }
+
+  function applyColumnFilterSelection() {
+    const st = columnFilterState;
+    if (!st) return;
+    if (st.selected.size === 0) {
+      showToast('Выберите хотя бы одно значение', 'error');
+      return;
+    }
+    if (!state.columnFilters || typeof state.columnFilters !== 'object') state.columnFilters = {};
+    if (st.selected.size === st.values.length) {
+      delete state.columnFilters[st.key];
+    } else {
+      state.columnFilters[st.key] = st.values.filter(item => st.selected.has(item.value)).map(item => item.value);
+    }
+    closeColumnFilterPanel();
+    const tableWrap = $('dataTableWrap');
+    if (tableWrap) tableWrap.scrollTop = 0;
+    renderDataTable();
+  }
+
+  function onColumnFilterClick(event) {
+    const button = event.target.closest('[data-cf]');
+    if (!button || !columnFilterState) return;
+    const action = button.dataset.cf;
+    const key = columnFilterState.key;
+    if (action === 'close' || action === 'cancel') {
+      closeColumnFilterPanel();
+    } else if (action === 'ok') {
+      applyColumnFilterSelection();
+    } else if (action === 'sort-asc' || action === 'sort-desc') {
+      state.columnSort = { key, dir: action === 'sort-desc' ? 'desc' : 'asc' };
+      closeColumnFilterPanel();
+      renderDataTable();
+    } else if (action === 'clear' && !button.disabled) {
+      delete state.columnFilters[key];
+      closeColumnFilterPanel();
+      renderDataTable();
+    }
+  }
+
+  function onColumnFilterChange(event) {
+    const st = columnFilterState;
+    if (!st) return;
+    const input = event.target;
+    if (input.dataset.cf === 'value') {
+      const item = visibleColumnFilterValues()[Number(input.dataset.cfIndex)];
+      if (!item) return;
+      if (input.checked) st.selected.add(item.value);
+      else st.selected.delete(item.value);
+    } else if (input.dataset.cf === 'all') {
+      visibleColumnFilterValues().forEach(item => {
+        if (input.checked) st.selected.add(item.value);
+        else st.selected.delete(item.value);
+      });
+    } else {
+      return;
+    }
+    renderColumnFilterPanel();
+  }
+
+  function onColumnFilterInput(event) {
+    const st = columnFilterState;
+    if (!st || event.target.dataset.cf !== 'search') return;
+    st.search = event.target.value;
+    renderColumnFilterPanel();
+    const search = columnFilterEl?.querySelector('[data-cf="search"]');
+    if (search) {
+      search.focus();
+      search.setSelectionRange(search.value.length, search.value.length);
+    }
+  }
+
+  function initColumnFilterPanel() {
+    document.addEventListener('mousedown', (event) => {
+      if (!columnFilterEl) return;
+      if (columnFilterEl.contains(event.target) || event.target.closest?.('[data-action="column-filter"]')) return;
+      closeColumnFilterPanel();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && columnFilterEl) closeColumnFilterPanel();
+    });
+    window.addEventListener('resize', () => closeColumnFilterPanel());
+  }
+
   function getFilteredPreviewRows() {
     if (!state.inspect) return [];
     const rows = state.inspect.source.preview_rows || [];
     const categoryFilter = (state.categoryFilter || '').trim();
     const importerFilter = (state.importerFilter || '').trim();
+    const activeColumnFilters = [];
+    Object.entries(state.columnFilters || {}).forEach(([key, selected]) => {
+      const values = normalizeFilterSelection(selected);
+      if (values) activeColumnFilters.push([key, new Set(values)]);
+    });
     const filtered = [];
     for (let previewIndex = 0; previewIndex < rows.length; previewIndex++) {
       const row = rows[previewIndex];
@@ -2050,8 +2327,8 @@
       if (categoryFilter && category.trim() !== categoryFilter) continue;
       if (importerFilter && getRawFilterValue(row, 'prop_importer').trim() !== importerFilter) continue;
       let passesColumnFilters = true;
-      for (const [key, value] of Object.entries(state.columnFilters || {})) {
-        if (String(value || '').trim() && getPreviewColumnValue(row, rowNumber, key).trim() !== String(value).trim()) {
+      for (const [key, allowed] of activeColumnFilters) {
+        if (!allowed.has(getPreviewColumnValue(row, rowNumber, key).trim())) {
           passesColumnFilters = false;
           break;
         }
@@ -2061,8 +2338,13 @@
       filtered.push({ row, previewIndex, rowNumber, category });
     }
 
-    // Preview keeps the source file order (rows are already in previewIndex order).
-    // No re-sorting by name or category: the table must match the uploaded file.
+    // Without a chosen sort the preview keeps the source file order.
+    if (state.columnSort) {
+      const { key, dir } = state.columnSort;
+      const direction = dir === 'desc' ? -1 : 1;
+      filtered.sort((a, b) => direction * getPreviewColumnValue(a.row, a.rowNumber, key).trim()
+        .localeCompare(getPreviewColumnValue(b.row, b.rowNumber, key).trim(), 'ru', { numeric: true, sensitivity: 'base' }));
+    }
     return filtered;
   }
 
@@ -2386,7 +2668,7 @@
       const isNovelty = col.key === 'prop_new';
       const isName = col.key === 'name';
       const toggleActive = isName ? state.templatePreview : state.noveltyOnly;
-      const filterActive = state.columnFilters?.[col.key] ? ' active' : '';
+      const filterActive = (hasColumnFilter(col.key) || state.columnSort?.key === col.key) ? ' active' : '';
       const filterBtn = `<button type="button" class="th-filter-btn${filterActive}" data-action="column-filter" data-filter-key="${escapeHtml(col.key)}" title="Фильтр: ${escapeHtml(title)}" aria-label="Фильтр ${escapeHtml(title)}">▾</button>`;
       // The header itself is the toggle (click); no letter indicator is drawn.
       const toggleBtn = '';
@@ -2412,14 +2694,7 @@
       button.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const filterKey = button.dataset.filterKey;
-        const pop = document.getElementById('categoryPopover');
-        if (pop && pop.dataset.open === '1' && state.categoryPopoverMode === 'filter'
-          && state.categoryPopoverFilterKey === filterKey) {
-          closeCategoryPopover();
-          return;
-        }
-        openCategoryPopover(button, 'filter', null, filterKey);
+        openColumnFilterPanel(button, button.dataset.filterKey);
       });
     });
 
@@ -2972,7 +3247,7 @@
     const src = state.inspect.source;
     if (fileBadge) { fileBadge.innerHTML = '<strong>Файл:</strong> ' + escapeHtml(src.file_name); fileBadge.className = 'status-item'; }
     if (loadedPositionCount) loadedPositionCount.textContent = 'Загружено: ' + (Number(src.total_rows) || 0) + ' поз.';
-    const hasColumnFilters = Object.values(state.columnFilters || {}).some(value => String(value || '').trim());
+    const hasColumnFilters = Object.values(state.columnFilters || {}).some(value => normalizeFilterSelection(value) !== null);
     const rowCountLabel = shouldFilterByTemplate() || state.categoryFilter || state.importerFilter || state.noveltyOnly || hasColumnFilters
       ? state.tableRows.length + ' / ' + src.total_rows
       : String(src.total_rows);
@@ -4280,6 +4555,8 @@
     initCategoryRows();
     initImportMulti();
     initStockPopup();
+    initColumnFilterPanel();
+    initTemplateColumnsPopup();
     initSupplierRows();
     initSupplierImportDialog();
     initDataTableInteractions();

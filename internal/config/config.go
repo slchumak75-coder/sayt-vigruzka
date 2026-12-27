@@ -145,6 +145,8 @@ type SupplierExportSettings struct {
 	MarkupMode string `json:"markup_mode,omitempty"`
 	// MarkupPercent is the markup in percent over the wholesale price, as typed (for example "20").
 	MarkupPercent string `json:"markup_percent,omitempty"`
+	// TemplateColumns are the table column keys the supplier's template remembers.
+	TemplateColumns []string `json:"template_columns,omitempty"`
 }
 
 // Supplier retail price sources for MarkupMode.
@@ -580,6 +582,7 @@ func (c *Config) Normalize() {
 		rules.StockSources = normalizeStockSources(rules.StockSources)
 		rules.MarkupMode = normalizeSupplierMarkupMode(rules.MarkupMode)
 		rules.MarkupPercent = normalizeSupplierMarkupPercent(rules.MarkupPercent)
+		rules.TemplateColumns = normalizeTemplateColumns(rules.TemplateColumns)
 		cleanSupplierSettings[supplier] = rules
 	}
 	c.SupplierSettings = cleanSupplierSettings
@@ -669,6 +672,24 @@ func normalizeSupplierMarkupPercent(value string) string {
 		return ""
 	}
 	return trimmed
+}
+
+// normalizeTemplateColumns trims column keys, drops empty and repeated ones.
+func normalizeTemplateColumns(keys []string) []string {
+	seen := make(map[string]bool, len(keys))
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		trimmed := strings.TrimSpace(key)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // normalizeStockSources trims values, drops empty ones and removes duplicates

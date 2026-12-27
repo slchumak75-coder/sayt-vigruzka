@@ -406,3 +406,14 @@ func TestMigrateAddsEmptyMarkupColumnAfterWholesalePrice(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeTemplateColumnsKeepsOrderAndDropsDuplicates(t *testing.T) {
+	got := normalizeTemplateColumns([]string{" name ", "", "vendor_code", "name", "  "})
+	want := []string{"name", "vendor_code"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("normalizeTemplateColumns = %v, want %v", got, want)
+	}
+	if normalizeTemplateColumns([]string{" "}) != nil {
+		t.Fatal("blank list should normalize to nil")
+	}
+}

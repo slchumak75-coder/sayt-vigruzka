@@ -1593,3 +1593,39 @@ textarea,
   color: #333;
   cursor: default;
 }
+
+/* «Настройка шаблонов»: кнопка со списком столбцов и плавающий список с флажками */
+#supplierSettingsTable .col-supplier-template { width: 200px; }
+
+/* Фильтр столбца в шапке таблицы (как в Excel) */
+.column-filter-panel {
+  position: fixed;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-height: 80vh;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 0;
+  background: var(--surface, #fff);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+.cf-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border, #d9dde3); }
+.cf-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-close { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; }
+.cf-action { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+.cf-action:hover:not(:disabled) { background: #f0f3f7; }
+.cf-action:disabled { color: #9aa3ad; cursor: default; }
+.cf-badge { display: inline-block; min-width: 34px; padding: 1px 4px; border: 1px solid var(--border, #d9dde3); font-size: 11px; text-align: center; }
+.cf-search { padding: 8px 12px; border-top: 1px solid var(--border, #d9dde3); }
+.cf-search input { width: 100%; }
+.cf-row { display: flex; align-items: center; gap: 8px; padding: 4px 12px; cursor: pointer; }
+.cf-row:hover { background: #f0f3f7; }
+.cf-all { font-weight: 600; border-bottom: 1px solid var(--border, #d9dde3); padding: 6px 12px; }
+.cf-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-count { color: #6b7480; font-size: 12px; }
+.cf-list { overflow-y: auto; max-height: 340px; padding: 4px 0; }
+.cf-empty { padding: 12px; color: #6b7480; }
+.cf-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border, #d9dde3); font-size: 12px; }
+.cf-buttons { display: flex; gap: 8px; }
