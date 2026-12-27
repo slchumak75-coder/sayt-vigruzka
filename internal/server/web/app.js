@@ -2147,9 +2147,12 @@
     return normalizeFilterSelection(state.columnFilters?.[key]) !== null;
   }
 
+  // In template mode the value lists cover only the rows that belong to the template.
   function getColumnValueCounts(key) {
     const counts = new Map();
+    const templateOnly = shouldFilterByTemplate();
     (state.inspect?.source?.preview_rows || []).forEach((row, previewIndex) => {
+      if (templateOnly && !getTemplateItemForRow(row)) return;
       const value = getPreviewColumnValue(row, getSourceRowNumber(previewIndex), key).trim();
       counts.set(value, (counts.get(value) || 0) + 1);
     });
@@ -2487,6 +2490,14 @@
 
   async function loadCategoryOptions() {
     const columnIndex = getFilterSourceIndex(state.categoryPopoverFilterKey);
+    if (state.categoryPopoverMode === 'filter' && shouldFilterByTemplate()) {
+      // Template mode: the list is built from the template rows in renderCategoryList, no server request.
+      state.categoryOptionsKey = '';
+      state.categoryOptions = [];
+      state.categoryOptionsLoading = false;
+      renderCategoryList();
+      return;
+    }
     const key = getCategoryOptionsKey();
     if (state.categoryOptionsKey === key) return;
 
@@ -2539,10 +2550,16 @@
 
     const editingRow = state.categoryEditingRow;
     const filterKey = state.categoryPopoverFilterKey;
-    let values = state.categoryOptionsKey === getCategoryOptionsKey()
-      ? state.categoryOptions.slice()
-      : getUniqueFilterValues(filterKey);
-    if (filterKey === 'parentid_name1' || filterKey === 'parentid_name2') {
+    // In template filter mode the list holds only the values of the filtered template rows.
+    const templateFilterMode = state.categoryPopoverMode === 'filter' && shouldFilterByTemplate();
+    let values = templateFilterMode
+      ? [...getColumnValueCounts(filterKey).keys()].filter(value => value !== '')
+      : (state.categoryOptionsKey === getCategoryOptionsKey()
+        ? state.categoryOptions.slice()
+        : getUniqueFilterValues(filterKey));
+    if (templateFilterMode) {
+      values.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }));
+    } else if (filterKey === 'parentid_name1' || filterKey === 'parentid_name2') {
       const valueKey = filterKey === 'parentid_name1' ? 'category' : 'subcategory';
       const extraValues = state.templateItems.map(item => mapConfiguredValue(item[valueKey], filterKey));
       if (filterKey === 'parentid_name1') {
