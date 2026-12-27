@@ -458,7 +458,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		templateItems = make([]converter.TemplateItem, 0, len(savedTemplate.Items))
 		for _, item := range savedTemplate.Items {
 			templateItems = append(templateItems, converter.TemplateItem{
-				Category: item.Category, Subcategory: item.Subcategory, Barcode: item.Barcode, Article: item.Article, Name: item.Name,
+				Category: item.Category, Subcategory: item.Subcategory, Barcode: item.Barcode, Article: item.Article, Name: item.Name, Values: item.Values,
 			})
 		}
 	}

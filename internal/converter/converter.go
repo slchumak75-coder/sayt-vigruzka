@@ -2,6 +2,7 @@ package converter
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"math"
@@ -63,6 +64,63 @@ type TemplateItem struct {
 	Barcode     string `json:"barcode,omitempty"`
 	Article     string `json:"article,omitempty"`
 	Name        string `json:"name,omitempty"`
+	// Values is a JSON object {"column key": "value"} with the remembered values of the
+	// supplier's template columns. Kept as a string so that items stay comparable.
+	Values string `json:"values,omitempty"`
+}
+
+// NormalizeTemplateValues returns the canonical JSON object for remembered column values,
+// or "" when there is nothing usable. Empty values and blank keys are dropped.
+func NormalizeTemplateValues(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return ""
+	}
+	clean := make(map[string]string, len(values))
+	for key, value := range values {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key == "" || value == "" {
+			continue
+		}
+		clean[key] = value
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	encoded, err := json.Marshal(clean)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+// applyTemplateValues returns a copy of the source row where the remembered values replace the
+// cells of their columns. Category and subcategory keep their own template fields.
+func applyTemplateValues(row []string, mapping map[string]int, raw string) []string {
+	if raw == "" {
+		return row
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return row
+	}
+	out := append([]string(nil), row...)
+	for key, value := range values {
+		if key == "parentid_name1" || key == "parentid_name2" {
+			continue
+		}
+		index, ok := mapping[key]
+		if !ok || index < 0 || index >= len(out) || strings.TrimSpace(value) == "" {
+			continue
+		}
+		out[index] = value
+	}
+	return out
 }
 
 type ConvertRequest struct {
@@ -1157,6 +1215,7 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 		}
 		templateCategory := ""
 		templateSubcategory := ""
+		rowTemplateValues := ""
 		if req.TemplateMode {
 			templateItem, matched := matchTemplateItem(srcRow, finalMapping, templateIndex)
 			if !matched {
@@ -1167,10 +1226,14 @@ func Convert(cfg config.Config, req ConvertRequest) (*ConvertResult, error) {
 			} else {
 				templateCategory = templateItem.Category
 				templateSubcategory = templateItem.Subcategory
+				rowTemplateValues = templateItem.Values
 			}
 			if !matched {
 				continue
 			}
+		}
+		if rowTemplateValues != "" {
+			srcRow = applyTemplateValues(srcRow, finalMapping, rowTemplateValues)
 		}
 		for colIdx, t := range targets {
 			srcIdx, ok := finalMapping[t.Key]

@@ -165,6 +165,7 @@
         barcode: normalizeBarcode(item.barcode),
         article: String(item.article ?? '').trim(),
         name: String(item.name ?? '').trim(),
+        values: String(item.values ?? '').trim(),
       }))
       .filter(item => item.barcode || item.article || item.name);
     rebuildTemplateIndex();
@@ -1959,7 +1960,34 @@
     return getMappedRowValue(row, targetKey);
   }
 
+  // Identifiers and the category fields are never overridden: they are used to find the template item.
+  const TEMPLATE_OVERRIDE_EXCLUDED_KEYS = new Set(['barcode', 'vendor_code', 'name', 'parentid_name1', 'parentid_name2']);
+  const templateValuesCache = new Map();
+
+  function parseTemplateValues(raw) {
+    if (!raw) return {};
+    if (!templateValuesCache.has(raw)) {
+      let parsed = {};
+      try { parsed = JSON.parse(raw) || {}; } catch (err) { parsed = {}; }
+      templateValuesCache.set(raw, parsed);
+    }
+    return templateValuesCache.get(raw);
+  }
+
+  function getTemplateOverrideValue(row, targetKey) {
+    if (TEMPLATE_OVERRIDE_EXCLUDED_KEYS.has(targetKey)) return null;
+    if (!state.templateItems.length) return null;
+    const item = getTemplateItemForRow(row);
+    if (!item || !item.values) return null;
+    const values = parseTemplateValues(item.values);
+    if (!Object.prototype.hasOwnProperty.call(values, targetKey)) return null;
+    const value = String(values[targetKey] ?? '').trim();
+    return value === '' ? null : value;
+  }
+
   function getMappedRowValue(row, targetKey) {
+    const overridden = getTemplateOverrideValue(row, targetKey);
+    if (overridden !== null) return overridden;
     if (Object.prototype.hasOwnProperty.call(state.compositeMapping, targetKey)) {
       return state.compositeMapping[targetKey]
         .map((index) => String(row[index] ?? '').trim())
@@ -2306,6 +2334,18 @@
       if (event.key === 'Escape' && columnFilterEl) closeColumnFilterPanel();
     });
     window.addEventListener('resize', () => closeColumnFilterPanel());
+  }
+
+  // Current source values of the supplier's «Настройка шаблонов» columns for one row, as JSON.
+  function collectTemplateValues(row) {
+    const keys = Array.isArray(getSupplierExportRules().template_columns) ? getSupplierExportRules().template_columns : [];
+    const values = {};
+    keys.forEach((key) => {
+      if (TEMPLATE_OVERRIDE_EXCLUDED_KEYS.has(key)) return;
+      const value = getMappedRowValue(row, key).trim();
+      if (value) values[key] = value;
+    });
+    return Object.keys(values).length ? JSON.stringify(values) : '';
   }
 
   function getFilteredPreviewRows() {
@@ -3028,6 +3068,7 @@
       barcode,
       article,
       name,
+      values: collectTemplateValues(row),
     });
     rebuildTemplateIndex();
     state.templateDirty = true;

@@ -24,6 +24,8 @@ type templateItem struct {
 	Barcode     string `json:"barcode,omitempty"`
 	Article     string `json:"article,omitempty"`
 	Name        string `json:"name,omitempty"`
+	// Values holds the remembered template-column values as a JSON object (see converter.NormalizeTemplateValues).
+	Values string `json:"values,omitempty"`
 }
 
 type supplierTemplate struct {
@@ -488,6 +490,7 @@ func normalizeTemplateItems(items []templateItem) ([]templateItem, error) {
 		item.Barcode = strings.TrimSpace(item.Barcode)
 		item.Article = strings.TrimSpace(item.Article)
 		item.Name = strings.TrimSpace(item.Name)
+		item.Values = converter.NormalizeTemplateValues(item.Values)
 		keys := templateItemKeys(item)
 		if len(keys) == 0 {
 			continue

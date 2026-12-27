@@ -860,3 +860,23 @@ func TestSupplierRetailPriceMarkupAndRecommendedFloor(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateValuesNormalizeAndApplyToSourceRow(t *testing.T) {
+	if got := NormalizeTemplateValues(` {"price_wholesale": " 44,75 ", "name": "", " ": "x"} `); got != `{"price_wholesale":"44,75"}` {
+		t.Fatalf("NormalizeTemplateValues = %q", got)
+	}
+	if got := NormalizeTemplateValues("not json"); got != "" {
+		t.Fatalf("invalid JSON should normalize to empty, got %q", got)
+	}
+
+	mapping := map[string]int{"price_wholesale": 1, "parentid_name1": 0, "price": 2}
+	row := []string{"Обувь", "100", "150"}
+	raw := `{"price_wholesale":"120","price":"","parentid_name1":"Другая"}`
+	got := applyTemplateValues(row, mapping, raw)
+	if got[1] != "120" || got[2] != "150" || got[0] != "Обувь" {
+		t.Fatalf("applyTemplateValues = %v; want wholesale replaced, empty and category kept", got)
+	}
+	if row[1] != "100" {
+		t.Fatal("applyTemplateValues must not change the original row")
+	}
+}
