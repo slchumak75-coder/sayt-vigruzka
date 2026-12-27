@@ -1336,13 +1336,25 @@
 
   function closeCategoryPopup() {
     state.openCategoryRow = null;
+    state.catSubMove = null;
     if (catPopupEl) catPopupEl.remove();
     catPopupEl = null;
   }
 
+  // Choice of the category that receives a moved subcategory (all other named categories).
+  function categoryMoveTargetsHtml(index, subIndex) {
+    const targets = categoryRows()
+      .map((item, targetIndex) => ({ item, targetIndex }))
+      .filter(({ item, targetIndex }) => targetIndex !== index && String(item.category || '').trim());
+    if (!targets.length) return '<div class="cat-dd-move"><span class="muted">Других категорий пока нет</span></div>';
+    const options = targets.map(({ item, targetIndex }) =>
+      `<option value="${targetIndex}">${escapeHtml(item.category)}</option>`).join('');
+    return `<div class="cat-dd-move"><span>Перенести в:</span><select class="cell-input" data-cat-sub-target="${subIndex}" aria-label="Категория для переноса"><option value="" selected disabled>Выберите категорию</option>${options}</select></div>`;
+  }
+
   function categoryPopupHtml(row, index) {
     const items = row.subcategories.map((sub, i) => `
-        <div class="cat-dd-item"><span class="cat-dd-item-name">${escapeHtml(sub)}</span><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></div>`).join('');
+        <div class="cat-dd-item"><span class="cat-dd-item-name">${escapeHtml(sub)}</span><span class="cat-dd-item-actions"><button type="button" class="btn btn-ghost btn-small" data-cat-sub-move="${i}" title="Перенести в другую категорию">Перенести</button><button type="button" class="tree-chip-remove" data-cat-sub-remove="${i}" aria-label="Удалить подкатегорию" title="Удалить">×</button></span></div>${state.catSubMove === i ? categoryMoveTargetsHtml(index, i) : ''}`).join('');
     return `
       ${row.subcategories.length ? `<div class="cat-dd-list">${items}</div>` : '<div class="template-current-label">Подкатегорий пока нет</div>'}
       <div class="cat-dd-add">
@@ -1404,6 +1416,25 @@
     renderCategoryPopup();
   }
 
+  // Moves one saved subcategory to another category; a duplicate name in the target is refused.
+  function moveSubcategory(fromIndex, subIndex, toIndex) {
+    const from = categoryRows()[fromIndex];
+    const to = categoryRows()[toIndex];
+    const sub = from?.subcategories[subIndex];
+    if (!from || !to || sub === undefined || fromIndex === toIndex) return;
+    if (to.subcategories.some(item => normalizeForCompare(item) === normalizeForCompare(sub))) {
+      showToast('В категории «' + to.category + '» уже есть подкатегория «' + sub + '».', 'error');
+      return;
+    }
+    from.subcategories.splice(subIndex, 1);
+    to.subcategories.push(sub);
+    state.catSubMove = null;
+    syncCategoryTree();
+    markConfigDirty();
+    closeCategoryPopup();
+    renderCategoryRows();
+  }
+
   function initCategoryRows() {
     const tbody = $('categoryRowsBody');
     const addButton = $('btnAddCategoryRow');
@@ -1441,8 +1472,16 @@
         catPopupEl?.querySelector('[data-cat-sub-input]')?.focus();
         return;
       }
+      const removeIndex = Number(button.dataset.catRemove);
+      const removed = categoryRows()[removeIndex];
+      if (removed && (String(removed.category || '').trim() || removed.subcategories.length)) {
+        const name = String(removed.category || '').trim() || 'без названия';
+        const subCount = removed.subcategories.length;
+        const detail = subCount ? ' и ' + subCount + ' подкатегори' + (subCount === 1 ? 'ю' : (subCount < 5 ? 'и' : 'й')) : '';
+        if (!window.confirm('Удалить категорию «' + name + '»' + detail + '?')) return;
+      }
       closeCategoryPopup();
-      categoryRows().splice(Number(button.dataset.catRemove), 1);
+      categoryRows().splice(removeIndex, 1);
       syncCategoryTree();
       markConfigDirty();
       renderCategoryRows();
@@ -1480,14 +1519,30 @@
         addSubcategory();
         return;
       }
+      if (button.hasAttribute('data-cat-sub-move')) {
+        const index = Number(button.dataset.catSubMove);
+        state.catSubMove = state.catSubMove === index ? null : index;
+        renderCategoryPopup();
+        catPopupEl?.querySelector('[data-cat-sub-target]')?.focus();
+        return;
+      }
       if (button.hasAttribute('data-cat-sub-remove')) {
         const row = categoryRows()[state.openCategoryRow];
-        if (!row) return;
-        row.subcategories.splice(Number(button.dataset.catSubRemove), 1);
+        const subIndex = Number(button.dataset.catSubRemove);
+        if (!row || row.subcategories[subIndex] === undefined) return;
+        if (!window.confirm('Удалить подкатегорию «' + row.subcategories[subIndex] + '»?')) return;
+        row.subcategories.splice(subIndex, 1);
+        state.catSubMove = null;
         syncCategoryTree();
         markConfigDirty();
         renderCategoryRows();
       }
+    });
+    document.addEventListener('change', (event) => {
+      const select = event.target.closest?.('[data-cat-sub-target]');
+      if (!select || !catPopupEl || state.openCategoryRow === null) return;
+      if (select.value === '') return;
+      moveSubcategory(state.openCategoryRow, Number(select.dataset.catSubTarget), Number(select.value));
     });
     document.addEventListener('keydown', (event) => {
       if (!catPopupEl) return;
