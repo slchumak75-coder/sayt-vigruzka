@@ -1569,28 +1569,145 @@
     return String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
   }
 
+  // One table row = one subcategory of the programme and the file subcategories it replaces.
+  // Storage keeps one mapping per file subcategory, so rows are grouped and expanded on save.
   function supplierRows() {
     const name = currentSupplierName();
     if (state.supplierRowsFor !== name || !Array.isArray(state.supplierRows)) {
       state.supplierRowsFor = name;
       const list = (state.config?.supplier_subcategory_mappings || {})[name] || [];
-      state.supplierRows = list.map(m => ({ source: m.source || '', subcategory: m.subcategory || '' }));
+      const byTarget = new Map();
+      list.forEach(m => {
+        const source = String(m.source || '').trim();
+        const subcategory = String(m.subcategory || '').trim();
+        if (!source || !subcategory) return;
+        const key = normalizeForCompare(subcategory);
+        if (!byTarget.has(key)) byTarget.set(key, { sources: [], subcategory });
+        byTarget.get(key).sources.push(source);
+      });
+      state.supplierRows = [...byTarget.values()];
     }
     return state.supplierRows;
   }
 
-  // Saves only complete rows (file subcategory and chosen subcategory are both filled).
+  // Saves only complete entries: a programme subcategory and at least one file subcategory.
   function saveSupplierRows() {
     const name = state.supplierRowsFor;
     if (!name) return;
-    const clean = (state.supplierRows || [])
-      .map(r => ({ source: String(r.source || '').trim(), subcategory: String(r.subcategory || '').trim() }))
-      .filter(r => r.source && r.subcategory);
+    const clean = [];
+    (state.supplierRows || []).forEach(row => {
+      const subcategory = String(row.subcategory || '').trim();
+      if (!subcategory) return;
+      (row.sources || []).forEach(source => {
+        const text = String(source || '').trim();
+        if (text) clean.push({ source: text, subcategory });
+      });
+    });
     if (!state.config.supplier_subcategory_mappings || typeof state.config.supplier_subcategory_mappings !== 'object') {
       state.config.supplier_subcategory_mappings = {};
     }
     if (clean.length) state.config.supplier_subcategory_mappings[name] = clean;
     else delete state.config.supplier_subcategory_mappings[name];
+  }
+
+  // Values of the file's subcategory column (mapped «Подкатегория»), loaded once per file and column.
+  function supplierSourceKey() {
+    return JSON.stringify([state.sourceToken || '', getFilterSourceIndex('parentid_name2'), getHeaderRow(), getSelectedSheet()]);
+  }
+
+  async function loadSupplierSourceValues() {
+    const key = supplierSourceKey();
+    if (state.supplierSourceLoadedKey === key || state.supplierSourceLoading) return;
+    const columnIndex = getFilterSourceIndex('parentid_name2');
+    if (!state.sourceToken || columnIndex < 0) {
+      state.supplierSourceValues = [];
+      state.supplierSourceLoadedKey = key;
+      renderSupplierRows();
+      return;
+    }
+    state.supplierSourceLoading = true;
+    try {
+      const query = new URLSearchParams({
+        source_token: state.sourceToken,
+        column_index: String(columnIndex),
+        header_row: String(getHeaderRow()),
+        sheet_name: getSelectedSheet(),
+      });
+      const result = await api('/api/categories?' + query.toString());
+      const values = Array.from(new Set((Array.isArray(result.categories) ? result.categories : [])
+        .map(value => String(value ?? '').trim())
+        .filter(Boolean)));
+      values.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }));
+      state.supplierSourceValues = values;
+      state.supplierSourceLoadedKey = key;
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      state.supplierSourceLoading = false;
+    }
+    renderSupplierRows();
+  }
+
+  // All file subcategories plus any saved ones that are no longer in the file.
+  function supplierSourceOptions() {
+    const seen = new Map();
+    (state.supplierSourceValues || []).forEach(value => seen.set(normalizeForCompare(value), value));
+    supplierRows().forEach(row => (row.sources || []).forEach(value => {
+      const key = normalizeForCompare(value);
+      if (!seen.has(key)) seen.set(key, value);
+    }));
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }));
+  }
+
+  function supplierSourceSummary(row) {
+    if (row.sources && row.sources.length) return row.sources.map(sub => escapeHtml(sub)).join(', ');
+    return '<span class="muted">Выберите подкатегории из файла</span>';
+  }
+
+  let supSrcPopupEl = null;
+  let supSrcOpenRow = null;
+
+  function closeSupplierSourcePopup() {
+    supSrcOpenRow = null;
+    if (supSrcPopupEl) supSrcPopupEl.remove();
+    supSrcPopupEl = null;
+  }
+
+  function positionSupplierSourcePopup() {
+    if (!supSrcPopupEl || supSrcOpenRow === null) return;
+    const anchor = document.querySelector(`#supplierRowsBody [data-sup-src-toggle="${supSrcOpenRow}"]`);
+    if (!anchor) { closeSupplierSourcePopup(); return; }
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.max(rect.width, 280);
+    const height = supSrcPopupEl.offsetHeight || 200;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top = spaceBelow >= height + 8 || spaceBelow >= rect.top
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - height - 4);
+    supSrcPopupEl.style.top = `${top}px`;
+    supSrcPopupEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    supSrcPopupEl.style.width = `${width}px`;
+  }
+
+  function renderSupplierSourcePopup() {
+    const row = supSrcOpenRow === null ? null : supplierRows()[supSrcOpenRow];
+    if (!row) { closeSupplierSourcePopup(); return; }
+    if (!supSrcPopupEl) {
+      supSrcPopupEl = document.createElement('div');
+      supSrcPopupEl.className = 'template-menu cat-dd-popup';
+      supSrcPopupEl.setAttribute('role', 'group');
+      supSrcPopupEl.setAttribute('aria-label', 'Подкатегории из файла поставщика');
+      document.body.appendChild(supSrcPopupEl);
+    }
+    const options = supplierSourceOptions();
+    const selected = row.sources || [];
+    const list = options.length
+      ? options.map((value, index) => `
+        <label class="cat-dd-check"><input type="checkbox" data-sup-src-check="${index}"${selected.some(item => normalizeForCompare(item) === normalizeForCompare(value)) ? ' checked' : ''}><span>${escapeHtml(value)}</span></label>`).join('')
+      : '<div class="template-current-label">В файле нет подкатегорий. Загрузите файл и сопоставьте столбец «Подкатегория».</div>';
+    supSrcPopupEl.innerHTML = `<div class="cat-dd-list">${list}</div>`;
+    supSrcPopupEl.dataset.options = JSON.stringify(options);
+    positionSupplierSourcePopup();
   }
 
   function renderSupplierRows() {
@@ -1600,6 +1717,7 @@
     const options = subcategoryOptions();
     if (!currentSupplierName()) {
       tbody.innerHTML = '<tr><td colspan="3" class="category-settings-empty">Сначала выберите поставщика.</td></tr>';
+      closeSupplierSourcePopup();
       return;
     }
     tbody.innerHTML = rows.length ? rows.map((row, index) => {
@@ -1607,61 +1725,106 @@
         ? [row.subcategory, ...options] : options;
       return `
       <tr data-sup-row="${index}">
-        <td><input class="cell-input" type="text" data-sup-field="source" value="${escapeHtml(row.source)}" placeholder="Подкатегория из файла поставщика"></td>
-        <td><select class="input" data-sup-field="subcategory">
+        <td class="cat-dd-cell"><button type="button" class="btn btn-secondary cat-dd-trigger" data-sup-src-toggle="${index}" aria-haspopup="true" aria-expanded="${supSrcOpenRow === index}"><span class="cat-dd-names">${supplierSourceSummary(row)}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
+        <td><select class="input sup-sub-select" data-sup-field="subcategory" title="${escapeHtml(row.subcategory)}">
           <option value="">— выберите подкатегорию —</option>
           ${list.map(sub => `<option value="${escapeHtml(sub)}" ${sub === row.subcategory ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
         </select></td>
         <td><button type="button" class="btn btn-ghost category-remove-btn" data-sup-remove="${index}" title="Удалить строку" aria-label="Удалить строку">×</button></td>
       </tr>`;
     }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить подкатегорию».</td></tr>';
-    tbody.querySelectorAll('[data-sup-field="source"]').forEach((field) => {
-      field.addEventListener('input', () => {
-        const index = Number(field.closest('[data-sup-row]').dataset.supRow);
-        if (!rows[index]) return;
-        rows[index].source = field.value;
-        saveSupplierRows();
-        markConfigDirty();
-      });
-    });
     tbody.querySelectorAll('[data-sup-field="subcategory"]').forEach((field) => {
       field.addEventListener('change', () => {
         const index = Number(field.closest('[data-sup-row]').dataset.supRow);
         if (!rows[index]) return;
-        rows[index][field.dataset.supField] = field.value;
+        rows[index].subcategory = field.value;
         saveSupplierRows();
         markConfigDirty();
+        renderSupplierRows();
       });
     });
     tbody.querySelectorAll('[data-sup-remove]').forEach((button) => {
       button.addEventListener('click', () => {
+        closeSupplierSourcePopup();
         rows.splice(Number(button.dataset.supRemove), 1);
         saveSupplierRows();
         markConfigDirty();
         renderSupplierRows();
       });
     });
+    renderSupplierSourcePopup();
+    loadSupplierSourceValues();
+  }
+
+  // Checking a file subcategory moves it into this row; it can belong to one row only.
+  function setSupplierSource(rowIndex, value, checked) {
+    const rows = supplierRows();
+    const row = rows[rowIndex];
+    if (!row) return;
+    const key = normalizeForCompare(value);
+    rows.forEach(item => {
+      item.sources = (item.sources || []).filter(source => checked ? (item !== row || normalizeForCompare(source) !== key) : normalizeForCompare(source) !== key);
+    });
+    if (checked) {
+      row.sources.push(value);
+    }
+    saveSupplierRows();
+    markConfigDirty();
+    renderSupplierRows();
   }
 
   function initSupplierRows() {
     const button = $('btnAddSupplierRow');
     if (!button) return;
     button.addEventListener('click', () => {
-      supplierRows().push({ source: '', subcategory: '' });
+      supplierRows().push({ sources: [], subcategory: '' });
       renderSupplierRows();
-      const inputs = $('supplierRowsBody').querySelectorAll('[data-sup-field="source"]');
-      inputs[inputs.length - 1]?.focus();
+      const toggles = $('supplierRowsBody').querySelectorAll('[data-sup-src-toggle]');
+      toggles[toggles.length - 1]?.focus();
     });
+
+    const body = $('supplierRowsBody');
+    body.addEventListener('click', (event) => {
+      const toggle = event.target.closest('[data-sup-src-toggle]');
+      if (!toggle) return;
+      const index = Number(toggle.dataset.supSrcToggle);
+      if (supSrcOpenRow === index) { closeSupplierSourcePopup(); renderSupplierRows(); return; }
+      supSrcOpenRow = index;
+      renderSupplierRows();
+    });
+
+    // The popup lives in <body>; its checkboxes are handled here.
+    document.addEventListener('change', (event) => {
+      const box = event.target.closest?.('[data-sup-src-check]');
+      if (!box || !supSrcPopupEl || supSrcOpenRow === null) return;
+      const options = JSON.parse(supSrcPopupEl.dataset.options || '[]');
+      const value = options[Number(box.dataset.supSrcCheck)];
+      if (value === undefined) return;
+      setSupplierSource(supSrcOpenRow, value, box.checked);
+    });
+    document.addEventListener('mousedown', (event) => {
+      if (!supSrcPopupEl) return;
+      if (supSrcPopupEl.contains(event.target) || event.target.closest?.('[data-sup-src-toggle]')) return;
+      closeSupplierSourcePopup();
+      renderSupplierRows();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (supSrcPopupEl && event.key === 'Escape') { closeSupplierSourcePopup(); renderSupplierRows(); }
+    });
+    window.addEventListener('scroll', () => positionSupplierSourcePopup(), true);
+    window.addEventListener('resize', () => { if (supSrcPopupEl) { closeSupplierSourcePopup(); renderSupplierRows(); } });
   }
 
   function openSupplierImportDialog(name) {
     state.importSettingsSupplier = name;
     renderConfig();
+    loadSupplierSourceValues();
     $('supplierImportDialog').classList.remove('hidden');
   }
 
   function closeSupplierImportDialog() {
     closeImportMulti();
+    closeSupplierSourcePopup();
     $('supplierImportDialog').classList.add('hidden');
   }
 
