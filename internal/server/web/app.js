@@ -1610,48 +1610,18 @@
     else delete state.config.supplier_subcategory_mappings[name];
   }
 
-  // Values of the file's subcategory column (mapped «Подкатегория»), loaded once per file and column.
-  function supplierSourceKey() {
-    return JSON.stringify([state.sourceToken || '', getFilterSourceIndex('parentid_name2'), getHeaderRow(), getSelectedSheet()]);
-  }
-
-  async function loadSupplierSourceValues() {
-    const key = supplierSourceKey();
-    if (state.supplierSourceLoadedKey === key || state.supplierSourceLoading) return;
-    const columnIndex = getFilterSourceIndex('parentid_name2');
-    if (!state.sourceToken || columnIndex < 0) {
-      state.supplierSourceValues = [];
-      state.supplierSourceLoadedKey = key;
-      renderSupplierRows();
-      return;
-    }
-    state.supplierSourceLoading = true;
-    try {
-      const query = new URLSearchParams({
-        source_token: state.sourceToken,
-        column_index: String(columnIndex),
-        header_row: String(getHeaderRow()),
-        sheet_name: getSelectedSheet(),
-      });
-      const result = await api('/api/categories?' + query.toString());
-      const values = Array.from(new Set((Array.isArray(result.categories) ? result.categories : [])
-        .map(value => String(value ?? '').trim())
-        .filter(Boolean)));
-      values.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }));
-      state.supplierSourceValues = values;
-      state.supplierSourceLoadedKey = key;
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      state.supplierSourceLoading = false;
-    }
-    renderSupplierRows();
-  }
-
-  // All file subcategories plus any saved ones that are no longer in the file.
+  // File subcategories of the supplier's template rows, plus the ones already checked in a row
+  // (so that they can be unchecked). Without a template there are no values to offer.
   function supplierSourceOptions() {
     const seen = new Map();
-    (state.supplierSourceValues || []).forEach(value => seen.set(normalizeForCompare(value), value));
+    const rowsSource = state.inspect?.source?.preview_rows || [];
+    if (state.templateItems.length && state.inspect) {
+      rowsSource.forEach(row => {
+        if (!getTemplateItemForRow(row)) return;
+        const value = getRawFilterValue(row, 'parentid_name2').trim();
+        if (value) seen.set(normalizeForCompare(value), value);
+      });
+    }
     supplierRows().forEach(row => (row.sources || []).forEach(value => {
       const key = normalizeForCompare(value);
       if (!seen.has(key)) seen.set(key, value);
@@ -1704,7 +1674,7 @@
     const list = options.length
       ? options.map((value, index) => `
         <label class="cat-dd-check"><input type="checkbox" data-sup-src-check="${index}"${selected.some(item => normalizeForCompare(item) === normalizeForCompare(value)) ? ' checked' : ''}><span>${escapeHtml(value)}</span></label>`).join('')
-      : '<div class="template-current-label">В файле нет подкатегорий. Загрузите файл и сопоставьте столбец «Подкатегория».</div>';
+      : '<div class="template-current-label">В шаблоне поставщика нет подкатегорий из файла. Сначала загрузите шаблон.</div>';
     supSrcPopupEl.innerHTML = `<div class="cat-dd-list">${list}</div>`;
     supSrcPopupEl.dataset.options = JSON.stringify(options);
     positionSupplierSourcePopup();
@@ -1753,7 +1723,6 @@
       });
     });
     renderSupplierSourcePopup();
-    loadSupplierSourceValues();
   }
 
   // Checking a file subcategory moves it into this row; it can belong to one row only.
@@ -1818,7 +1787,6 @@
   function openSupplierImportDialog(name) {
     state.importSettingsSupplier = name;
     renderConfig();
-    loadSupplierSourceValues();
     $('supplierImportDialog').classList.remove('hidden');
   }
 
