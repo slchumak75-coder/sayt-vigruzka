@@ -550,7 +550,7 @@
     state.config = cfg;
     state.categoryRows = null;
     state.openCategoryRow = null;
-    state.supplierRows = null;
+    state.subcatOpen = null;
     state.importSettingsSupplier = '';
     state.templateSupplier = '';
     state.templateDate = '';
@@ -808,7 +808,6 @@
     renderExportSettings();
     if (state.importMultiKey) renderImportMultiPopup();
     renderCategoryRows();
-    renderSupplierRows();
     renderSupplierSettings();
     renderSelectedSupplierBadge();
     renderSupplierPicker();
@@ -890,16 +889,20 @@
           </div></td>
           <td class="col-supplier-template"><button type="button" class="btn btn-secondary cat-dd-trigger template-columns-trigger" data-template-columns="${index}" aria-haspopup="true" aria-label="Столбцы, которые запоминаются в шаблон"><span class="cat-dd-names">${templateColumnsLabel}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
           <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-import">Настройка загрузки</button></td>
+          <td class="supplier-tools-cell"><button type="button" class="btn btn-secondary btn-small supplier-import-config-btn" data-action="configure-subcategories">Настройка подкатегорий</button></td>
           <td style="text-align:center"><button type="button" class="btn btn-ghost category-remove-btn" data-action="remove-supplier" title="Удалить поставщика" aria-label="Удалить поставщика">×</button></td>
         </tr>
       `;
-    }).join('') : '<tr><td colspan="10" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
+    }).join('') : '<tr><td colspan="11" class="category-settings-empty">Пока нет поставщиков. Нажмите «Добавить поставщика».</td></tr>';
 
     tbody.querySelectorAll('[data-supplier-field="name"]').forEach((input) => {
       input.addEventListener('change', onSupplierNameChange);
     });
     tbody.querySelectorAll('[data-supplier-field]:not([data-supplier-field="name"])').forEach((input) => {
       input.addEventListener('change', onSupplierRuleChange);
+    });
+    tbody.querySelectorAll('[data-action="configure-subcategories"]').forEach((button) => {
+      button.addEventListener('click', onConfigureSupplierSubcategories);
     });
     tbody.querySelectorAll('[data-action="configure-import"]').forEach((button) => {
       button.addEventListener('click', onConfigureSupplierImport);
@@ -1564,226 +1567,200 @@
     window.addEventListener('resize', () => { if (catPopupEl) { closeCategoryPopup(); renderCategoryRows(); } });
   }
 
-  // ---------- «Настройка загрузки»: таблица «Подкатегории» поставщика ----------
-  function currentSupplierName() {
-    return String(state.importSettingsSupplier || state.config?.selected_supplier || '').trim();
+  // ---------- «Настройка подкатегорий» поставщика (окно из столбца таблицы поставщиков) ----------
+  // Rows are the subcategories of the supplier's file (plus saved ones). A file subcategory is linked
+  // to one subcategory of «Настройка категорий»; a linked one is not offered for the other rows.
+  // Storage is unchanged: supplier_subcategory_mappings[supplier] = [{source, subcategory}].
+
+  function subcatSavedMappings(name) {
+    const list = (state.config?.supplier_subcategory_mappings || {})[name];
+    return Array.isArray(list) ? list : [];
   }
 
-  // One table row = one subcategory of the programme and the file subcategories it replaces.
-  // Storage keeps one mapping per file subcategory, so rows are grouped and expanded on save.
-  function supplierRows() {
-    const name = currentSupplierName();
-    if (state.supplierRowsFor !== name || !Array.isArray(state.supplierRows)) {
-      state.supplierRowsFor = name;
-      const list = (state.config?.supplier_subcategory_mappings || {})[name] || [];
-      const byTarget = new Map();
-      list.forEach(m => {
-        const source = String(m.source || '').trim();
-        const subcategory = String(m.subcategory || '').trim();
-        if (!source || !subcategory) return;
-        const key = normalizeForCompare(subcategory);
-        if (!byTarget.has(key)) byTarget.set(key, { sources: [], subcategory });
-        byTarget.get(key).sources.push(source);
-      });
-      state.supplierRows = [...byTarget.values()];
-    }
-    return state.supplierRows;
-  }
-
-  // Saves only complete entries: a programme subcategory and at least one file subcategory.
-  function saveSupplierRows() {
-    const name = state.supplierRowsFor;
-    if (!name) return;
-    const clean = [];
-    (state.supplierRows || []).forEach(row => {
-      const subcategory = String(row.subcategory || '').trim();
-      if (!subcategory) return;
-      (row.sources || []).forEach(source => {
-        const text = String(source || '').trim();
-        if (text) clean.push({ source: text, subcategory });
-      });
+  // Subcategories of the loaded file: only the rows of the supplier's template when a template is loaded.
+  function subcatFileValues() {
+    if (!state.inspect) return [];
+    const templateOnly = state.templateItems.length > 0;
+    const seen = new Map();
+    (state.inspect.source?.preview_rows || []).forEach(row => {
+      if (templateOnly && !getTemplateItemForRow(row)) return;
+      const value = getRawFilterValue(row, 'parentid_name2').trim();
+      if (value) seen.set(normalizeForCompare(value), value);
     });
+    return [...seen.values()];
+  }
+
+  function subcatRows(name) {
+    const map = new Map();
+    subcatFileValues().forEach(source => map.set(normalizeForCompare(source), { source, subcategory: '' }));
+    subcatSavedMappings(name).forEach(item => {
+      const source = String(item.source || '').trim();
+      const subcategory = String(item.subcategory || '').trim();
+      if (!source) return;
+      const key = normalizeForCompare(source);
+      const entry = map.get(key) || { source, subcategory: '' };
+      if (subcategory) entry.subcategory = subcategory;
+      map.set(key, entry);
+    });
+    return [...map.values()].sort((a, b) => a.source.localeCompare(b.source, 'ru', { numeric: true, sensitivity: 'base' }));
+  }
+
+  function setSubcatMapping(name, source, subcategory) {
+    const key = normalizeForCompare(source);
+    const list = subcatSavedMappings(name).filter(item => normalizeForCompare(item.source) !== key);
+    if (subcategory) list.push({ source, subcategory });
     if (!state.config.supplier_subcategory_mappings || typeof state.config.supplier_subcategory_mappings !== 'object') {
       state.config.supplier_subcategory_mappings = {};
     }
-    if (clean.length) state.config.supplier_subcategory_mappings[name] = clean;
+    if (list.length) state.config.supplier_subcategory_mappings[name] = list;
     else delete state.config.supplier_subcategory_mappings[name];
+    markConfigDirty();
   }
 
-  // File subcategories of the supplier's template rows, plus the ones already checked in a row
-  // (so that they can be unchecked). Without a template there are no values to offer.
-  function supplierSourceOptions() {
-    const seen = new Map();
-    const rowsSource = state.inspect?.source?.preview_rows || [];
-    if (state.templateItems.length && state.inspect) {
-      rowsSource.forEach(row => {
-        if (!getTemplateItemForRow(row)) return;
-        const value = getRawFilterValue(row, 'parentid_name2').trim();
-        if (value) seen.set(normalizeForCompare(value), value);
-      });
-    }
-    supplierRows().forEach(row => (row.sources || []).forEach(value => {
-      const key = normalizeForCompare(value);
-      if (!seen.has(key)) seen.set(key, value);
-    }));
-    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }));
+  // Subcategories of «Настройка категорий» that this row may take: not linked to another row.
+  function subcatOptionsFor(name, source, current) {
+    const key = normalizeForCompare(source);
+    const taken = new Set(subcatRows(name)
+      .filter(row => row.subcategory && normalizeForCompare(row.source) !== key)
+      .map(row => normalizeForCompare(row.subcategory)));
+    const options = subcategoryOptions().filter(sub => !taken.has(normalizeForCompare(sub)));
+    if (current && !options.some(sub => normalizeForCompare(sub) === normalizeForCompare(current))) options.unshift(current);
+    return options;
   }
 
-  function supplierSourceSummary(row) {
-    if (row.sources && row.sources.length) return row.sources.map(sub => escapeHtml(sub)).join(', ');
-    return '<span class="muted">Выберите подкатегории из файла</span>';
+  let subcatPickerEl = null;
+
+  function closeSubcatPicker() {
+    state.subcatOpen = null;
+    if (subcatPickerEl) subcatPickerEl.remove();
+    subcatPickerEl = null;
   }
 
-  let supSrcPopupEl = null;
-  let supSrcOpenRow = null;
-
-  function closeSupplierSourcePopup() {
-    supSrcOpenRow = null;
-    if (supSrcPopupEl) supSrcPopupEl.remove();
-    supSrcPopupEl = null;
-  }
-
-  function positionSupplierSourcePopup() {
-    if (!supSrcPopupEl || supSrcOpenRow === null) return;
-    const anchor = document.querySelector(`#supplierRowsBody [data-sup-src-toggle="${supSrcOpenRow}"]`);
-    if (!anchor) { closeSupplierSourcePopup(); return; }
+  function positionSubcatPicker() {
+    if (!subcatPickerEl || state.subcatOpen === null) return;
+    const anchor = document.querySelector(`#subcategoryMapBody [data-subcat-open="${state.subcatOpen}"]`);
+    if (!anchor) { closeSubcatPicker(); return; }
     const rect = anchor.getBoundingClientRect();
     const width = Math.max(rect.width, 280);
-    const height = supSrcPopupEl.offsetHeight || 200;
+    const height = subcatPickerEl.offsetHeight || 200;
     const spaceBelow = window.innerHeight - rect.bottom;
     const top = spaceBelow >= height + 8 || spaceBelow >= rect.top
       ? rect.bottom + 4
       : Math.max(8, rect.top - height - 4);
-    supSrcPopupEl.style.top = `${top}px`;
-    supSrcPopupEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
-    supSrcPopupEl.style.width = `${width}px`;
+    subcatPickerEl.style.top = `${top}px`;
+    subcatPickerEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    subcatPickerEl.style.width = `${width}px`;
   }
 
-  function renderSupplierSourcePopup() {
-    const row = supSrcOpenRow === null ? null : supplierRows()[supSrcOpenRow];
-    if (!row) { closeSupplierSourcePopup(); return; }
-    if (!supSrcPopupEl) {
-      supSrcPopupEl = document.createElement('div');
-      supSrcPopupEl.className = 'template-menu cat-dd-popup';
-      supSrcPopupEl.setAttribute('role', 'group');
-      supSrcPopupEl.setAttribute('aria-label', 'Подкатегории из файла поставщика');
-      document.body.appendChild(supSrcPopupEl);
+  // The popup with the subcategories of «Настройка категорий» for the open row.
+  function renderSubcatPicker() {
+    const name = String(state.subcatSupplier || '').trim();
+    const row = state.subcatOpen === null ? null : (state.subcatRows || [])[state.subcatOpen];
+    if (!row || !name) { closeSubcatPicker(); return; }
+    if (!subcatPickerEl) {
+      subcatPickerEl = document.createElement('div');
+      subcatPickerEl.className = 'template-menu cat-dd-popup';
+      subcatPickerEl.setAttribute('role', 'group');
+      subcatPickerEl.setAttribute('aria-label', 'Подкатегории настройки категорий');
+      document.body.appendChild(subcatPickerEl);
     }
-    const options = supplierSourceOptions();
-    const selected = row.sources || [];
+    const options = subcatOptionsFor(name, row.source, row.subcategory);
+    state.subcatPickOptions = options;
     const list = options.length
-      ? options.map((value, index) => `
-        <label class="cat-dd-check"><input type="checkbox" data-sup-src-check="${index}"${selected.some(item => normalizeForCompare(item) === normalizeForCompare(value)) ? ' checked' : ''}><span>${escapeHtml(value)}</span></label>`).join('')
-      : '<div class="template-current-label">В шаблоне поставщика нет подкатегорий из файла. Сначала загрузите шаблон.</div>';
-    supSrcPopupEl.innerHTML = `<div class="cat-dd-list">${list}</div>`;
-    supSrcPopupEl.dataset.options = JSON.stringify(options);
-    positionSupplierSourcePopup();
+      ? options.map((sub, index) => `<button type="button" class="cat-dd-pick${sub === row.subcategory ? ' is-current' : ''}" data-subcat-pick="${index}">${escapeHtml(sub)}</button>`).join('')
+      : '<div class="template-current-label">В «Настройке категорий» пока нет подкатегорий.</div>';
+    const clear = row.subcategory
+      ? '<div class="cat-dd-add"><button type="button" class="btn btn-ghost btn-small" data-subcat-clear="1">Снять назначение</button></div>'
+      : '';
+    subcatPickerEl.innerHTML = `<div class="cat-dd-list">${list}</div>${clear}`;
+    positionSubcatPicker();
   }
 
-  function renderSupplierRows() {
-    const tbody = $('supplierRowsBody');
-    if (!tbody || !state.config) return;
-    const rows = supplierRows();
-    const options = subcategoryOptions();
-    if (!currentSupplierName()) {
+  function renderSubcategoryDialog() {
+    const name = String(state.subcatSupplier || '').trim();
+    const title = $('subcategoryDialogTitle');
+    if (title) title.textContent = name ? 'Подкатегории: ' + name : 'Подкатегории';
+    const tbody = $('subcategoryMapBody');
+    if (!tbody) return;
+    if (!name) {
+      state.subcatRows = [];
       tbody.innerHTML = '<tr><td colspan="3" class="category-settings-empty">Сначала выберите поставщика.</td></tr>';
-      closeSupplierSourcePopup();
+      closeSubcatPicker();
       return;
     }
-    tbody.innerHTML = rows.length ? rows.map((row, index) => {
-      const list = row.subcategory && !options.some(sub => normalizeForCompare(sub) === normalizeForCompare(row.subcategory))
-        ? [row.subcategory, ...options] : options;
-      return `
-      <tr data-sup-row="${index}">
-        <td class="cat-dd-cell"><button type="button" class="btn btn-secondary cat-dd-trigger" data-sup-src-toggle="${index}" aria-haspopup="true" aria-expanded="${supSrcOpenRow === index}"><span class="cat-dd-names">${supplierSourceSummary(row)}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
-        <td><select class="input sup-sub-select" data-sup-field="subcategory" title="${escapeHtml(row.subcategory)}">
-          <option value="">— выберите подкатегорию —</option>
-          ${list.map(sub => `<option value="${escapeHtml(sub)}" ${sub === row.subcategory ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
-        </select></td>
-        <td><button type="button" class="btn btn-ghost category-remove-btn" data-sup-remove="${index}" title="Удалить строку" aria-label="Удалить строку">×</button></td>
-      </tr>`;
-    }).join('') : '<tr><td colspan="3" class="category-settings-empty">Пока пусто. Нажмите «Добавить подкатегорию».</td></tr>';
-    tbody.querySelectorAll('[data-sup-field="subcategory"]').forEach((field) => {
-      field.addEventListener('change', () => {
-        const index = Number(field.closest('[data-sup-row]').dataset.supRow);
-        if (!rows[index]) return;
-        rows[index].subcategory = field.value;
-        saveSupplierRows();
-        markConfigDirty();
-        renderSupplierRows();
-      });
-    });
-    tbody.querySelectorAll('[data-sup-remove]').forEach((button) => {
-      button.addEventListener('click', () => {
-        closeSupplierSourcePopup();
-        rows.splice(Number(button.dataset.supRemove), 1);
-        saveSupplierRows();
-        markConfigDirty();
-        renderSupplierRows();
-      });
-    });
-    renderSupplierSourcePopup();
+    const rows = subcatRows(name);
+    state.subcatRows = rows;
+    tbody.innerHTML = rows.length ? rows.map((row, index) => `
+      <tr data-subcat-row="${index}">
+        <td class="cat-dd-cell"><button type="button" class="btn btn-secondary cat-dd-trigger" data-subcat-open="${index}" aria-haspopup="true" aria-expanded="${state.subcatOpen === index}"><span class="cat-dd-names">${escapeHtml(row.source)}</span><span class="template-menu-chevron" aria-hidden="true">▾</span></button></td>
+        <td>${row.subcategory ? escapeHtml(row.subcategory) : '<span class="muted">Не назначена</span>'}</td>
+        <td class="subcat-move-cell"><button type="button" class="btn btn-secondary btn-small" data-subcat-open="${index}"${row.subcategory ? '' : ' disabled'}>Перенести</button></td>
+      </tr>`).join('')
+      : '<tr><td colspan="3" class="category-settings-empty">Подкатегорий пока нет. Загрузите файл поставщика или его шаблон.</td></tr>';
+    renderSubcatPicker();
   }
 
-  // Checking a file subcategory moves it into this row; it can belong to one row only.
-  function setSupplierSource(rowIndex, value, checked) {
-    const rows = supplierRows();
-    const row = rows[rowIndex];
-    if (!row) return;
-    const key = normalizeForCompare(value);
-    rows.forEach(item => {
-      item.sources = (item.sources || []).filter(source => checked ? (item !== row || normalizeForCompare(source) !== key) : normalizeForCompare(source) !== key);
-    });
-    if (checked) {
-      row.sources.push(value);
-    }
-    saveSupplierRows();
-    markConfigDirty();
-    renderSupplierRows();
+  function onConfigureSupplierSubcategories(event) {
+    const row = event.currentTarget.closest('[data-supplier-index]');
+    const name = state.config?.suppliers?.[Number(row?.getAttribute('data-supplier-index'))];
+    if (!name) return;
+    state.subcatSupplier = name;
+    state.subcatOpen = null;
+    renderSubcategoryDialog();
+    $('subcategoryDialog').classList.remove('hidden');
   }
 
-  function initSupplierRows() {
-    const button = $('btnAddSupplierRow');
-    if (!button) return;
-    button.addEventListener('click', () => {
-      supplierRows().push({ sources: [], subcategory: '' });
-      renderSupplierRows();
-      const toggles = $('supplierRowsBody').querySelectorAll('[data-sup-src-toggle]');
-      toggles[toggles.length - 1]?.focus();
-    });
+  function closeSubcategoryDialog() {
+    closeSubcatPicker();
+    $('subcategoryDialog').classList.add('hidden');
+  }
 
-    const body = $('supplierRowsBody');
-    body.addEventListener('click', (event) => {
-      const toggle = event.target.closest('[data-sup-src-toggle]');
-      if (!toggle) return;
-      const index = Number(toggle.dataset.supSrcToggle);
-      if (supSrcOpenRow === index) { closeSupplierSourcePopup(); renderSupplierRows(); return; }
-      supSrcOpenRow = index;
-      renderSupplierRows();
+  function initSubcategoryDialog() {
+    const dialog = $('subcategoryDialog');
+    if (!dialog) return;
+    $('btnDoneSubcategoryDialog').addEventListener('click', closeSubcategoryDialog);
+    $('btnCloseSubcategoryDialog').addEventListener('click', closeSubcategoryDialog);
+    dialog.addEventListener('mousedown', (event) => {
+      if (event.target === dialog) closeSubcategoryDialog();
     });
-
-    // The popup lives in <body>; its checkboxes are handled here.
-    document.addEventListener('change', (event) => {
-      const box = event.target.closest?.('[data-sup-src-check]');
-      if (!box || !supSrcPopupEl || supSrcOpenRow === null) return;
-      const options = JSON.parse(supSrcPopupEl.dataset.options || '[]');
-      const value = options[Number(box.dataset.supSrcCheck)];
-      if (value === undefined) return;
-      setSupplierSource(supSrcOpenRow, value, box.checked);
+    // Opening a row's list: a click on the file subcategory or on «Перенести».
+    $('subcategoryMapBody').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-subcat-open]');
+      if (!button || button.disabled) return;
+      const index = Number(button.dataset.subcatOpen);
+      if (state.subcatOpen === index) closeSubcatPicker();
+      else state.subcatOpen = index;
+      renderSubcategoryDialog();
+    });
+    // The popup lives in <body>: its buttons are handled here.
+    document.addEventListener('click', (event) => {
+      if (!subcatPickerEl) return;
+      const pick = event.target.closest?.('[data-subcat-pick]');
+      const clear = event.target.closest?.('[data-subcat-clear]');
+      if (!pick && !clear) return;
+      const name = String(state.subcatSupplier || '').trim();
+      const row = (state.subcatRows || [])[state.subcatOpen];
+      if (!name || !row) return;
+      const value = clear ? '' : (state.subcatPickOptions || [])[Number(pick.dataset.subcatPick)];
+      if (!clear && value === undefined) return;
+      setSubcatMapping(name, row.source, value);
+      closeSubcatPicker();
+      renderSubcategoryDialog();
     });
     document.addEventListener('mousedown', (event) => {
-      if (!supSrcPopupEl) return;
-      if (supSrcPopupEl.contains(event.target) || event.target.closest?.('[data-sup-src-toggle]')) return;
-      closeSupplierSourcePopup();
-      renderSupplierRows();
+      if (!subcatPickerEl) return;
+      if (subcatPickerEl.contains(event.target) || event.target.closest?.('[data-subcat-open]')) return;
+      closeSubcatPicker();
+      renderSubcategoryDialog();
     });
     document.addEventListener('keydown', (event) => {
-      if (supSrcPopupEl && event.key === 'Escape') { closeSupplierSourcePopup(); renderSupplierRows(); }
+      if (subcatPickerEl && event.key === 'Escape') { closeSubcatPicker(); renderSubcategoryDialog(); }
     });
-    window.addEventListener('scroll', () => positionSupplierSourcePopup(), true);
-    window.addEventListener('resize', () => { if (supSrcPopupEl) { closeSupplierSourcePopup(); renderSupplierRows(); } });
+    window.addEventListener('scroll', () => positionSubcatPicker(), true);
+    window.addEventListener('resize', () => { if (subcatPickerEl) { closeSubcatPicker(); renderSubcategoryDialog(); } });
   }
 
+  // ---------- «Настройка загрузки» (окно поставщика) ----------
   function openSupplierImportDialog(name) {
     state.importSettingsSupplier = name;
     renderConfig();
@@ -1792,7 +1769,6 @@
 
   function closeSupplierImportDialog() {
     closeImportMulti();
-    closeSupplierSourcePopup();
     $('supplierImportDialog').classList.add('hidden');
   }
 
@@ -4801,7 +4777,7 @@
     initStockPopup();
     initColumnFilterPanel();
     initTemplateColumnsPopup();
-    initSupplierRows();
+    initSubcategoryDialog();
     initSupplierImportDialog();
     initDataTableInteractions();
     initSettingsMenu();

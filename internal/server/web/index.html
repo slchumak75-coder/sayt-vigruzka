@@ -203,6 +203,7 @@
                     <th class="col-supplier-stock">Настройка остатков</th>
                     <th class="col-supplier-template">Настройка шаблонов</th>
                     <th class="col-supplier-import">Настройка</th>
+                    <th class="col-supplier-subcategories">Настройка подкатегорий</th>
                     <th class="col-supplier-actions">Действие</th>
                   </tr></thead>
                   <tbody id="supplierSettingsBody"></tbody>
@@ -283,27 +284,33 @@
               </div>
             </div>
           </div>
-          <div class="supplier-import-block">
-            <div class="settings-toolbar">
-              <div class="settings-toolbar-left"><div class="settings-title">Подкатегории</div></div>
-              <div class="settings-toolbar-right"><button type="button" class="btn btn-secondary" id="btnAddSupplierRow">Добавить подкатегорию</button></div>
-            </div>
-            <div class="card card-table">
-              <div class="table-wrap">
-                <table class="data-table settings-table" id="supplierRowsTable">
-                  <thead><tr>
-                    <th class="col-category-name">Подкатегория из файла поставщика</th>
-                    <th class="col-category-aliases">Подкатегория в программе</th>
-                    <th class="col-actions"></th>
-                  </tr></thead>
-                  <tbody id="supplierRowsBody"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
         </div>
         <div class="mail-settings-actions">
           <button class="btn btn-primary" id="btnDoneSupplierImport">Готово</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="subcategoryDialog" role="presentation">
+      <section class="mail-settings-dialog supplier-import-dialog" role="dialog" aria-modal="true" aria-labelledby="subcategoryDialogTitle">
+        <header class="mail-settings-dialog-header supplier-import-header">
+          <div class="settings-title" id="subcategoryDialogTitle">Подкатегории</div>
+          <button class="btn btn-ghost btn-small" id="btnCloseSubcategoryDialog" aria-label="Закрыть">✕</button>
+        </header>
+        <div class="card card-table">
+          <div class="table-wrap">
+            <table class="data-table settings-table" id="subcategoryMapTable">
+              <thead><tr>
+                <th class="col-category-name">Подкатегория из файла поставщика</th>
+                <th class="col-category-aliases">Подкатегория в программе</th>
+                <th class="col-actions">Перенос</th>
+              </tr></thead>
+              <tbody id="subcategoryMapBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="mail-settings-actions">
+          <button class="btn btn-primary" id="btnDoneSubcategoryDialog">Готово</button>
         </div>
       </section>
     </div>
